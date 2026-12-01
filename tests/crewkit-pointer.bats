@@ -30,6 +30,9 @@ setup() {
   user_setting "nodes.hub.pointer_url: $URL" "nodes.hub.pointer_token: $TOKEN"
 }
 
+# A failed assertion between lock_holder and lock_release must not leave its sleep behind.
+teardown() { lock_release; }
+
 outbox() { ck outbox "$@"; }
 logs() { cat "$HOME"/.local/state/crewkit/outbox/*.log 2>/dev/null; }
 calls() { cat "$PSTUB/curl.count" 2>/dev/null || echo 0; }
@@ -206,9 +209,9 @@ msg() { printf '{"id":"i%s","time":1,"event":"message","topic":"%s","message":%s
 }
 
 @test "outbox add waits for the outbox lock and gives up with 75, recording nothing" {
-  mkdir -p "$HOME/.local/state/crewkit/locks"
-  ln -s "$$" "$HOME/.local/state/crewkit/locks/outbox.lock"
+  lock_holder outbox "$BATS_TEST_TMPDIR/held"
   CREWKIT_LOCK_WAIT_SECONDS=1 run outbox add ob-12 --owner yes "line" --yes
+  lock_release
   [ "$status" -eq 75 ]
   [ -z "$(logs)" ]
   [ "$(calls)" -eq 0 ]
@@ -417,9 +420,9 @@ authdb() { cat "$HOME/.local/state/crewkit/holder/ntfy_auth" 2>/dev/null; }
 
 @test "holder tokens waits for its lock and gives up with 75, changing nothing" {
   user_setting "nodes.homebox.node_id: n-abc12"
-  mkdir -p "$HOME/.local/state/crewkit/locks"
-  ln -s "$$" "$HOME/.local/state/crewkit/locks/holder-tokens.lock"
+  lock_holder holder-tokens "$BATS_TEST_TMPDIR/held"
   CREWKIT_LOCK_WAIT_SECONDS=1 run tokens --yes
+  lock_release
   [ "$status" -eq 75 ]
   [ -z "$(authdb)" ]
   [ ! -e "$PSTUB/ntfy.log" ]

@@ -1,0 +1,8 @@
+not ok crew_setting fails closed when the awk read fails: a message on stderr, no default on stdout
+not ok crew_setting fails closed when the awk read is killed by a signal
+not ok crew_setting fails closed when the permission check of the settings files fails
+not ok crew_keys says so when the permission check of the settings files fails
+not ok ck_state_dir stops when the state_dir read fails, and creates nothing under the default state dir
+not ok ck_lock stops when the state_dir read fails, and creates no lock under the default state dir
+not ok ck_lock stops when the lock_wait_seconds read fails, and takes no lock
+7 failing (4 in tests/settings.bats, 3 in tests/crewkit.bats); the test that an absent or insecure settings file still gives the default passes on the old code and holds that behaviour.

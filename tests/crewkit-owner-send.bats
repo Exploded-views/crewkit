@@ -618,6 +618,17 @@ w78() {
   [ "$(calls)" -eq 0 ]
 }
 
+@test "the bark form with every settings read failing (no awk) still ends in its own exit 70 (no jq)" {
+  # Holds the `|| true` on the owner_send.ask read, which only the bark form reaches.
+  local d="$BATS_TEST_TMPDIR/nojq" t
+  mkdir -p "$d"
+  for t in bash cat head tr env dirname mkdir printf; do ln -sf "$(command -v "$t")" "$d/$t" 2>/dev/null || true; done
+  run -70 --separate-stderr env PATH="$d" "$BASH" "$TREE/bin/crewkit" owner send --notify-entry "$E" --rule ci-red --level active
+  [ -z "$output" ]
+  [[ $stderr == *jq* ]]
+  [ "$(calls)" -eq 0 ]
+}
+
 @test "exactly one stdout line, and diagnostics go to stderr" {
   yh 0 "$(result "$(chan iphone sent)")"
   run -0 --separate-stderr bark ci-red active --note "n"
