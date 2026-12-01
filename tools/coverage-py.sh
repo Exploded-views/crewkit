@@ -122,8 +122,9 @@ PY
 }
 
 # file_seconds LABEL REPORT: each bats file's seconds in this run, slowest first, from bats' junit
-# report. They are what a split of this lane has to balance (tests/bats-times.json holds plain bats
-# seconds, which coverage does not follow). Information only: no report to read fails nothing.
+# report. They are what tests/coverage-times.json, the table this lane's shards are split by, is
+# refreshed from (plain bats seconds do not predict them). Information only: no report to read fails
+# nothing.
 # The report is the one this run's own bats wrote, so the standard library parser is enough.
 file_seconds() {
   python3 -I - "$1" "$2" <<'PY' || echo "coverage-py: no per-file seconds (bats wrote no report that can be read)"

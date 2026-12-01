@@ -439,9 +439,12 @@ printed the times: bats totals 825, 400 and 642 s in shard jobs of 858, 435 and 
 37 s, and shard 1, which ran the unit tests alone in 302 s, gives the 265 in the table.
 
 One file, `scrub-private-infra.bats`, took 531.5 s of the 1868 s of bats under coverage in that run. With the
-265 s of unit tests an even share of 4 shards is about 533 s, so the file still fits in one shard and
-weighting is enough. It is the floor: once it is longer than an even share, no split by file can help and
-the file has to be split into several by test group.
+265 s of unit tests an even share of 4 shards is about 533 s, so by that run's numbers the file still fits
+in one shard, and weighting gives a plan within a second of the best a 4-way split by file can do. The
+margin is 1.8 s, about 0.3%, far less than the difference between runs (setup alone differed by 12 s
+between shards of one run). So in practice the slowest coverage job is now set by this one file and grows
+second for second with it. Neither new weights nor more shards can make it shorter: the next step, if that
+job must get shorter, is to split the file into several by test group.
 
 To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
 bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
@@ -480,7 +483,9 @@ stale shard, or shards whose suites together are not `tests/*.bats` minus `docs.
 
 The Python coverage run can be split across machines when one job would outrun a slot's time cap.
 Run `tools/coverage-py.sh --shard K/N` for each K in 1..N (N at most 16), each with
-`COVERAGE_VENV` set; shard K runs its share of `tests/*.bats`, split by measured file time (`tools/bats-shards.py` and the table `tests/bats-times.json`, the same split that `tests/run.sh --shard K/N` and the hosted bats job use),
+`COVERAGE_VENV` set; shard K runs its share of `tests/*.bats`, split by each file's time under coverage
+(`tools/bats-shards.py --coverage-times` and the table `tests/coverage-times.json`; this is not the split
+that `tests/run.sh --shard K/N` and the hosted bats job use),
 and shard 1 also runs the Python unit tests. Each writes `.cache/coverage-py/shard-K/` (data, logs,
 and a `done` marker on success) and no report. Gather all N directories into one checkout, then run
 `tools/coverage-py.sh --combine N`: it refuses (exit 1) a missing or unfinished shard, a shard from
