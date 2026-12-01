@@ -1765,3 +1765,55 @@ near_miss_hidden() {
   near_miss_hidden acme
   [[ $output == *"file number 2 "* ]] || { echo "no file number: $output"; return 1; }
 }
+
+# ---- found by the hosted Linux mutation run ----
+
+# build_aliased ALIAS: build, with an os.path.realpath that leaves the symlink ALIAS, and every path
+# under it, unresolved (an empty ALIAS: nothing is left unresolved). One directory then has two path
+# strings, as under a mount alias or on a filesystem that folds case, on any filesystem.
+build_aliased() {
+  run python3 -I - "$1" "$TOOL" "$CFG" "$NOW" <<'PY'
+import os, runpy, sys
+alias, tool = sys.argv[1], sys.argv[2]
+resolve = os.path.realpath
+
+def realpath(path, *args, **kwargs):
+    full = os.path.abspath(path)
+    if alias:
+        kept = os.path.abspath(alias)
+        if full == kept or full.startswith(kept + os.sep):
+            return full
+    return resolve(path, *args, **kwargs)
+
+os.path.realpath = realpath
+sys.argv = [tool] + sys.argv[3:]
+runpy.run_path(tool, run_name="__main__")
+PY
+}
+
+@test "an output inside containment_dir under a second path string is refused by directory identity alone" {
+  mkdir -p "$T/containment/deep"
+  ln -s containment "$T/alias"
+  # control: the same wrapper with nothing left unresolved lets an ordinary output through
+  build_aliased ""
+  [ "$status" -eq 0 ] || { echo "control: exit $status: $output"; return 1; }
+  [ -f "$OUT" ]
+  rm "$OUT"
+  # control: so does the wrapper with the alias, for an output that is not under it
+  build_aliased "$T/alias"
+  [ "$status" -eq 0 ] || { echo "control with the alias: exit $status: $output"; return 1; }
+  [ -f "$OUT" ]
+  rm "$OUT"
+  local ent before after
+  for ent in alias/new.html alias/deep/new.html; do
+    cfg_set outputs "[\"$ent\"]"
+    before=$(snap)
+    build_aliased "$T/alias"
+    refused outputs || { echo "entry: $ent"; return 1; }
+    [ "$output" = "status-brief: outputs entry is an input file or lies inside containment_dir" ] ||
+      { echo "entry $ent: other refusal: $output"; return 1; }
+    after=$(snap)
+    [ "$before" = "$after" ] || { echo "entry $ent: an input changed or a file was written"; return 1; }
+    [ ! -e "$T/containment/${ent#alias/}" ] || { echo "entry $ent: wrote into containment_dir"; return 1; }
+  done
+}

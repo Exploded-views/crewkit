@@ -191,7 +191,8 @@ jobs:
           - scrub-rules.json
           - secrets-scan.json
           - settings.json
-          - status-brief.json
+          - status-brief.json@1of2
+          - status-brief.json@2of2
           - stub-reaper.json
           - token-prefix-scan.json
           - verdict.json
