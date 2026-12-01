@@ -132,11 +132,12 @@ class CiOkScript(unittest.TestCase):
     def test_a_needs_entry_without_a_result_fails(self):
         self.assertEqual(ci_ok(dict(needs(lint="success"), lint={"outputs": {}}), "false", GUARDED).returncode, 1)
 
-    def test_the_real_ci_yml_lets_only_macos_and_mutants_skip_while_private(self):
+    def test_the_real_ci_yml_lets_only_macos_mutants_and_lock_race_macos_skip_while_private(self):
         real = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        jobs = dict.fromkeys(["scrub", "lint", "install-mutants", "shell", "tests", "coverage", "bash32"], "success")
-        self.assertEqual(ci_ok(needs(**jobs, mutants="skipped", macos="skipped"), "true", real).returncode, 0)
-        self.assertEqual(ci_ok(needs(**jobs, mutants="skipped", macos="skipped"), "false", real).returncode, 1)
+        jobs = dict.fromkeys(["scrub", "lint", "install-mutants", "shell", "tests", "lock-race", "coverage", "bash32"], "success")
+        private = {"mutants": "skipped", "macos": "skipped", "lock-race-macos": "skipped"}
+        self.assertEqual(ci_ok(needs(**jobs, **private), "true", real).returncode, 0)
+        self.assertEqual(ci_ok(needs(**jobs, **private), "false", real).returncode, 1)
         out = ci_ok(needs(**dict(jobs, bash32="skipped"), mutants="success", macos="success"), "true", real)
         self.assertEqual(out.returncode, 1)
         self.assertIn("bash32", out.stdout)

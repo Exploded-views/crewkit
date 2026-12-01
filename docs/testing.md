@@ -281,6 +281,10 @@ guard instead.
 | `mutants`, `macos`, `lock-race-macos` (public repo only) | skipped | runs | runs | runs |
 | `ci-ok` | fails | passes | passes | passes |
 
+`tests/test_ci_gates.py` holds every job outside the light set (`scope`, `scrub`, `secrets`, `lint`,
+`shell`, `ci-ok`) to `needs: scope` and exactly one of the scope guards above, using
+`tools/check-workflows.py`'s own parser, so a new heavy job without the gate fails the suite.
+
 The script's tests build temporary repositories (`python3 -m unittest tests.test_ci_scope`), and
 `tests/mutants/ci-scope.json` is its mutation check. The scope step of `ci.yml` itself (the base
 copy, the fallbacks) is run by the `ScopeStep` tests, and `tests/mutants/ci-scope-step.json` is its
