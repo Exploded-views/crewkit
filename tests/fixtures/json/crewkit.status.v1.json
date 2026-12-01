@@ -1,0 +1,48 @@
+{
+  "schema": "crewkit.status/v1",
+  "generated_at": "2026-11-15T12:00:00Z",
+  "registry": {"id": "r-abcdefghij", "holder": "hub", "synced_at": "2026-11-15T11:59:00Z", "reachable": true, "push_pending": false},
+  "crews": [{"name": "ev", "state": "ready", "nodes": ["n-abcdefghij"]}],
+  "nodes": [
+    {
+      "node_id": "n-abcdefghij",
+      "name": "hub",
+      "crew": "ev",
+      "role": "hub",
+      "labels": {"crew": "ev", "site": "lab-1"},
+      "state": "ready",
+      "contact": "reported",
+      "boundary": "owner",
+      "quiet": null,
+      "placement": {"kind": "local", "provider": null},
+      "versions": {"crewkit": "0.1.0", "herdr": "0.9.5", "herdr_protocol": "14"},
+      "limits": [{"name": "max_sessions", "value": 4, "reading": 2, "enforced": true, "reason": null}],
+      "spend": null,
+      "report_at": "2026-11-15T11:59:30Z",
+      "agents": [
+        {"name": "lead", "kind": "claude", "role": "lead", "access": "writer", "status": "working", "since": null}
+      ],
+      "outbox": [{"id": "ob-12", "owner": true, "at": "2026-11-15T11:50:00Z"}],
+      "reach": {"herdr_machine": "hub-machine"}
+    },
+    {
+      "node_id": null,
+      "name": "bridge-a",
+      "crew": null,
+      "role": "bridge",
+      "labels": {},
+      "state": "bridge-only",
+      "contact": "none",
+      "boundary": "client",
+      "quiet": null,
+      "placement": {"kind": "ssh", "provider": null},
+      "versions": {"crewkit": null, "herdr": null, "herdr_protocol": null},
+      "limits": [],
+      "spend": null,
+      "report_at": null,
+      "agents": [],
+      "outbox": []
+    }
+  ],
+  "services": [{"id": "registry", "health": "ok", "checked_at": "2026-11-15T11:59:00Z"}]
+}

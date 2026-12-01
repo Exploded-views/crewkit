@@ -4,6 +4,7 @@
 #   pane-ask [--node NAME | --host SSH_TARGET | --machine LABEL] [--prefix NAME]
 #            [--timeout SECS] [--lines N] [TARGET] MESSAGE
 #   pane-ask --read [--node NAME | --host SSH_TARGET | --machine LABEL] [--lines N] [TARGET]
+#   pane-ask --status [--node NAME | --host SSH_TARGET | --machine LABEL] [TARGET]
 #
 # Bridge to bridge only. Across hosts, only a host's bridge sends, and only to the other node's
 # configured bridge (nodes.<name>.bridge); on one host, sessions use SendMessage, not this. The one
@@ -16,12 +17,22 @@
 # A thin wrapper over herdr's agent commands (herdr 0.9.0 or later on the node):
 #   1. `herdr agent get TARGET`: a status outside nodes.idle_statuses is busy. blocked (a
 #      dialog waiting for its owner) is refused at once; anything else is waited for with
-#      `herdr agent wait` (unless nodes.wait_idle is false). Still busy: exit 75, nothing sent.
-#   2. `herdr agent prompt TARGET "NAME: MESSAGE" --wait --timeout MS`, once. herdr submits it
+#      `herdr agent wait PANE` (unless nodes.wait_idle is false). Still busy: exit 75, nothing sent.
+#   2. `herdr agent prompt PANE "NAME: MESSAGE" --wait --timeout MS`, once, where PANE is the pane
+#      id step 1 resolved TARGET to (so a rename since then can't redirect it). herdr submits it
 #      (bracketed paste and Enter), refuses a blocked agent, and waits for working, then settled.
-#   3. `herdr agent read TARGET --source recent-unwrapped --lines N`, printed from the sent
+#   3. `herdr agent read PANE --source recent-unwrapped --lines N`, printed from the sent
 #      message on.
-# --read prints the target's tail and sends nothing.
+# --read prints the target's tail and sends nothing. It takes no --prefix or --timeout (usage,
+# 64), and reads neither nodes.timeout_seconds nor nodes.scan_lines; --lines and nodes.read_lines
+# are its own. --status prints the target's agent_status (one word) and sends nothing: a read-only
+# `agent get`, exempt from the bridge guard (any caller, in a pane or not, and no
+# nodes.<name>.this_host needed). It takes no --prefix, --timeout or --lines (usage, 64), and
+# reads neither nodes.timeout_seconds nor nodes.scan_lines.
+#
+# nodes.<name>.session runs every herdr call on that node in that herdr session (`herdr --session S`:
+# over ssh, or the local herdr for a node marked this_host). It is 78 together with a machine
+# profile (herdr doesn't combine --machine with --session).
 #
 # The node (nodes.<name>.*, --node, or nodes.default) is reached through its saved herdr machine
 # profile (`herdr --machine`, herdr 0.9.1 or later on both sides) when nodes.<name>.machine is
@@ -41,7 +52,8 @@
 # (maybe) but no settled reply in time (timeout, agent_prompt_stalled), 41 = the turn ended
 # blocked at a dialog, 45 = not a bridge (the caller, the target, or a local send the rule
 # doesn't allow), 64 = usage, 65 = the target is a lead pane, 75 = the agent was busy or blocked
-# and nothing was sent, 78 = a setting is missing or invalid.
+# and nothing was sent, 78 = a setting is missing or invalid. With --status: 0 = printed the
+# status, 1 = the agent get failed.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=SCRIPTDIR/../lib/settings.sh
@@ -51,6 +63,7 @@ usage() {
   [[ -z ${1:-} ]] || echo "pane-ask: $1" >&2
   echo "usage: pane-ask [--node NAME | --host SSH_TARGET | --machine LABEL] [--prefix NAME] [--timeout SECS] [--lines N] [TARGET] MESSAGE" >&2
   echo "       pane-ask --read [--node NAME | --host SSH_TARGET | --machine LABEL] [--lines N] [TARGET]" >&2
+  echo "       pane-ask --status [--node NAME | --host SSH_TARGET | --machine LABEL] [TARGET]" >&2
   exit 64
 }
 die() { echo "pane-ask: $2" >&2; exit "$1"; }
@@ -76,10 +89,11 @@ TARGET_RE='^[A-Za-z0-9_][A-Za-z0-9_.:-]*$'
 NODE_RE='^[a-z0-9_][a-z0-9_-]*$'
 SESSION_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]*$'
 
-read_mode=0 node="" host="" machine="" prefix="" timeout="" lines="" picked=0
+read_mode=0 status_mode=0 node="" host="" machine="" prefix="" timeout="" lines="" picked=0
 while (($#)); do
   case $1 in
     --read) read_mode=1 ;;
+    --status) status_mode=1 ;;
     --node) [[ ${2:-} =~ $NODE_RE ]] || usage; node=$2; picked=$((picked + 1)); shift ;;
     --host) [[ ${2:-} =~ $HOST_RE ]] || usage; host=$2; picked=$((picked + 1)); shift ;;
     --machine) [[ ${2:-} =~ $MACHINE_RE ]] || usage; machine=$2; picked=$((picked + 1)); shift ;;
@@ -93,8 +107,11 @@ while (($#)); do
   shift
 done
 ((picked <= 1)) || usage "--node, --host and --machine are exclusive"
-target="" message=""
-if ((read_mode)); then
+((!read_mode || !status_mode)) || usage "--read and --status are exclusive"
+((!status_mode)) || [[ -z $prefix$timeout$lines ]] || usage "--status takes no --prefix, --timeout or --lines"
+((!read_mode)) || [[ -z $prefix$timeout ]] || usage "--read takes no --prefix or --timeout"
+target="" message="" checked=""   # checked: the pane step 1 resolved; set by the script alone, never by the environment
+if ((read_mode || status_mode)); then
   (($# <= 1)) || usage
   target=${1-}
 else
@@ -139,11 +156,11 @@ fi
 # A backslash inside single quotes means something else to a non-POSIX login shell (fish, csh).
 [[ $herdr != *\\* ]] || bad_setting "nodes.$node.herdr" "must not hold a backslash" "$herdr"
 local_herdr=$(crew_setting nodes.local_herdr herdr)
-if [[ -z $timeout ]]; then
+if ((!status_mode && !read_mode)) && [[ -z $timeout ]]; then   # --status and --read never use the timeout; --status not the scan lines either
   timeout=$(crew_setting nodes.timeout_seconds 900)
   [[ $timeout =~ ^[1-9][0-9]*$ ]] || bad_setting nodes.timeout_seconds "must be a whole number above 0" "$timeout"
 fi
-if [[ -z $lines ]]; then
+if ((!status_mode)) && [[ -z $lines ]]; then
   if ((read_mode)); then
     lines=$(crew_setting nodes.read_lines 80)
     [[ $lines =~ ^[1-9][0-9]*$ ]] || bad_setting nodes.read_lines "must be a whole number above 0" "$lines"
@@ -173,11 +190,11 @@ lead_refused() { die 65 "$1 is a lead pane (nodes.<name>.lead_pane); pane-ask ne
 # The target as typed (or the bridge); then, after agent get, the pane id and agent name herdr
 # resolves it to (.pane_id and .name; .agent is the agent's kind, such as claude, not its name),
 # so an agent name or another spelling can't reach a lead pane.
-((read_mode)) || [[ -z $target ]] || ! is_lead "$(lc "$target")" || lead_refused "$target"
+((read_mode || status_mode)) || [[ -z $target ]] || ! is_lead "$(lc "$target")" || lead_refused "$target"
 
 
 # ---- bridge to bridge only ---------------------------------------------------------------------
-# Applies to sends and --read alike (--status, when it lands, is a read-only agent get and exempt).
+# Applies to sends and --read alike (--status is a read-only agent get and exempt).
 not_a_bridge() { die 45 "$1. Nothing sent. (A guard rail, not enforcement; see docs/exit-codes.md.)"; }
 # This host's own nodes are the ones marked nodes.<name>.this_host: true (a host may serve several).
 # A node on this host has neither a host nor a machine: one that does is a contradiction (78).
@@ -191,7 +208,7 @@ while IFS= read -r key; do
     local_names+=("$n")
   fi
 done < <(crew_keys nodes.)
-((${#local_names[@]})) || die 78 "no node is marked 'nodes.<name>.this_host: true' (this host's own node); pane-ask judges bridges by it (see docs/settings.md)"
+((status_mode)) || ((${#local_names[@]})) || die 78 "no node is marked 'nodes.<name>.this_host: true' (this host's own node); pane-ask judges bridges by it (see docs/settings.md)"
 # This host's bridges: with one local node, its .bridge. With several, only the node whose
 # nodes.<name>.session equals HERDR_SESSION (absent means "default"); none matches: no bridges.
 sess_names=()
@@ -203,7 +220,7 @@ else
   sess_names=("${local_names[@]}")
 fi
 my_bridges=()
-if ((${#sess_names[@]})); then
+if ((${#sess_names[@]} && !status_mode)); then
   for n in "${sess_names[@]}"; do
     b=$(crew_setting "nodes.$n.bridge")   # settings-keys: nodes.<name>.bridge
     [[ -z $b ]] || my_bridges+=("$(lc "$b")")
@@ -222,13 +239,14 @@ if [[ -z $gnode ]]; then
     n=${key#nodes.}; n=${n%.*}
     if [[ $v == "$host$machine" ]]; then gnode=$n; break; fi
   done < <(crew_keys nodes.)
-  [[ -n $gnode ]] || not_a_bridge "$where is not a configured node (nodes.<name>.$want), so its bridge is unknown"
+  ((status_mode)) || [[ -n $gnode ]] || not_a_bridge "$where is not a configured node (nodes.<name>.$want), so its bridge is unknown"
 fi
 local_target=0 lsession=""
-! this_host_flag "$gnode" || local_target=1
+[[ -z $gnode ]] || ! this_host_flag "$gnode" || local_target=1
 node_bridge=$(crew_setting "nodes.$gnode.bridge")   # settings-keys: nodes.<name>.bridge
-[[ -n $node_bridge ]] || die 78 "node '$gnode' has no 'nodes.$gnode.bridge' (see docs/settings.md)"
+((status_mode)) || [[ -n $node_bridge ]] || die 78 "node '$gnode' has no 'nodes.$gnode.bridge' (see docs/settings.md)"
 caller=${HERDR_PANE_ID:-}
+if ((!status_mode)); then   # --status is a read-only agent get: no caller or bridge check
 [[ -z $caller || $caller =~ $TARGET_RE ]] || not_a_bridge "HERDR_PANE_ID is not a pane id"
 if ((local_target)); then
   # Sessions on one host use SendMessage. The one exception: a watch daemon (in no pane) waking
@@ -236,12 +254,6 @@ if ((local_target)); then
   [[ -z $caller ]] || not_a_bridge "the target is on this host, and sessions on one host use SendMessage, not a pane prompt"
   [[ -z $target || $(lc "$target") == "$(lc "$node_bridge")" ]] ||
     not_a_bridge "the target is on this host and is not this host's bridge; only a watch daemon may prompt it, and only the bridge"
-  # Which herdr session is this node? With several nodes on this host the node must say.
-  lsession=$(crew_setting "nodes.$gnode.session")   # settings-keys: nodes.<name>.session
-  if [[ -z $lsession ]] && ((${#local_names[@]} > 1)); then
-    die 78 "this host has several nodes marked this_host; 'nodes.$gnode.session' must say which herdr session '$gnode' is (ambiguous)"
-  fi
-  [[ -z $lsession || $lsession =~ $SESSION_RE ]] || bad_setting "nodes.$gnode.session" "must be a herdr session name" "$lsession"
 else
   caller_ok=0 lookup=""
   if [[ -n $caller ]] && ((${#my_bridges[@]})); then
@@ -263,6 +275,22 @@ else
   ((caller_ok)) || not_a_bridge "the caller is not this host's bridge (a local node's nodes.<name>.bridge)$lookup; only a bridge prompts another node"
   [[ $(lc "${target:-$node_bridge}") == "$(lc "$node_bridge")" ]] ||
     not_a_bridge "the target is not the configured bridge of node '$gnode' (nodes.$gnode.bridge)"
+fi
+fi
+# Which herdr session is the node asked? A node on this host runs the local herdr in it; with
+# several nodes on this host the node must say. A remote node's herdr runs in it over ssh, which
+# a machine profile can't do (herdr doesn't combine --machine with --session).
+rsession=""
+if ((local_target)); then
+  lsession=$(crew_setting "nodes.$gnode.session")   # settings-keys: nodes.<name>.session
+  if [[ -z $lsession ]] && ((${#local_names[@]} > 1)); then
+    die 78 "this host has several nodes marked this_host; 'nodes.$gnode.session' must say which herdr session '$gnode' is (ambiguous)"
+  fi
+  [[ -z $lsession || $lsession =~ $SESSION_RE ]] || bad_setting "nodes.$gnode.session" "must be a herdr session name" "$lsession"
+elif [[ -n $gnode ]]; then
+  rsession=$(crew_setting "nodes.$gnode.session")   # settings-keys: nodes.<name>.session
+  [[ -z $rsession || $rsession =~ $SESSION_RE ]] || bad_setting "nodes.$gnode.session" "must be a herdr session name" "$rsession"
+  [[ -z $rsession || -z $machine ]] || die 78 "node '$gnode' has both 'nodes.$gnode.session' and a machine profile; herdr doesn't combine --machine with --session (see docs/settings.md)"
 fi
 if ((local_target)); then machine="" host=""; fi   # this host's own node: the local herdr, no ssh
 where=${machine:-${host:-this host}}
@@ -301,6 +329,7 @@ herdr_on_node() {
     "$local_herdr" --machine "$machine" "${args[@]}"
     return
   fi
+  [[ -z $rsession ]] || set -- --session "$rsession" "$@"
   cmd="sh -c $(sq "$REMOTE") pane-ask $(sq "$herdr")"
   for a in "$@"; do cmd+=" $(sq "$a")"; done
   if [[ " $* " == *" $STDIN_ARG "* ]]; then
@@ -310,10 +339,21 @@ herdr_on_node() {
   fi
 }
 
-screen() { herdr_on_node agent read "$target" --source recent-unwrapped --lines "$lines"; }
+# In send mode `checked` is the pane the send went to; in --read mode it is empty.
+screen() { herdr_on_node agent read "${checked:-$target}" --source recent-unwrapped --lines "$lines"; }
 
 if ((read_mode)); then
   screen || die 1 "reading $target on $where failed"
+  exit 0
+fi
+
+status_of() { jq -r '.result.agent.agent_status // empty' 2>/dev/null <<<"$1"; }
+
+if ((status_mode)); then
+  json=$(herdr_on_node agent get "$target") || die 1 "reading $target's status on $where failed"
+  st=$(status_of "$json")
+  [[ -n $st ]] || die 1 "herdr's reply for $target on $where has no agent_status"
+  printf '%s\n' "$st"
   exit 0
 fi
 
@@ -326,7 +366,6 @@ idle_set=",${idle_set//[[:space:]]/,},"
 sent="$prefix: $message"
 ms=$((timeout * 1000))
 
-status_of() { jq -r '.result.agent.agent_status // empty' 2>/dev/null <<<"$1"; }
 is_idle() { [[ $idle_set == *",$1,"* ]]; }
 
 # ---- 1. idle before the send -------------------------------------------------------------------
@@ -336,10 +375,14 @@ st=$(status_of "$json")
 while IFS= read -r r; do
   ! is_lead "$r" || lead_refused "$target (resolved to $r on $where)"
 done < <(jq -r '.result.agent | (.pane_id // empty), (.name // empty)' <<<"$json" | tr '[:upper:]' '[:lower:]')
+# The send goes to the pane that was checked, not the typed target: a rename during the wait
+# below could otherwise point the typed name at a lead.
+checked=$(jq -r '.result.agent.pane_id // empty' <<<"$json")
+[[ -n $checked && $checked =~ $TARGET_RE ]] || die 1 "herdr's reply for $target on $where has no usable pane_id; nothing sent"
 if ! is_idle "$st"; then
   [[ $st != blocked ]] || die 75 "$target on $where is blocked at a dialog waiting for its owner; nothing sent"
   [[ $wait_idle == true ]] || die 75 "$target on $where is busy ($st); nothing sent"
-  json=$(herdr_on_node agent wait "$target" --timeout "$ms") ||
+  json=$(herdr_on_node agent wait "$checked" --timeout "$ms") ||
     die 75 "$target on $where stayed busy ($st) for ${timeout}s; nothing sent"
   st=$(status_of "$json")
   is_idle "$st" || die 75 "$target on $where settled $st, not idle; nothing sent"
@@ -348,7 +391,7 @@ fi
 # ---- 2. the send, and herdr's wait -------------------------------------------------------------
 err=$(mktemp)
 trap 'rm -f "$err"' EXIT
-json=$(herdr_on_node agent prompt "$target" "$STDIN_ARG" --wait --timeout "$ms" 2>"$err")
+json=$(herdr_on_node agent prompt "$checked" "$STDIN_ARG" --wait --timeout "$ms" 2>"$err")
 rc=$?
 if ((rc != 0)); then
   # Only herdr's JSON line counts: ssh or a login shell may print other lines to stderr first.

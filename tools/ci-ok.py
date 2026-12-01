@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""ci-ok.py: the decision behind ci.yml's ci-ok job, the one check main's ruleset requires.
+"""ci-ok.py: the decision behind ci.yml's ci-ok job, the one check
+meant to be required (see docs/testing.md).
 
 Reads RESULTS, every needed job's result: `toJSON(needs)` ({job: {"result": ...}}), or a plain
 list of results (`toJSON(needs.*.result)`). It passes only when there is at least one and every

@@ -1,0 +1,5 @@
+# RED: tests/pane-ask.bats, the --read option refusals and the --read timeout setting, before pane-ask refused them (2 of the 3 new tests fail; 113 of 115 pass)
+not ok 105 --read with --prefix or --timeout is usage, in either order, and calls nothing
+not ok 106 --read does not read the timeout setting: a bad value still reads
+# What it shows: pane-ask accepted --prefix and --timeout with --read and ran the read (exit 0, not 64), and --read still read and checked nodes.timeout_seconds, so a bad value failed a --read call with exit 78.
+# Test 107 (--read --lines 5 still reads 5 lines) passes at once: --lines is unchanged for --read. It is a pin on behaviour that must survive the change, not a test of the new code.

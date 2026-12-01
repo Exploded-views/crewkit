@@ -1,0 +1,200 @@
+{
+  "target": "libexec/ck/json.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-json.bats"
+  ],
+  "mutants": [
+    {
+      "name": "additionalProperties not checked",
+      "old": "  [[ $_ck_cmd == *\"{$k}\"* ]] || ck_die 1 \"json: $id: the command has no slot $k\"",
+      "new": "  :"
+    },
+    {
+      "name": "enum not checked",
+      "old": "    *) echo other ;;",
+      "new": "    *) printf '%s\\n' \"${1-}\" ;;"
+    },
+    {
+      "name": "name sanitizing skipped",
+      "old": "ck_json_name() {\n  if ck_valid_codename \"${1-}\"; then",
+      "new": "ck_json_name() {\n  if true; then"
+    },
+    {
+      "name": "missing catalog row printed as the id",
+      "old": "  [[ -n $row ]] || ck_die 1 \"json: no catalog row for $id\"",
+      "new": "  [[ -n $row ]] || row=$id$'\\t'$id$'\\t-\\t-'"
+    },
+    {
+      "name": "label value passed through",
+      "old": "  ck_valid_codename \"${1#*=}\"\n}",
+      "new": "  true\n}"
+    },
+    {
+      "name": "version string not pattern-checked",
+      "old": "  if [[ ${1-} =~ $_ck_re_ver ]]; then",
+      "new": "  if true; then"
+    },
+    {
+      "name": "slot filled without the codename check",
+      "old": "    ck_valid_codename \"$v\" || ck_die 1 \"json: $id: slot $k is not a codename\"",
+      "new": "    :"
+    },
+    {
+      "name": "result not printed on a failed step",
+      "old": "  trap '_ck_result_exit $?' EXIT",
+      "new": "  trap 'rc=$?; ((rc == 0 || rc == 3 || rc == 75)) && _ck_result_exit $rc' EXIT"
+    },
+    {
+      "name": "TERM leaves stdout empty",
+      "old": "  trap '_ck_result_signal 143' TERM",
+      "new": "  trap - TERM"
+    },
+    {
+      "name": "75 reported as failed",
+      "old": "    75) outcome=retry ;;",
+      "new": "    75) outcome=failed ;;"
+    },
+    {
+      "name": "result outcome ignores the exit",
+      "old": "  case $rc in\n    0) outcome='done' ;;",
+      "new": "  case 0 in\n    0) outcome='done' ;;"
+    },
+    {
+      "name": "INT not trapped",
+      "old": "  trap '_ck_result_signal 130' INT",
+      "new": "  trap - INT"
+    },
+    {
+      "name": "HUP leaves stdout empty",
+      "old": "  trap '_ck_result_signal 129' HUP",
+      "new": "  trap - HUP"
+    },
+    {
+      "name": "CK_JSON taken from the environment",
+      "old": "CK_JSON=0\nCK_RESULT_CLEANUP=''\ncase ${BASH_SOURCE[0]} in",
+      "new": "CK_JSON=${CK_JSON:-0}\nCK_RESULT_CLEANUP=''\ncase ${BASH_SOURCE[0]} in"
+    },
+    {
+      "name": "owner node not checked as a codename",
+      "old": "  ck_valid_codename \"$on\" || ck_die 1 \"json: $id: the node is not a codename\"",
+      "new": "  :"
+    },
+    {
+      "name": "failed_step dropped",
+      "old": "  case $outcome in retry | failed) failed=$_ck_running ;; esac",
+      "new": "  :"
+    },
+    {
+      "name": "change kind not checked",
+      "old": "    case $c in file | service | remote) ;; *) ck_die 1 \"json: $id: not a kind of change\" ;; esac",
+      "new": "    :"
+    },
+    {
+      "name": "signal leaves its background job running",
+      "old": "  for p in $roots; do kill \"$p\" 2> /dev/null || true; done",
+      "new": "  :"
+    },
+    {
+      "name": "missing owner catalog row printed as the id",
+      "old": "  [[ -n $row ]] || ck_die 1 \"json: no catalog row for $id\"",
+      "new": "  [[ -n $row ]] || row=$id$'\\t-\\t'$id$'\\t'$id"
+    },
+    {
+      "name": "ck_result_run drops the step's stdin",
+      "old": "  \"$@\" <&0 &",
+      "new": "  \"$@\" &"
+    },
+    {
+      "name": "ck_result_run ignores the child's status",
+      "old": "  return \"$rc\"\n}\n\n# _ck_result_doc",
+      "new": "  return 0\n}\n\n# _ck_result_doc"
+    },
+    {
+      "name": "cleanup hook not called",
+      "old": "  _ck_cleanup \"$rc\" # after the first step: the hook, then the result",
+      "new": "  :"
+    },
+    {
+      "name": "cleanup output reaches stdout",
+      "old": "  \"$fn\" \"$1\" >&2 || true",
+      "new": "  \"$fn\" \"$1\" || true"
+    },
+    {
+      "name": "replaced EXIT trap not detected",
+      "old": "  [[ $(trap -p EXIT) == \"$_ck_exit_trap\" ]] || ck_die 1 \"json: the EXIT trap was replaced after ck_result_begin: put cleanup in CK_RESULT_CLEANUP\"",
+      "new": "  :"
+    },
+    {
+      "name": "ck_plan_end ignores jq's status",
+      "old": "|| ck_die 1 \"json: jq failed (the plan)\"",
+      "new": "|| true"
+    },
+    {
+      "name": "an empty role prints other",
+      "old": "    '') echo null ;;",
+      "new": "    '') echo other ;;"
+    },
+    {
+      "name": "cleanup hook not run in text mode",
+      "old": "    _ck_cleanup \"$rc\" # text mode: the hook, then the owner steps for an explicit call",
+      "new": "    :"
+    },
+    {
+      "name": "cleanup hook not run before the first step",
+      "old": "    _ck_cleanup \"$rc\" # before the first step: the hook only, and stdout stays empty",
+      "new": "    :"
+    },
+    {
+      "name": "pre-set EXIT trap accepted",
+      "old": "  [[ -z $cur || $cur == \"$_ck_exit_trap\" ]] || ck_die 1 \"json: an EXIT trap is already set: put cleanup in CK_RESULT_CLEANUP, which is called on every exit\"",
+      "new": "  :"
+    },
+    {
+      "name": "ck_result_run in the foreground after begin",
+      "old": "  [[ -n $_ck_exit_trap && $_ck_ended -eq 0 ]] || { \"$@\"; return; }",
+      "new": "  { \"$@\"; return; }"
+    },
+    {
+      "name": "signals not ignored while the result prints",
+      "old": "  trap '' TERM INT HUP",
+      "new": "  :"
+    },
+    {
+      "name": "signals stay ignored after the result",
+      "old": "_ck_signals_back() { trap - TERM INT HUP; }",
+      "new": "_ck_signals_back() { :; }"
+    },
+    {
+      "name": "a result that cannot be printed changes the verb's exit",
+      "old": "  _ck_result_doc \"$outcome\" \"$failed\" || echo \"crewkit: json: could not print the result (jq failed)\" >&2",
+      "new": "  _ck_result_doc \"$outcome\" \"$failed\" || { echo \"crewkit: json: could not print the result (jq failed)\" >&2; return 1; }"
+    },
+    {
+      "name": "an owner step's jq failure ignored",
+      "old": "|| ck_die 1 \"json: jq failed (an owner step)\"",
+      "new": "|| true"
+    },
+    {
+      "name": "a step without ck_result_begin is accepted",
+      "old": "  [[ -n $_ck_exit_trap ]] || ck_die 1 \"json: ck_result_begin comes first\"",
+      "new": "  :"
+    },
+    {
+      "name": "a signal stops only the direct jobs",
+      "old": "    p=$(_ck_tree \"$roots\") && roots=$p",
+      "new": "    p=$(_ck_tree \"$roots\") || true"
+    },
+    {
+      "name": "ck_result_run in the background after ck_result_end",
+      "old": "  [[ -n $_ck_exit_trap && $_ck_ended -eq 0 ]] || { \"$@\"; return; }",
+      "new": "  [[ -n $_ck_exit_trap ]] || { \"$@\"; return; }"
+    },
+    {
+      "name": "a failing ps stops nothing",
+      "old": "if (np == 0 || parent[r[i]] == self) keep[r[i]] = 1",
+      "new": "if (parent[r[i]] == self) keep[r[i]] = 1"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+# RED: two new tests in tests/test_export.py (class Export) against tools/export.py before the hint
+# was built from PUBLIC_REPOS.
+# Run: cd tests && python3 -m unittest test_export.Export.test_a_herdr_short_ref_is_fine test_export.Export.test_the_short_ref_hint_names_every_public_repo
+#
+# test_the_short_ref_hint_names_every_public_repo fails: the refusal hint for a short ref to a
+# repo that isn't public still said "(bitc, yo-human, claude-utils)", with no herdr in it.
+.F
+======================================================================
+FAIL: test_the_short_ref_hint_names_every_public_repo (test_export.Export.test_the_short_ref_hint_names_every_public_repo) (name='herdr')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "tests/test_export.py", line 628, in test_the_short_ref_hint_names_every_public_repo
+    self.assertIn(name, r.stdout)
+AssertionError: 'herdr' not found in "export: docs/a.md:1: cites a repo that isn't public by number; reword it, cite a public repo (bitc, yo-human, claude-utils), or move it into an export:drop region\nexport: 1 file(s) the export can't handle; nothing to publish\n"
+
+FAILED (failures=1)
+
+# test_a_herdr_short_ref_is_fine passes at once: the PUBLIC_REPOS entry for herdr (and the widening
+# of the short-ref check to the bare name) landed earlier, so this test pins existing behaviour, as the
+# review asked. To show it can fail, the herdr pair was taken out of PUBLIC_REPOS for one run
+# (the tool restored afterwards), and it failed:
+F
+======================================================================
+FAIL: test_a_herdr_short_ref_is_fine (test_export.Export.test_a_herdr_short_ref_is_fine)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "tests/test_export.py", line 618, in test_a_herdr_short_ref_is_fine
+    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+AssertionError: 1 != 0 : export: docs/a.md:1: cites a repo that isn't public by number; reword it, cite a public repo (bitc, yo-human, claude-utils), or move it into an export:drop region
+export: 1 file(s) the export can't handle; nothing to publish
+
+FAILED (failures=1)

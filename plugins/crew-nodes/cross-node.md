@@ -9,8 +9,8 @@ for the one hop that crosses machines; this page is the model around it.
 - **Node:** a machine running its own herdr with its own sessions.
 - **Hub:** the node the owner works from (usually a laptop). It is the front door: the owner
   talks to its lead, and it coordinates the other nodes.
-- **Spoke:** a node for one project (often a VM), with its own sessions and one lead focused on
-  that project only.
+- **Spoke:** a node for one or more projects (often a VM), with its own sessions and one lead focused on
+  its own projects only.
 - **Lead:** each node's coordinating session. A lead's pane is the owner's: no agent types into
   it.
 - **Bridge:** a session on a node that holds the state other nodes need. It absorbs context up

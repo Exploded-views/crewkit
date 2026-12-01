@@ -1,0 +1,24 @@
+# RED: tests/lint-waiters.bats before tools/lint-waiters.py exists (19 of 20 fail)
+1..20
+not ok 1 the fenced waiter in a brief fixture fails with exit 1 and names file:line
+not ok 2 the waiter in a script fixture fails with exit 1 and names file:line
+not ok 3 a script that waits on a recorded pid with a timeout passes
+not ok 4 a brief that names the search in prose only passes
+not ok 5 the host-safety skill, which names the search in prose, passes
+not ok 6 every option cluster that includes f is caught, in both loop words
+not ok 7 the negated form and the forms inside brackets and a substitution are caught
+not ok 8 the exact-name search, the plain search and a search outside a loop condition pass
+not ok 9 a trailing comment is dropped before the match
+not ok 10 a condition split over lines is out of scope
+not ok 11 in a brief only fenced blocks are scanned, with any info string, either fence char
+not ok 12 in a brief the same line outside a fence passes: prose, before and after a block
+not ok 13 a file with a shell extension is scanned: .sh, .bash and .bats
+not ok 14 an extensionless file is scanned when its first line is a sh or bash shebang
+not ok 15 an extensionless file with another shebang or none, and other extensions, are not scanned
+not ok 16 a directory is walked, findings are named file:line, and every finding is printed
+not ok 17 a clean directory passes with no output
+not ok 18 the repo's default scan is clean
+not ok 19 the default scan leaves out tests/fixtures/lint-waiters, which holds deliberate findings
+ok 20 usage errors exit 2: a missing path, an unknown option
+# What it shows: python3 exits 2 on the missing tool, so every test that expects exit 0 or 1 fails. The usage test passes at once because the missing script already exits 2; it is held by the tool's own usage checks (a missing path, an unknown option) once the tool exists, and by a mutant on the exit code.
+# Run by hand: bats tests/lint-waiters.bats (bats from tools/get-bats.sh).

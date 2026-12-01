@@ -12,9 +12,11 @@
 #   agent prompt T TEXT --wait --timeout MS
 #                      saves TEXT byte for byte in $PSTUB/sent.<n>, appends "> TEXT" and then
 #                      $PSTUB/reply (if any) to the screen ($PSTUB/screen), and returns the
-#                      agent settled at $PSTUB/prompt_status (default idle)
+#                      agent settled at $PSTUB/prompt_status (default idle); the pane T
+#                      resolved to is saved in $PSTUB/sent_pane.<n>
 #   agent read T [--source S] [--lines N]
-#                      the last N lines of the screen, as text
+#                      the last N lines of the screen, as text; the screen of the pane T
+#                      resolves to is $PSTUB/screen.<pane> when that file exists
 #   agent list         every agent in $PSTUB/agents, idle
 #
 # $PSTUB/agents maps a target to what herdr resolves it to, one "TARGET PANE_ID NAME" line each
@@ -24,7 +26,10 @@
 #
 # Toggles (files in $PSTUB): prompt_error holds an error code for agent prompt (timeout,
 # agent_prompt_stalled: sent, then the error; agent_blocked: nothing sent); get_fail (agent get
-# fails); old (agent prompt rejects --wait as an unknown argument, exit 2).
+# fails); old (agent prompt rejects --wait as an unknown argument, exit 2); rename_after_get
+# (a "TARGET PANE_ID NAME" line that replaces TARGET's entry in agents once an agent get has
+# answered: the agent was renamed after the check); get_pane_id (agent get's pane_id: the word
+# none drops it, anything else replaces it).
 # Portable to bash 3.2: the fake remote's PATH may find macOS's stock bash.
 #
 # Hosts and sessions (crewkit front door): when $PSTUB/herdr/ exists the stub is a per-host,
@@ -251,7 +256,20 @@ pop() { # the first status line; it is kept once it is the only one
 case ${2:-} in
   get)
     [ ! -e "$PSTUB/get_fail" ] || error agent_not_found
-    agent_json agent_info "$(pop)"
+    if [ -e "$PSTUB/get_pane_id" ]; then
+      gp=$(cat "$PSTUB/get_pane_id")
+      if [ "$gp" = none ]; then agent_json agent_info "$(pop)" | jq -c 'del(.result.agent.pane_id)'
+      else agent_json agent_info "$(pop)" | jq -c --arg p "$gp" '.result.agent.pane_id = $p'; fi
+    else
+      agent_json agent_info "$(pop)"
+    fi
+    # rename_after_get: a line "TARGET PANE_ID NAME" that replaces TARGET's entry in agents once
+    # this get has answered: the agent was renamed after the check.
+    if [ -e "$PSTUB/rename_after_get" ]; then
+      read -r rt rp rn < "$PSTUB/rename_after_get"
+      { grep -v "^$rt " "$PSTUB/agents" 2>/dev/null; echo "$rt $rp $rn"; } > "$PSTUB/agents.new"
+      mv "$PSTUB/agents.new" "$PSTUB/agents"
+    fi
     ;;
   wait)
     while :; do
@@ -268,6 +286,7 @@ case ${2:-} in
     n=1
     while [ -e "$PSTUB/sent.$n" ]; do n=$((n + 1)); done
     printf '%s' "$4" > "$PSTUB/sent.$n"
+    printf '%s' "$pane" > "$PSTUB/sent_pane.$n"
     printf '> %s\n' "$4" >> "$PSTUB/screen"
     if [ -e "$PSTUB/reply" ]; then cat "$PSTUB/reply" >> "$PSTUB/screen"; fi
     [ -z "$code" ] || error "$code"
@@ -291,7 +310,9 @@ case ${2:-} in
       shift
     done
     touch "$PSTUB/screen"
-    tail -n "$lines" "$PSTUB/screen"
+    scr=$PSTUB/screen
+    [ ! -e "$PSTUB/screen.$pane" ] || scr=$PSTUB/screen.$pane
+    tail -n "$lines" "$scr"
     ;;
   *) echo "herdr stub: unexpected call: $*" >&2; exit 2 ;;
 esac

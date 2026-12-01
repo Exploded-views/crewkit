@@ -47,10 +47,28 @@ nodes.prefix: <your session's name>
 pane-ask "status of the export?"               # this host's bridge to the node's bridge: "NAME: ...", wait, print the reply
 pane-ask --node agent-host --timeout 600 "..." # the same, to a named node's bridge
 pane-ask --read --lines 120                    # print the other bridge's tail; sends nothing
+pane-ask --status                              # print the other bridge's status (one word, such as idle or working); sends nothing
 ```
 
+`--read [--node N | --host H | --machine M] [--lines N] [TARGET]` prints the target's tail and sends
+nothing. It takes no `--prefix` or `--timeout` (64, naming the conflict), which it never uses, and
+reads neither `nodes.timeout_seconds` nor `nodes.scan_lines`: a bad value of either doesn't fail
+it. `--lines` and `nodes.read_lines` are its own.
+
+`--status [--node N | --host H | --machine M] [TARGET]` is a read-only `herdr agent get`: it prints
+the target's `agent_status` and exits 0 (1 if the call fails; 64 with a message, or with
+`--prefix`, `--timeout` or `--lines`, which it never uses). The target
+defaults to the node's bridge. It is exempt from the bridge rule: any caller, in a herdr pane or
+not, gets the status, and no node needs `nodes.<name>.this_host`.
+
+`nodes.<name>.session: S` runs every herdr call on that node in the herdr session `S`
+(`herdr --session S ...`, over ssh, or the local herdr for a node marked `this_host`). `S` is
+letters, digits, `_`, `.` and `-` (not first `-` or `.`); anything else is exit 78. With a
+`machine` profile it is also 78, because herdr doesn't combine `--machine` with `--session`.
+
 `--host SSH_TARGET` and `--machine LABEL` must match a configured node's `host` or `machine`
-(with these, a `lead_pane` of any node is refused).
+(with these, a `lead_pane` of any node is refused). `--status` is the exception: it takes a
+`--host` or `--machine` that matches no node, and then runs without a session.
 
 **Bridge to bridge only.** agent-practice's rule is SendMessage only, never typing into another
 session through herdr (its `herdr` skill): text typed into a session reads as if its owner wrote
@@ -61,7 +79,7 @@ and only between bridges:
 - The caller must be this host's bridge (the `bridge` of a node marked `nodes.<name>.this_host: true`;
   a host may have several), and the target must be the other node's configured bridge
   (`nodes.<name>.bridge`). Anything else is refused with exit 45, before the node is called.
-  `--read` follows the same rule; a `--status` read, when it exists, is read-only and exempt.
+  `--read` follows the same rule; `--status` is read-only and exempt.
 - A host with several herdr sessions has several nodes marked `this_host`; each then needs
   `nodes.<name>.session`, which selects the local herdr session and tells which node a caller is in
   (`HERDR_SESSION`). Without it pane-ask exits 78 for a local target, and 45 for a caller.
@@ -83,13 +101,14 @@ It is a thin wrapper over herdr's agent commands, which do the hard part:
 
 1. `herdr agent get`: an agent whose status isn't in `nodes.idle_statuses` (default
    `idle,done`) is busy. `blocked` (a dialog waiting for its owner) is refused at once; another
-   busy state is waited for with `herdr agent wait` (or refused at once with
+   busy state is waited for with `herdr agent wait <pane>` (or refused at once with
    `nodes.wait_idle: false`). Still busy: exit 75, nothing sent.
-2. `herdr agent prompt <target> "NAME: MESSAGE" --wait --timeout <ms>`, once. herdr pastes the
+2. `herdr agent prompt <pane> "NAME: MESSAGE" --wait --timeout <ms>`, once, where `<pane>` is the pane
+   id step 1 resolved the target to (a reply without a usable `pane_id` exits 1, nothing sent). herdr pastes the
    text and Enter in one submission, refuses a blocked agent (`agent_blocked`), and waits for the
    agent to go working and settle again; it returns `agent_prompt_stalled` when no activity shows
    within five seconds, and `timeout` when the wait runs out.
-3. `herdr agent read <target> --source recent-unwrapped --lines <nodes.scan_lines>`, printed from
+3. `herdr agent read <pane> --source recent-unwrapped --lines <nodes.scan_lines>`, printed from
    the last line holding the message's first 40 characters on.
 
 **A timeout does not prove the message wasn't delivered.** pane-ask never sends a message twice,

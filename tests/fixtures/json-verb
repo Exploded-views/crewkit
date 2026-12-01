@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# json-verb: a stand-in verb for tests/crewkit-json.bats. It calls libexec/ck/json.sh the way a real
+# verb will, so the library is tested before any real verb has a --json flag. Not shipped.
+#
+#   json-verb plan|apply [--json] [OPTION...]
+#
+#   --step ID              a plan step (plan) or a step to run (apply); repeatable
+#   --owner "ID ON [S=V]"  an owner step, as ck_plan_owner / ck_result_owner take it; repeatable
+#   --fail-at ID           apply: exit --code (default 1) while step ID is running
+#   --hang-at ID           apply: stay in step ID (a builtin wait) until a signal; touches $FIXV_MARK
+#   --exit-before N        apply: exit N after ck_result_begin, before the first step
+#   --fail-after ID        apply: exit --code (default 1) right after step ID is done, between steps
+#   --stdin-at ID          apply: in step ID, ck_result_run a child that copies stdin to $FIXV_STDIN
+#   --run-at ID            apply: in step ID, ck_result_run a child that writes its pid to $FIXV_MARK and sleeps
+#   --fork-at ID           apply: in step ID, ck_result_run a child that writes its pid to $FIXV_MARK and forks a
+#                          grandchild, which writes its own pid to $FIXV_MARK.gc and sleeps
+#   --end-at ID            apply: right after step ID is done, ck_result_end 0, then ck_result_run a child that
+#                          writes its pid to $FIXV_MARK and sleeps
+#   --errexit              run with set -e from the first option on
+#   --preset-trap          set an EXIT trap of the verb's own before ck_result_begin (a bug in a verb)
+#   --cleanup              set CK_RESULT_CLEANUP to a function that appends a line to $FIXV_CLEAN
+#   --clobber-after ID     apply: replace the EXIT trap right after ck_result_step ID (a bug in a verb)
+#   --code N               the exit status of a normal finish (default: 3 with owner steps, else 0)
+#   --bad-arg              refuse the arguments (64), before anything is printed
+#
+# CK_ROOT names the tree to source from; CK_CATALOG may be set by the test (FIXV_CATALOG).
+
+# shellcheck disable=SC2034,SC2016,SC2329  # CK_JSON, CK_CATALOG and CK_RESULT_CLEANUP are read by libexec/ck/json.sh; fix_cleanup is called by it; the bash -c script is single-quoted on purpose
+set -u
+root=${CK_ROOT:?json-verb: CK_ROOT}
+# shellcheck source=/dev/null
+source "$root/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$root/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$root/libexec/ck/json.sh"
+[[ -z ${FIXV_CATALOG-} ]] || CK_CATALOG=$FIXV_CATALOG
+
+mode=${1:-}
+shift || ck_die 64 "usage: json-verb plan|apply [OPTION...]"
+[[ $mode == plan || $mode == apply ]] || ck_die 64 "usage: json-verb plan|apply [OPTION...]"
+
+steps=() owners=() failat='' hangat='' before='' code='' failafter='' stdinat='' runat='' forkat='' endat='' clobber=''
+fix_cleanup() { printf 'cleanup %s\n' "${1-}" >> "${FIXV_CLEAN:?}"; }
+while (($#)); do
+  case $1 in
+    --json) CK_JSON=1 ;;
+    --yes) ;;
+    --step) steps+=("${2-}"); shift ;;
+    --owner) owners+=("${2-}"); shift ;;
+    --fail-at) failat=${2-}; shift ;;
+    --hang-at) hangat=${2-}; shift ;;
+    --exit-before) before=${2-}; shift ;;
+    --code) code=${2-}; shift ;;
+    --fail-after) failafter=${2-}; shift ;;
+    --stdin-at) stdinat=${2-}; shift ;;
+    --run-at) runat=${2-}; shift ;;
+    --fork-at) forkat=${2-}; shift ;;
+    --end-at) endat=${2-}; shift ;;
+    --clobber-after) clobber=${2-}; shift ;;
+    --cleanup) CK_RESULT_CLEANUP=fix_cleanup ;;
+    --errexit) set -e ;;
+    --preset-trap) trap 'echo mine >&2' EXIT ;;
+    --bad-arg) ck_die 64 "json-verb: refused argument" ;;
+    *) ck_die 64 "json-verb: unknown argument" ;;
+  esac
+  shift
+done
+
+if [[ $mode == plan ]]; then
+  ck_plan_begin fixture
+  for id in "${steps[@]}"; do ck_plan_step "$id" file service; done
+  for o in "${owners[@]}"; do
+    read -r -a words <<< "$o"
+    ck_plan_owner "${words[@]}"
+  done
+  ck_plan_end
+  exit 0
+fi
+
+ck_result_begin fixture
+[[ -z $before ]] || exit "$before"
+for id in "${steps[@]}"; do
+  ck_result_step "$id"
+  [[ $id != "$failat" ]] || exit "${code:-1}"
+  [[ $id != "$clobber" ]] || trap 'echo clobbered >&2' EXIT
+  [[ $id != "$stdinat" ]] || ck_result_run bash -c 'cat > "$1"' _ "${FIXV_STDIN:?}"
+  if [[ $id == "$runat" ]]; then
+    ck_result_run bash -c 'printf "%s\n" "$$" > "$1"; exec sleep 30' _ "${FIXV_MARK:?}"
+  fi
+  if [[ $id == "$forkat" ]]; then
+    ck_result_run bash -c 'printf "%s\n" "$$" > "$1"; bash -c "printf \"%s\n\" \"\$\$\" > \"\$1.gc\"; exec sleep 30" _ "$1"; :' _ "${FIXV_MARK:?}"
+  fi
+  if [[ $id == "$hangat" ]]; then
+    sleep 30 &
+    printf '%s\n' "$!" > "${FIXV_MARK:?}"
+    wait $!
+  fi
+  ck_result_done "$id"
+  if [[ $id == "$endat" ]]; then
+    ck_result_end 0
+    ck_result_run bash -c 'printf "%s\n" "$$" > "$1"; exec sleep 30' _ "${FIXV_MARK:?}"
+    exit 0
+  fi
+  [[ $id != "$failafter" ]] || exit "${code:-1}"
+done
+for o in "${owners[@]}"; do
+  read -r -a words <<< "$o"
+  ck_result_owner "${words[@]}"
+done
+rc=${code:-0}
+[[ -n $code || ${#owners[@]} -eq 0 ]] || rc=3
+ck_result_end "$rc"
+exit "$rc"

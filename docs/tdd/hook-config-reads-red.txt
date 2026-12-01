@@ -24,8 +24,10 @@ The new cases: 20 BLOCKED failed (python3 -m unittest tests.test_no_bypass_hook:
 FAILED (failures=21), with one ALLOWED case, git config get core.hooksPath /tmp, that was never a read
 (git: usage error, rc 129) and was dropped). A read flag now counts only when every word before
 it after `config` is a known no-argument option written in full, and never after set, add or
-replace-all (--add, --replace-all). The earlier --default/--file/--type reads are over-refused on
-purpose. First run of the new mutants left seven survivors: three redundant pieces of the first
+replace-all (--add, --replace-all). A read flag that comes after an option outside the no-argument list
+(--default, --file, --type) no longer counts as a read, so such a command with a value after the key,
+e.g. git config --file F --get core.hooksPath PATTERN, is refused; without a value after the key it
+still passes, and a plain git config --get core.hooksPath PATTERN is still a read. First run of the new mutants left seven survivors: three redundant pieces of the first
 design (a separate write flag next to the clean flag; get and list as read words; resetting the
 clean flag at each git command) were removed, and the rest got cases (--value --get without set,
 --get set, a command with every known no-argument option and a value after the key).

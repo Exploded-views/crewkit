@@ -289,6 +289,7 @@ class HomeCase(unittest.TestCase):
         with mock.patch.dict(os.environ, e, clear=True), mock.patch("pwd.getpwuid", return_value=entry), \
                 mock.patch.multiple(hl, create=True, **(attrs or {})) if attrs else mock.patch.dict(os.environ, {}):
             r = hl.proof()
+            self.hl = hl
             self.why = hl.refusal("t", "t") if r is None else ""
             return r
 
@@ -620,6 +621,22 @@ class Lookup(HomeCase):
         self.crew_host()
         self.assertIsNone(self.proof())
         self.assertIn(str(self.state / "heavy.lock"), self.why)
+
+    def test_the_gate_s_refusal_says_gate_never_a_run_hold(self):
+        # a whole gate is one `crew-heavy gate` hold, or split across claims, never one `run` hold.
+        self.crew_host()
+        self.assertIsNone(self.proof())
+        why = self.hl.refusal("linux-gate.sh", "tools/linux-gate.sh")
+        self.assertIn("crew-heavy gate <secs> tools/linux-gate.sh", why)
+        self.assertIn("split", why)
+        self.assertNotIn("crew-heavy run <secs>", why)
+
+    def test_a_suite_or_mutation_refusal_still_says_run(self):
+        self.crew_host()
+        self.assertIsNone(self.proof())
+        why = self.hl.refusal("mutate.py", "python3 tools/mutate.py")
+        self.assertIn("crew-heavy run <secs> python3 tools/mutate.py", why)
+        self.assertNotIn("crew-heavy gate", why)
 
 
 class HeavyLock(unittest.TestCase):

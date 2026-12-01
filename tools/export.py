@@ -25,7 +25,7 @@ line (# comments and blank lines skipped), read from $EXPORT_PRIVATE_REPOS, defa
 ~/.config/crewkit/private-repos.txt (beside the denylist), never in the tree. A name matches as a
 whole word in any case (`org/name`, `name#N` and `name.git` hit; `my-name-notes` doesn't), in a file's
 text and in its path, and is never printed. A name on PUBLIC_REPOS, or the dev repo's own, is exempt
-even if listed. A line is a repo name or `owner/name` (the bare name is what counts); any other line refuses the
+even if listed (by bare name, so a private repo that shares a public one's name, a private `herdr` say, can't be caught). A line is a repo name or `owner/name` (the bare name is what counts); any other line refuses the
 whole list, naming its number only. A missing list at the default path is warned about; one named by
 EXPORT_PRIVATE_REPOS, or --require-private-repos (every public-bound run passes it), refuses it. A list
 that holds no name to check (empty, comments only, every name exempt) refuses too. A list that exists but isn't a regular file (a symlink included), isn't owned by
@@ -151,6 +151,8 @@ CLONE_PATH = re.compile(r"<home>/projects/[^/\s]+")
 PUBLIC_REPOS = (("exploded-views", "bitc"), ("exploded-views", "yo-human"), ("exploded-views", "claude-utils"),
                 ("marimerllc", "claude-utils"), ("owner", "bitc"), ("owner", "yo-human"), ("owner", "claude-utils"),
                 ("exploded-views", "herdr"))
+# The names on PUBLIC_REPOS, once each, for the refusal hint (so a repo added above is named there too).
+PUBLIC_NAMES = ", ".join(dict.fromkeys(r for _, r in PUBLIC_REPOS))
 # Other people's public repos, linked as they are (the pinned releases, the test runner's tarball),
 # and the placeholder pairs the docs and test stubs use: a link into them names nothing private.
 OTHER_REPOS = (("herdrdev", "herdr"), ("rtk-ai", "rtk"), ("gitleaks", "gitleaks"), ("bats-core", "bats-core"), ("binwiederhier", "ntfy"), ("o", "r"), ("owner", "repo"))
@@ -458,7 +460,7 @@ def dev_problem(rel, text, prose=None):
             if tests_path(rel) and name.lower() in TEST_FIXTURE_REFS:
                 continue  # a fixture may carry the tool's own `name#number` output for these names only
             return line_of(m, view), ("cites a repo that isn't public by number; reword it, cite a public repo "
-                                      "(bitc, yo-human, claude-utils), or move it into an export:drop region")
+                                      f"({PUBLIC_NAMES}), or move it into an export:drop region")
         if prose:
             bare = without_code(view, rel)
             m = BARE_REF.search(bare)

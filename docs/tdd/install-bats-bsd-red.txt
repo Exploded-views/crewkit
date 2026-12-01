@@ -1,0 +1,38 @@
+tests/install.bats on macOS (BSD sed and touch): RED run on the base before the fix, 2026-11-15.
+Bare `sed -i "..."` (every site, and helpers.bash's republish) and `touch -d` are GNU-only forms.
+Run on a clean `git archive` of main (ae60437): 20 of 135 tests fail:
+
+not ok 10 memsync: a sha mismatch is refused before anything is unpacked or run
+not ok 14 a malformed hash is refused
+not ok 16 a pinned URL must be https
+not ok 17 an archive with a path outside its root is refused
+not ok 18 an archive containing a link is refused
+not ok 19 memsync: an archive without its claude-utils-<tag>-<os>-<arch>/ dir is refused
+not ok 20 memsync: a release missing a binary is refused before its bootstrap runs
+not ok 25 bitc: a sha mismatch installs nothing
+not ok 30 gitleaks: a sha mismatch, or a checksums file that disagrees, installs nothing
+not ok 40 a tag that isn't vMAJOR.MINOR.PATCH is refused before any download
+not ok 41 an archive with an absolute path is refused
+not ok 42 an archive with a FIFO or other special file is refused
+not ok 43 bitc: an archive without a bitc binary is refused
+not ok 52 plugins: a current rules fragment is left alone on a re-run
+not ok 64 pin checks are ASCII whatever the locale: a non-ASCII tag or URL is refused
+not ok 83 herdr: a sha mismatch installs nothing and runs nothing
+not ok 98 herdr: a malformed HERDR_VERSION is refused, naming pins/herdr.env
+not ok 100 rtk: a sha mismatch installs nothing
+not ok 104 rtk: an archive without an rtk binary is refused
+not ok 131 no bootstrap flags: a real failure in a later step still exits 1, not 3
+
+Two of them in full (the per-user temp path is elided):
+
+not ok 131 no bootstrap flags: a real failure in a later step still exits 1, not 3
+# (in test file install.bats, line 1255)
+#   `sed -i "s/^HERDR_SHA256_linux_amd64=.*/HERDR_SHA256_linux_amd64=$(hex64 0)/" "$TREE/pins/herdr.env"' failed
+# sed: 1: "/var/folders/.../...": invalid command code f
+
+not ok 52 plugins: a current rules fragment is left alone on a re-run
+# (in test file install.bats, line 465)
+#   `touch -d '2001-01-01' "$HOME/.claude/rules/agent-practice.md"' failed
+# touch: out of range or illegal time specification: YYYY-MM-DDThh:mm:SS[.frac][tz]
+
+GREEN after sed -i.bak and touch -t 200101010000: all 135 tests ok on macOS.

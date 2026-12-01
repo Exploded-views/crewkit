@@ -6,7 +6,9 @@ It needs no admin rights and writes no org-managed settings.
 
 ## Before you start
 
-- Linux or macOS, on amd64 or arm64. Stock macOS bash (3.2) works.
+- Linux or macOS, on amd64 or arm64. Stock macOS bash (3.2) runs the installer itself, but the
+  `crewkit` command needs bash 4.4 or newer first on your `PATH`: the cli step checks that and,
+  if it isn't, fails (exit 1) naming `brew install bash` and links nothing.
 - Claude Code (`claude`) on your `PATH`.
 - `bash`, `curl`, `tar` and `sha256sum` (or `shasum` on macOS).
 - For the crew-orchestrator landers only: bash 4.4 or later (stock macOS bash is 3.2, so on a
@@ -137,11 +139,17 @@ when a step failed, and 3 when it paused for a human (see [exit-codes.md](exit-c
    installed (two read-only calls) and skips those, so a re-run installs nothing twice; a
    rules file that is already current is left alone. A dry run makes no Claude Code calls at
    all and lists every step as "skipped if already added or installed".
-7. **CLI.** Links `~/.local/bin/crewkit` to this clone's `bin/crewkit`. A `crewkit` already
-   there that is not that link is refused (exit 1) and left alone.
+7. **CLI.** First checks that the first `bash` on `PATH` (the one `crewkit`'s `#!/usr/bin/env
+   bash` line runs) is 4.4 or newer, in a dry run too. If it isn't, the step fails (exit 1)
+   naming `brew install bash` and links nothing; if a Homebrew bash is 4.4 or newer, the
+   message names its directory to put first on `PATH` instead. Then links
+   `~/.local/bin/crewkit` to this clone's `bin/crewkit`. A `crewkit` already there that is not
+   that link is refused (exit 1) and left alone. The step comes last, so on stock macOS a
+   full run that would pause at claude-memsync ends at this failure (exit 1) instead, without
+   the closing "paused" summary line.
 
 A tool whose pin file still says `TAG=TODO` is skipped. bitc is pinned at v0.1.4, gitleaks at
-v8.30.1, herdr at v0.9.5-ev.2 (the Exploded-views fork), rtk at v1.1.0 and claude-memsync at v0.3.0-ev.1 (a pre-release of the fork its pin's URL names).
+v8.30.1, herdr at v0.9.5-ev.3 (the Exploded-views fork), rtk at v1.1.0 and claude-memsync at v0.3.0-ev.1 (a pre-release of the fork its pin's URL names).
 
 ### What it refuses
 
@@ -162,6 +170,8 @@ v8.30.1, herdr at v0.9.5-ev.2 (the Exploded-views fork), rtk at v1.1.0 and claud
   file disagrees with the pin or lacks the asset, an rtk archive its `checksums.txt`
   disagrees with or lacks, and an `rtk init` that drops a hook from your settings.json (the
   file is restored).
+- The CLI step when the first `bash` on `PATH` is older than 4.4 (or reports no usable
+  version): nothing is linked.
 
 Pin files are read as `KEY=value` lines; they are never sourced, so nothing in them runs.
 

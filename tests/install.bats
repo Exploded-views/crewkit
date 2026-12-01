@@ -3,7 +3,12 @@
 
 load helpers
 
-setup() { setup_tree; }
+setup() {
+  setup_tree
+  # Hermetic on the host's bash: every test sees a good bash first on PATH and no Homebrew bash.
+  stub_bash 5.2
+  stub_brew "$BATS_TEST_TMPDIR/no-homebrew"
+}
 
 run_install() { run "$TREE/install.sh" "$@"; }
 
@@ -76,7 +81,7 @@ run_install() { run "$TREE/install.sh" "$@"; }
 
 @test "memsync: a sha mismatch is refused before anything is unpacked or run" {
   memsync_release v0.1.0
-  sed -i "s/^MEMSYNC_SHA256_linux_amd64=.*/MEMSYNC_SHA256_linux_amd64=$(hex64 0)/" "$TREE/pins/memsync.env"
+  sed -i.bak "s/^MEMSYNC_SHA256_linux_amd64=.*/MEMSYNC_SHA256_linux_amd64=$(hex64 0)/" "$TREE/pins/memsync.env"
   run_install --yes --only memsync -- --host h1
   [ "$status" -eq 1 ]
   [[ $output == *"sha256 mismatch"* ]]
@@ -107,7 +112,7 @@ run_install() { run "$TREE/install.sh" "$@"; }
 
 @test "a malformed hash is refused" {
   memsync_release v0.1.0
-  sed -i 's/^MEMSYNC_SHA256_linux_amd64=.*/MEMSYNC_SHA256_linux_amd64=abc123/' "$TREE/pins/memsync.env"
+  sed -i.bak 's/^MEMSYNC_SHA256_linux_amd64=.*/MEMSYNC_SHA256_linux_amd64=abc123/' "$TREE/pins/memsync.env"
   run_install --yes --only memsync -- --host h1
   [ "$status" -eq 1 ]
   none -q '^curl' "$CALLS"
@@ -124,7 +129,7 @@ run_install() { run "$TREE/install.sh" "$@"; }
 
 @test "a pinned URL must be https" {
   memsync_release v0.1.0
-  sed -i 's|^MEMSYNC_URL=.*|MEMSYNC_URL=http://example.test/x|' "$TREE/pins/memsync.env"
+  sed -i.bak 's|^MEMSYNC_URL=.*|MEMSYNC_URL=http://example.test/x|' "$TREE/pins/memsync.env"
   run_install --yes --only memsync -- --host h1
   [ "$status" -eq 1 ]
   none -q '^curl' "$CALLS"
@@ -219,7 +224,7 @@ t=tarfile.open(sys.argv[1],"w:gz"); i=tarfile.TarInfo("../escape"); d=b"x"; i.si
 
 @test "bitc: a sha mismatch installs nothing" {
   bitc_release v0.2.0
-  sed -i "s/^BITC_SHA256_linux_amd64=.*/BITC_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/bitc.env"
+  sed -i.bak "s/^BITC_SHA256_linux_amd64=.*/BITC_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/bitc.env"
   run_install --yes --only bitc
   [ "$status" -eq 1 ]
   [ ! -e "$HOME/.local/bin/bitc" ]
@@ -264,7 +269,7 @@ t=tarfile.open(sys.argv[1],"w:gz"); i=tarfile.TarInfo("../escape"); d=b"x"; i.si
 
 @test "gitleaks: a sha mismatch, or a checksums file that disagrees, installs nothing" {
   gitleaks_release v8.30.1
-  sed -i "s/^GITLEAKS_SHA256_linux_amd64=.*/GITLEAKS_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/gitleaks.env"
+  sed -i.bak "s/^GITLEAKS_SHA256_linux_amd64=.*/GITLEAKS_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/gitleaks.env"
   run_install --yes --only gitleaks
   [ "$status" -eq 1 ]
   [ ! -e "$HOME/.local/share/crewkit/gitleaks" ]
@@ -352,7 +357,7 @@ t=tarfile.open(sys.argv[1],"w:gz"); i=tarfile.TarInfo("../escape"); d=b"x"; i.si
   local bad
   for bad in v1.2 .. v1.2.3/ 'v1.2.3;x' v1.2.3- 'v1.2.3-/x' 'v1.2.3-a b' 'v1.2.3-$x' 'v1.2.3+meta'; do
     memsync_release v0.1.0
-    sed -i "s|^MEMSYNC_TAG=.*|MEMSYNC_TAG=$bad|" "$TREE/pins/memsync.env"
+    sed -i.bak "s|^MEMSYNC_TAG=.*|MEMSYNC_TAG=$bad|" "$TREE/pins/memsync.env"
     : > "$CALLS"
     run_install --yes --only memsync -- --host h1
     [ "$status" -eq 1 ]
@@ -462,7 +467,7 @@ t=tarfile.open(sys.argv[1],"w:gz"); i=tarfile.TarInfo("claude-utils-v0.1.0-linux
 
 @test "plugins: a current rules fragment is left alone on a re-run" {
   run_install --yes --only plugins
-  touch -d '2001-01-01' "$HOME/.claude/rules/agent-practice.md"
+  touch -t 200101010000 "$HOME/.claude/rules/agent-practice.md"
   run_install --yes --only plugins
   [ "$status" -eq 0 ]
   [[ $output == *"rules fragment already current"* ]]
@@ -567,14 +572,14 @@ t=tarfile.open(sys.argv[1],"w:gz"); i=tarfile.TarInfo("claude-utils-v0.1.0-linux
   local bad
   for bad in 'v1.2.3-é' 'v١.2.3' 'v1.2.3-ｅv'; do
     memsync_release v0.1.0
-    sed -i "s|^MEMSYNC_TAG=.*|MEMSYNC_TAG=$bad|" "$TREE/pins/memsync.env"
+    sed -i.bak "s|^MEMSYNC_TAG=.*|MEMSYNC_TAG=$bad|" "$TREE/pins/memsync.env"
     : > "$CALLS"
     LC_ALL=en_US.UTF-8 run_install --yes --only memsync -- --host h1
     [ "$status" -eq 1 ] || { echo "accepted tag $bad"; return 1; }
     none -q '^curl' "$CALLS"
   done
   memsync_release v0.1.0
-  sed -i "s|^MEMSYNC_URL=.*|MEMSYNC_URL=https://exämple.test/o/r/releases/download|" "$TREE/pins/memsync.env"
+  sed -i.bak "s|^MEMSYNC_URL=.*|MEMSYNC_URL=https://exämple.test/o/r/releases/download|" "$TREE/pins/memsync.env"
   LC_ALL=en_US.UTF-8 run_install --yes --only memsync -- --host h1
   [ "$status" -eq 1 ]
 }
@@ -754,7 +759,7 @@ built by the release workflow"
 
 @test "herdr: a sha mismatch installs nothing and runs nothing" {
   herdr_release v0.9.5
-  sed -i "s/^HERDR_SHA256_linux_amd64=.*/HERDR_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/herdr.env"
+  sed -i.bak "s/^HERDR_SHA256_linux_amd64=.*/HERDR_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/herdr.env"
   run_install --yes --only herdr
   [ "$status" -eq 1 ]
   [[ $output == *"sha256 mismatch"* ]]
@@ -871,6 +876,8 @@ herdr_asset() { echo "herdr-$1-x86_64-unknown-linux-musl.tar.gz"; }
   [ "$status" -eq 1 ]
   [[ $output == *"unsafe entry"* ]]
   [ ! -e "$HOME/.local/bin/herdr" ]
+  # Under the "herdr archive unpacked without safe_extract" mutant the symlink half fails first
+  # (plain tar unpacks the link, so there is no "unsafe entry"), so it is the half that kills it.
   rm "$stage/herdr"; echo x > "$stage/herdr"
   python3 -c 'import sys, tarfile
 t = tarfile.open(sys.argv[1], "w:gz"); t.add(sys.argv[2], arcname="../herdr"); t.close()' "$FIXTURES/$a" "$stage/herdr"
@@ -924,7 +931,7 @@ t = tarfile.open(sys.argv[1], "w:gz"); t.add(sys.argv[2], arcname="../herdr"); t
   local bad
   for bad in "0.9" "v0.9.5" "0.9.5-" "0.9.5 x" "0.9.5+meta"; do
     herdr_release v0.9.5-ev.2 linux amd64 "herdr 0.9.5" 0.9.5
-    sed -i "s|^HERDR_VERSION=.*|HERDR_VERSION=$bad|" "$TREE/pins/herdr.env"
+    sed -i.bak "s|^HERDR_VERSION=.*|HERDR_VERSION=$bad|" "$TREE/pins/herdr.env"
     run_install --yes --only herdr
     [ "$status" -eq 1 ] || { echo "accepted $bad"; return 1; }
     [[ $output == *"pins/herdr.env"* ]]
@@ -945,7 +952,7 @@ t = tarfile.open(sys.argv[1], "w:gz"); t.add(sys.argv[2], arcname="../herdr"); t
 
 @test "rtk: a sha mismatch installs nothing" {
   rtk_release v1.1.0
-  sed -i "s/^RTK_SHA256_linux_amd64=.*/RTK_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/rtk.env"
+  sed -i.bak "s/^RTK_SHA256_linux_amd64=.*/RTK_SHA256_linux_amd64=$(hex64 1)/" "$TREE/pins/rtk.env"
   run_install --yes --only rtk
   [ "$status" -eq 1 ]
   [ ! -e "$HOME/.local/bin/rtk" ]
@@ -982,7 +989,7 @@ t = tarfile.open(sys.argv[1], "w:gz"); t.add(sys.argv[2], arcname="../herdr"); t
   local empty="$BATS_TEST_TMPDIR/empty-rtk"
   mkdir -p "$empty"; echo x > "$empty/LICENSE"
   tar -czf "$FIXTURES/rtk-x86_64-unknown-linux-musl.tar.gz" -C "$empty" LICENSE
-  sed -i "s/^RTK_SHA256_linux_amd64=.*/RTK_SHA256_linux_amd64=$(sha_of "$FIXTURES/rtk-x86_64-unknown-linux-musl.tar.gz")/" "$TREE/pins/rtk.env"
+  sed -i.bak "s/^RTK_SHA256_linux_amd64=.*/RTK_SHA256_linux_amd64=$(sha_of "$FIXTURES/rtk-x86_64-unknown-linux-musl.tar.gz")/" "$TREE/pins/rtk.env"
   sums rtk
   run_install --yes --only rtk
   [ "$status" -eq 1 ]
@@ -1181,6 +1188,107 @@ more text"
   [ ! -L "$HOME/.local/bin/crewkit" ]
 }
 
+# stub_bash_at FILE VERSION: write a bash at FILE that answers the installer's version probe
+# (`bash -c '...BASH_VERSINFO...'`) with VERSION (MAJOR.MINOR), as the stock macOS bash 3.2
+# would; VERSION "fail" makes the probe exit 1 with no output. Anything else it is asked to run
+# (the installer's own `#!/usr/bin/env bash` start) goes to the real bash.
+stub_bash_at() {
+  local real answer
+  real=$(PATH=${PATH#"$BATS_TEST_TMPDIR/stubs:"} command -v bash)
+  if [[ $2 == fail ]]; then answer='exit 1'; else answer=$(printf 'echo %q' "$2"); fi
+  mkdir -p "$(dirname "$1")"
+  # shellcheck disable=SC2016  # expands in the stub
+  printf '#!/bin/sh\ncase "$1:$2" in -c:*BASH_VERSINFO*) %s ;; *) exec %q "$@" ;; esac\n' "$answer" "$real" > "$1"
+  chmod +x "$1"
+}
+
+# stub_bash VERSION: the first bash on PATH reports VERSION. setup gives every test 5.2, so a
+# host with an old bash first on PATH cannot change a result.
+stub_bash() { stub_bash_at "$BATS_TEST_TMPDIR/stubs/bash" "$1"; }
+
+# stub_brew PREFIX: a brew on PATH whose `--prefix` is PREFIX.
+stub_brew() {
+  printf '#!/bin/sh\necho %q\n' "$1" > "$BATS_TEST_TMPDIR/stubs/brew"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/brew"
+}
+
+old_bash() { stub_bash "$1"; }
+
+@test "cli: a bash older than 4.4 on PATH fails the step, names brew install bash and links nothing" {
+  old_bash 3.2
+  run_install --yes --only cli
+  [ "$status" -eq 1 ]
+  [[ $output == *"bash 4.4"* ]]
+  [[ $output == *"brew install bash"* ]]
+  [ ! -e "$HOME/.local/bin/crewkit" ]
+  [ ! -L "$HOME/.local/bin/crewkit" ]
+}
+
+@test "cli: 4.3 is refused, 4.4 and 5.2 are accepted" {
+  old_bash 4.3
+  run_install --yes --only cli
+  [ "$status" -eq 1 ]
+  [ ! -L "$HOME/.local/bin/crewkit" ]
+  old_bash 4.4
+  run_install --yes --only cli
+  [ "$status" -eq 0 ]
+  [ -L "$HOME/.local/bin/crewkit" ]
+  old_bash 5.2
+  run_install --yes --only cli
+  [ "$status" -eq 0 ]
+}
+
+@test "cli: a bash that reports nothing usable is refused" {
+  old_bash 'not a version'
+  run_install --yes --only cli
+  [ "$status" -eq 1 ]
+  [[ $output == *"brew install bash"* ]]
+  [ ! -L "$HOME/.local/bin/crewkit" ]
+}
+
+@test "cli: a probe that fails is refused, not taken for a good bash" {
+  old_bash fail
+  run_install --yes --only cli
+  [ "$status" -eq 1 ]
+  [[ $output == *"brew install bash"* ]]
+  [ ! -L "$HOME/.local/bin/crewkit" ]
+}
+
+@test "cli: an old bash first on PATH and a good Homebrew bash: names its directory, links nothing" {
+  old_bash 3.2
+  stub_bash_at "$BATS_TEST_TMPDIR/brewprefix/bin/bash" 5.2
+  stub_brew "$BATS_TEST_TMPDIR/brewprefix"
+  run_install --yes --only cli
+  [ "$status" -eq 1 ]
+  [[ $output == *"$BATS_TEST_TMPDIR/brewprefix/bin first on PATH"* ]]
+  [[ $output != *"brew install bash"* ]]
+  [ ! -L "$HOME/.local/bin/crewkit" ]
+}
+
+@test "cli: a Homebrew bash that is itself too old still gets the brew install bash advice" {
+  old_bash 3.2
+  stub_bash_at "$BATS_TEST_TMPDIR/brewprefix/bin/bash" 4.3
+  stub_brew "$BATS_TEST_TMPDIR/brewprefix"
+  run_install --yes --only cli
+  [ "$status" -eq 1 ]
+  [[ $output == *"brew install bash"* ]]
+}
+
+@test "cli: a dry run also reports an old bash and exits 1" {
+  old_bash 3.2
+  run_install --only cli
+  [ "$status" -eq 1 ]
+  [[ $output == *"brew install bash"* ]]
+}
+
+@test "cli: an old bash does not stop the steps before it" {
+  old_bash 3.2
+  run_install --yes --only plugins --only cli
+  [ "$status" -eq 1 ]
+  [[ $output == *"plugins:"* ]]
+  [[ $output == *"brew install bash"* ]]
+}
+
 @test "cli: is the last default step" {
   run_install
   [ "$status" -eq 0 ]
@@ -1252,7 +1360,7 @@ all_releases() {
 
 @test "no bootstrap flags: a real failure in a later step still exits 1, not 3" {
   all_releases
-  sed -i "s/^HERDR_SHA256_linux_amd64=.*/HERDR_SHA256_linux_amd64=$(hex64 0)/" "$TREE/pins/herdr.env"
+  sed -i.bak "s/^HERDR_SHA256_linux_amd64=.*/HERDR_SHA256_linux_amd64=$(hex64 0)/" "$TREE/pins/herdr.env"
   run_install --yes
   [ "$status" -eq 1 ]
   [[ $output == *"sha256 mismatch"* ]]

@@ -1,7 +1,7 @@
 # agent-practice
 
 A Claude Code plugin with the working practices for running several Claude Code sessions
-against one repo, one `main` and one host. It ships skills (loaded on demand) and a short
+on one host, with one `main` per repo. It ships skills (loaded on demand) and a short
 rules fragment (always on, if you include it).
 
 ## Skills

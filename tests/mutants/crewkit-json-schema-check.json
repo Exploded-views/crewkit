@@ -1,0 +1,140 @@
+{
+  "target": "tools/json-schema-check.py",
+  "suite": [
+    "bash",
+    "-c",
+    "git init -q . && python3 -m unittest tests.test_json_schema_check"
+  ],
+  "mutants": [
+    {
+      "name": "additionalProperties not checked",
+      "old": "        if open_key and schema.get(\"additionalProperties\") is False:",
+      "new": "        if False:"
+    },
+    {
+      "name": "enum not checked",
+      "old": "    if \"enum\" in schema and not any(",
+      "new": "    if False and not any("
+    },
+    {
+      "name": "const not checked",
+      "old": "    if \"const\" in schema and (",
+      "new": "    if False and ("
+    },
+    {
+      "name": "pattern not checked",
+      "old": "    if \"pattern\" in schema and isinstance(value, str) and not re.search(",
+      "new": "    if False and not re.search("
+    },
+    {
+      "name": "dollar lets a trailing newline through",
+      "old": "    if dollars(pattern)[0]:\n        return pattern[:-1] + r\"\\Z\"",
+      "new": "    if False:\n        return pattern[:-1] + r\"\\Z\""
+    },
+    {
+      "name": "required not checked",
+      "old": "            if key not in value:\n                errors.append(f\"{path}: required {key}\")",
+      "new": "            if False:\n                errors.append(f\"{path}: required {key}\")"
+    },
+    {
+      "name": "a boolean counts as an integer",
+      "old": "        return isinstance(value, int) and not isinstance(value, bool)",
+      "new": "        return isinstance(value, int)"
+    },
+    {
+      "name": "type lists check only the first type",
+      "old": "        if not any(is_type(value, n) for n in names):",
+      "new": "        if not is_type(value, names[0]):"
+    },
+    {
+      "name": "minimum not checked",
+      "old": "value < schema[\"minimum\"]",
+      "new": "False"
+    },
+    {
+      "name": "items not checked",
+      "old": "    if isinstance(value, list) and \"items\" in schema:",
+      "new": "    if False:"
+    },
+    {
+      "name": "the value is echoed in an error",
+      "old": "errors.append(f\"{path}: enum\")",
+      "new": "errors.append(f\"{path}: enum {value}\")"
+    },
+    {
+      "name": "pattern properties values not checked",
+      "old": "                validate(val, sub, f\"{path}.*\", errors)",
+      "new": "                pass"
+    },
+    {
+      "name": "a keyword outside the subset is accepted",
+      "old": "        if key not in KEYWORDS:\n            raise Outside(f\"{where}: keyword '{key}' is outside the subset\")",
+      "new": "        if key not in KEYWORDS:\n            continue"
+    },
+    {
+      "name": "additionalProperties true is accepted",
+      "old": "            if val is not False:\n",
+      "new": "            if False:\n"
+    },
+    {
+      "name": "an invalid document exits 0",
+      "old": "    if errors:\n        print(\"\\n\".join(errors))\n        return 1",
+      "new": "    if errors:\n        print(\"\\n\".join(errors))\n        return 0"
+    },
+    {
+      "name": "an unreadable document exits 1",
+      "old": "        print(\"json-schema-check: cannot read the document as JSON\", file=sys.stderr)\n        return 2",
+      "new": "        print(\"json-schema-check: cannot read the document as JSON\", file=sys.stderr)\n        return 1"
+    },
+    {
+      "name": "patternProperties key matching unanchored",
+      "old": "subs = [sub for pat, sub in pats.items() if re.search(anchored(pat), key)]",
+      "new": "subs = [sub for pat, sub in pats.items() if re.search(pat, key)]"
+    },
+    {
+      "name": "patternProperties keys all count as matched",
+      "old": "open_key = open_key or not subs",
+      "new": "open_key = False"
+    },
+    {
+      "name": "NaN and Infinity accepted",
+      "old": "    raise ValueError(\"not JSON: \" + name)",
+      "new": "    return 0.0"
+    },
+    {
+      "name": "an overflowing number accepted",
+      "old": "    if value in (float(\"inf\"), float(\"-inf\")):",
+      "new": "    if False:"
+    },
+    {
+      "name": "a repeated key accepted",
+      "old": "        if key in out:\n            raise ValueError(\"duplicate key\")",
+      "new": "        if False:\n            raise ValueError(\"duplicate key\")"
+    },
+    {
+      "name": "RecursionError not caught on the document",
+      "old": "except (OSError, ValueError, RecursionError):\n        print(\"json-schema-check: cannot read the document",
+      "new": "except (OSError, ValueError):\n        print(\"json-schema-check: cannot read the document"
+    },
+    {
+      "name": "a dollar inside a pattern is accepted",
+      "old": "    if dollars(pattern)[1]:",
+      "new": "    if False:"
+    },
+    {
+      "name": "an escaped backslash before the end anchor misread",
+      "old": "        if c == \"\\\\\":\n            i += 2\n            continue",
+      "new": "        if c == \"\\\\\":\n            i += 1\n            continue"
+    },
+    {
+      "name": "enum compares without the type",
+      "old": "not any(value == e and type(value) is type(e) for e in schema[\"enum\"])",
+      "new": "not any(value == e for e in schema[\"enum\"])"
+    },
+    {
+      "name": "const compares without the type",
+      "old": "(value != schema[\"const\"] or type(value) is not type(schema[\"const\"]))",
+      "new": "(value != schema[\"const\"])"
+    }
+  ]
+}

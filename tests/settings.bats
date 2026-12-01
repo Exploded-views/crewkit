@@ -255,8 +255,10 @@ file() { # file PATH KEY: VALUE lines...
 }
 
 @test "a settings file you don't own is skipped, with a warning" {
-  [ -O /etc/hostname ] && skip "running as root"
-  ln -s /etc/hostname "$HOME/.claude/crewkit.md"
+  # /etc/hosts exists and is root-owned on both macOS and Linux
+  [ -e /etc/hosts ] || skip "no /etc/hosts to stand in for a file owned by someone else"
+  [ -O /etc/hosts ] && skip "/etc/hosts is owned by you (running as root?)"
+  ln -s /etc/hosts "$HOME/.claude/crewkit.md"
   run bash -c "source '$REPO/lib/settings.sh' && crew_setting repo dflt"
   [[ $output == *"not owned by you"* ]]
   [[ $output == *dflt* ]]

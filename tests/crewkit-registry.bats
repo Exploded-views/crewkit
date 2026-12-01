@@ -752,3 +752,42 @@ SH
   [ "$status" -eq 78 ]
   [ "$(git -C "$R" diff --cached --name-only)" = hand.txt ]
 }
+
+@test "i80 N6: an object key nested in a report value holds a control character: 65, nothing written" {
+  mkreg
+  run rg ck_reg_node_put "$(node $NA homebox | jq -c '.report={agents:{"a\nb":"x"}}')"
+  [ "$status" -eq 65 ]
+  [ ! -e "$R/nodes/$NA.json" ]
+}
+
+@test "i80 N7: a C1 control (U+0085, U+009F) in a string field or a key is 65, nothing written" {
+  mkreg
+  run rg ck_reg_node_put "$(node $NA homebox | jq -c '.role="hub\u0085zone"')"
+  [ "$status" -eq 65 ]
+  run rg ck_reg_node_put "$(node $NA homebox | jq -c '.report={agents:{"a\u009fb":"x"}}')"
+  [ "$status" -eq 65 ]
+  run rg ck_reg_node_put "$(node $NA homebox | jq -c '.labels={"k\u0085":"v"}')"
+  [ "$status" -eq 65 ]
+  [ ! -e "$R/nodes/$NA.json" ]
+}
+
+@test "i80 a staged rename does not fail the commit, and the new path is committed" {
+  mkreg
+  rg ck_reg_node_put "$(node $NA homebox)"
+  rg ck_reg_commit 'add'
+  git -C "$R" mv "nodes/$NA.json" "nodes/$NB.json"
+  run rg ck_reg_commit 'rename'
+  [ "$status" -eq 0 ]
+  [ "$(commits)" -eq 3 ]
+  [ -z "$(git -C "$R" status --porcelain)" ]
+}
+
+@test "i80 a staged rename away from a top-level tokens.tsv is still refused (78)" {
+  mkreg
+  echo row > "$R/tokens.tsv"
+  git -C "$R" add tokens.tsv
+  git -C "$R" -c user.name=t -c user.email=t@t commit -q -m seed
+  git -C "$R" mv tokens.tsv moved.txt
+  run rg ck_reg_commit 'x'
+  [ "$status" -eq 78 ]
+}

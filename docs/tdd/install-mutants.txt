@@ -70,4 +70,7 @@
   killed       bare script name left unrunnable
   killed       later steps not run after a pause
   killed       pin file sourced
-mutate: all 66 mutants killed
+mutate: 72 mutants killed (the lines above)
+# This record predates six mutants tools/mutate.sh has since gained (four gitleaks ones,
+# "existing crewkit overwritten" and "cli: any link counts as current"), 78 in all. A full
+# tools/mutate.sh run replaces this file.

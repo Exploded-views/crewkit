@@ -55,6 +55,8 @@ jobs:
         run: python3 tools/lint-skills.py
       - name: Workflows use GitHub-hosted runners, no pull_request_target, actions pinned by SHA
         run: python3 tools/check-workflows.py
+      - name: No waiter loop that can match its own shell in a script or a brief
+        run: python3 tools/lint-waiters.py
       - name: Mutation check on the workflow lint
         run: python3 tools/mutate-check-workflows.py
       # The required check's own mutants run here too, so they keep running while the repo is
@@ -105,6 +107,8 @@ jobs:
           - crewkit-holder.json
           - crewkit-holder-ntfy.json
           - crewkit-holder-tokens.json
+          - crewkit-json-schema-check.json
+          - crewkit-json.json
           - crewkit-outbox.json
           - crewkit-owner-send.json@1of2
           - crewkit-owner-send.json@2of2
@@ -155,6 +159,7 @@ jobs:
           - coverage-time-scale.json
           - run-time-scale.json
           - lint-markdown.json
+          - lint-waiters.json
           - linux-gate.json@1of2
           - linux-gate.json@2of2
           - linux-gate-holds.json
@@ -175,7 +180,9 @@ jobs:
           - roles-lint.json
           - run-shard.json
           - scrub-allow.json
-          - scrub-history.json
+          - scrub-count.json
+          - scrub-history.json@1of2
+          - scrub-history.json@2of2
           - scrub-private-infra.json@1of2
           - scrub-private-infra.json@2of2
           - scrub-rules.json
@@ -475,8 +482,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: dry run with bash 3.2
-        run: docker run --rm -v "$PWD:/w:ro" -w /w "$BASH32" bash -c 'bash --version | head -1 && bash ./install.sh'
+      - name: "dry run with bash 3.2: the cli step refuses, the rest is planned"
+        run: |
+          set +e
+          out=$(docker run --rm -v "$PWD:/w:ro" -w /w "$BASH32" bash -c 'bash --version | head -1 && bash ./install.sh' 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          test "$rc" -eq 1 || { echo "want exit 1, got $rc"; exit 1; }
+          printf '%s\n' "$out" | grep -qF 'the cli step needs bash 4.4 or newer' || { echo "no cli refusal"; exit 1; }
+          for h in bitc gitleaks memsync herdr rtk plugins; do
+            printf '%s\n' "$out" | grep -q "^$h:" || { echo "no plan for $h"; exit 1; }
+          done
+      - name: dry run with bash 3.2, every step but cli
+        run: docker run --rm -v "$PWD:/w:ro" -w /w "$BASH32" bash ./install.sh --only bitc --only gitleaks --only memsync --only herdr --only rtk --only plugins
       - name: crewkit under bash 3.2 refuses to run (exit 78)
         run: |
           set +e
@@ -505,8 +523,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: dry run with /bin/bash (3.2), unpinned
-        run: /bin/bash --version | head -1 && /bin/bash ./install.sh
+      - name: "dry run with /bin/bash (3.2), unpinned: the cli step refuses, the rest is planned"
+        run: |
+          set +e
+          /bin/bash --version | head -1
+          out=$(PATH="/bin:$PATH" /bin/bash ./install.sh 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          test "$rc" -eq 1 || { echo "want exit 1, got $rc"; exit 1; }
+          printf '%s\n' "$out" | grep -qF 'the cli step needs bash 4.4 or newer' || { echo "no cli refusal"; exit 1; }
+          for h in bitc gitleaks memsync herdr rtk plugins; do
+            printf '%s\n' "$out" | grep -q "^$h:" || { echo "no plan for $h"; exit 1; }
+          done
+      - name: dry run with /bin/bash (3.2), every step but cli
+        run: /bin/bash ./install.sh --only bitc --only gitleaks --only memsync --only herdr --only rtk --only plugins
       - name: dry run with /bin/bash (3.2), memsync pinned and no flags after --
         run: |
           {
@@ -519,7 +549,8 @@ jobs:
           /bin/bash ./install.sh --only memsync
 
   ci-ok:
-    # The one check main's ruleset requires: green only when every other job succeeded.
+    # The one check meant to be required (the main-ci ruleset, currently disabled):
+    # green only when every other job succeeded.
     # tools/lint-skills.py fails if a job is missing from needs, so a new job can't skip it.
     name: ci-ok
     if: always()

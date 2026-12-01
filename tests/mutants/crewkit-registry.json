@@ -102,18 +102,13 @@
       "new": "    if false; then"
     },
     {
-      "name": "control characters in labels accepted",
-      "old": "any(. < 32 or . == 127)",
-      "new": "any(false)"
-    },
-    {
       "name": "cd -P failure passes the inside check",
       "old": "|| ck_die 78 \"cannot resolve $1\"",
       "new": "|| p="
     },
     {
       "name": "control characters in role accepted",
-      "old": "select(. < 32 or . == 127)",
+      "old": "select(. < 32 or . == 127 or (. >= 128 and . <= 159))",
       "new": "select(false)"
     }
   ]

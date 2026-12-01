@@ -77,17 +77,20 @@ run without `--yes`.
 | 64 | USAGE | A missing or malformed argument, or no such verb. |
 | 75 | BUSY | A lock stayed held for `lock_wait_seconds`, or a host limit (`limits.*`) refused the work. Wait, then run the same command again. |
 | 78 | CONFIG | A required setting is missing or invalid, or the machine isn't set up for the verb. One case: bash older than 4.4 (on macOS: `brew install bash`, and put it first on `PATH`). |
+| 129, 130, 143 | SIGNAL | A verb that uses the result library ([json.md](json.md)) was stopped by HUP, INT or TERM (128 plus the signal number). The cleanup ran first, and with `--json`, once the first step has started, the result was printed as `failed`. |
 
 ## Node tools
 
 | Code | Tool | Meaning |
 |---|---|---|
-| 1 | `pane-ask` | An ssh or herdr call failed. If the send itself failed, the message may still have been delivered: read the target before sending again. |
+| 1 | `pane-ask` | An ssh or herdr call failed (with `--status`, the `agent get`). If the send itself failed, the message may still have been delivered: read the target before sending again. |
 | 40 | `pane-ask` | REPLY-TIMEOUT: herdr's wait ended with `timeout` or `agent_prompt_stalled`. The message may have been delivered: never send it again blindly; read it later (`pane-ask --read`). |
 | 41 | `pane-ask` | BLOCKED: the turn ended at an approval or question dialog, which waits for the owner. The screen is printed. |
-| 45 | `pane-ask` | NOT-A-BRIDGE: the caller isn't this host's bridge (the `bridge` of a node marked `nodes.<name>.this_host`), the target isn't the node's configured bridge (`nodes.<name>.bridge`), or the target is on this host (sessions there use `SendMessage`; the one exception is a watch daemon, a caller with no `HERDR_PANE_ID`, sending to this host's bridge). Applies to `--read` too. Nothing was called on the node. This is a guard rail, not enforcement: a caller can claim another pane or unset the variable; real enforcement waits on a herdr feature. |
+| 45 | `pane-ask` | NOT-A-BRIDGE: the caller isn't this host's bridge (the `bridge` of a node marked `nodes.<name>.this_host`), the target isn't the node's configured bridge (`nodes.<name>.bridge`), or the target is on this host (sessions there use `SendMessage`; the one exception is a watch daemon, a caller with no `HERDR_PANE_ID`, sending to this host's bridge). Applies to `--read` too, but not to `--status`, a read-only `agent get` that any caller may run. Nothing was called on the node. This is a guard rail, not enforcement: a caller can claim another pane or unset the variable; real enforcement waits on a herdr feature. |
+| 64 | `pane-ask` | Usage, including `--status` or `--read` with a message, `--read` with `--status`, `--read` with `--prefix` or `--timeout`, and `--status` with `--prefix`, `--timeout` or `--lines`. |
 | 65 | `pane-ask` | The target is one of the node's lead panes (`nodes.<name>.lead_pane`); nothing sent. |
 | 75 | `pane-ask` | The agent was busy or blocked and stayed so; nothing sent. |
+| 78 | `pane-ask` | A setting is missing or invalid, among others: `nodes.<name>.session` that isn't a herdr session name, or set together with `nodes.<name>.machine` (herdr doesn't combine `--machine` with `--session`), or missing for a node marked `this_host` when several nodes are. |
 
 ## Watcher tools
 

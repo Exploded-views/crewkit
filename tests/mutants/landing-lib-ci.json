@@ -31,6 +31,26 @@
       "name": "a failed status read is ignored",
       "old": "    ! g api \"repos/$R/commits/$1/status?per_page=100\" > \"$d/statuses.json\"; then",
       "new": "    ! { g api \"repos/$R/commits/$1/status?per_page=100\" > \"$d/statuses.json\"; true; }; then"
+    },
+    {
+      "name": "guard line removed",
+      "old": "  [[ -z $att || $att =~ ^(0|[1-9][0-9]{0,8})$ ]] || att=0   # only a whole number reaches the callers' arithmetic\n",
+      "new": ""
+    },
+    {
+      "name": "attempt guard has no start anchor",
+      "old": "$att =~ ^(0|",
+      "new": "$att =~ (0|"
+    },
+    {
+      "name": "attempt guard has no end anchor",
+      "old": "{0,8})$ ]]",
+      "new": "{0,8}) ]]"
+    },
+    {
+      "name": "an empty attempt reads as 0",
+      "old": "[[ -z $att || $att =~",
+      "new": "[[ $att =~"
     }
   ]
 }

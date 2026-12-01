@@ -110,3 +110,16 @@ check() { # check CASE HEAD [extra args...]
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [[ $output == *", 0 wrong" ]]
 }
+
+@test "a run_attempt that is not a whole number is never printed as the attempt line" {
+  head=$(awk 'NR==1{print $2}' "$BATS_TEST_TMPDIR/cases")
+  for bad in '"a[$(touch pwned)]"' 'true' '2.5' 'null' '-1'; do
+    rm -rf "$BATS_TEST_TMPDIR/fx/bad"; cp -R "$BATS_TEST_TMPDIR/fx/newest-attempt-wins" "$BATS_TEST_TMPDIR/fx/bad"
+    for f in runs jobs; do
+      jq --argjson v "$bad" 'walk(if type == "object" and has("run_attempt") then .run_attempt = $v else . end)' \
+        "$BATS_TEST_TMPDIR/fx/bad/$f.json" > "$BATS_TEST_TMPDIR/x" && mv "$BATS_TEST_TMPDIR/x" "$BATS_TEST_TMPDIR/fx/bad/$f.json"
+    done
+    check bad "$head"
+    [[ $output != *attempt:* ]] || { echo "run_attempt $bad printed: $output"; return 1; }
+  done
+}

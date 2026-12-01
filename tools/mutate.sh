@@ -109,6 +109,15 @@ fi'
   run ln -s "$src" "$dest"@@  run mkdir -p "$HOME/.local/bin"
   run ln -sf "$src" "$dest"'
   'cli: any link counts as current@@  if [[ -L $dest && $(readlink "$dest") == "$src" ]]; then@@  if [[ -L $dest ]]; then'
+  'cli: bash version never checked@@  [[ -f $src && -x $src ]] || die "$src is missing or not executable"
+  need_bash44@@  [[ -f $src && -x $src ]] || die "$src is missing or not executable"'
+  'cli: any bash 4.x accepted@@((10#${BASH_REMATCH[1]} > 4))@@((10#${BASH_REMATCH[1]} > 3))'
+  'cli: bash 4.3 accepted@@((10#${BASH_REMATCH[2]} >= 4))@@((10#${BASH_REMATCH[2]} >= 3))'
+  'cli: a failed probe counts as a good bash@@v=$(bash_version "$bash_path") || v='"''"'@@v=$(bash_version "$bash_path") || v='"'5.0'"
+  'cli: probe asks the running bash, not the one on PATH@@  env -u BASH_ENV "$1" -c "echo \"\${BASH_VERSINFO[0]}.\${BASH_VERSINFO[1]}\"" 2>/dev/null@@  echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"'
+  'cli: Homebrew bash never offered@@    if bash44_ok "$hv"; then@@    if false; then'
+  'cli: a too-old Homebrew bash is offered@@    if bash44_ok "$hv"; then@@    if [[ -n $hv ]]; then'
+  'cli: old-bash message drops brew install bash@@On macOS: brew install bash, and put it first on PATH, then@@On macOS: get a newer bash, and put it first on PATH, then'
 )
 
 

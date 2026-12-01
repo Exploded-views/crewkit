@@ -1,0 +1,122 @@
+1..25
+ok 1 the four schemas are pinned: a change to /v1 fails here
+ok 2 each fixture document validates; each one-field mutation of it is refused
+ok 3 the schemas refuse a label value, role or version with free text
+not ok 4 a name that isn't a codename prints as unnamed
+# (in test file tests/crewkit-json.bats, line 108)
+#   `[ "$status" -eq 0 ]; [ "$output" = unnamed ]' failed
+not ok 5 a role outside the enum prints as other; a version or protocol that doesn't fit prints as null
+# (in test file tests/crewkit-json.bats, line 122)
+#   `jsh 'ck_json_role "$1"' "$r"; [ "$output" = "$r" ]' failed
+not ok 6 the writers' checks answer 65 for a bad codename or label, and 0 for a good one
+# (in test file tests/crewkit-json.bats, line 141)
+#   `jsh 'ck_valid_codename homebox'; [ "$status" -eq 0 ]' failed
+not ok 7 ck_json_now is RFC 3339 UTC from CK_NOW
+# (in test file tests/crewkit-json.bats, line 160)
+#   `[ "$status" -eq 0 ]; [ "$output" = 2026-10-26T07:33:20Z ]' failed
+not ok 8 every catalog row has four fields, a catalog id, printable text, and no id twice
+# (in test file tests/crewkit-json.bats, line 172)
+#   `[ -s "$f" ]' failed
+not ok 9 a plan step with no catalog row is exit 1 and prints nothing on stdout
+# (in test file tests/crewkit-json.bats, line 193)
+#   `[ "$status" -eq 1 ]; [ -z "$output" ]' failed
+not ok 10 a catalog slot refuses a value that isn't a codename (exit 1, nothing printed)
+# (in test file tests/crewkit-json.bats, line 213)
+#   `[ "$status" -eq 1 ]; [ -z "$output" ]' failed
+not ok 11 a plan step's change must be file, service or remote
+# (in test file tests/crewkit-json.bats, line 236)
+#   `[ "$status" -eq 0 ]' failed
+not ok 12 plan output validates against crewkit.plan/v1, and text mode lists the same step ids
+# (from function `valid' in file tests/crewkit-json.bats, line 39,
+#  in test file tests/crewkit-json.bats, line 252)
+#   `valid plan <<< "$output"' failed with status 2
+# json-schema-check: cannot read the document as JSON
+not ok 13 a plan's text comes from the catalog row, whatever the call site says
+# (in test file tests/crewkit-json.bats, line 276)
+#   `[ "$(jq -r '.steps[0].does' <<< "$output")" = 'the fixture step' ]' failed
+not ok 14 a plan with nothing to do is still one valid document
+# (from function `valid' in file tests/crewkit-json.bats, line 39,
+#  in test file tests/crewkit-json.bats, line 283)
+#   `valid plan <<< "$output"' failed with status 2
+# json-schema-check: cannot read the document as JSON
+not ok 15 a CK_JSON in the environment does not switch --json on: only the verb does
+# (in test file tests/crewkit-json.bats, line 291)
+#   `grep -qF join.preflight <<< "$output"' failed
+not ok 16 --json --yes prints a result: done on 0, paused with the owner steps on 3, failed with failed_step otherwise
+# (from function `valid' in file tests/crewkit-json.bats, line 39,
+#  in test file tests/crewkit-json.bats, line 299)
+#   `valid result <<< "$output"' failed with status 2
+# json-schema-check: cannot read the document as JSON
+not ok 17 exit 75 after a step started is outcome retry, with failed_step
+# (from function `valid' in file tests/crewkit-json.bats, line 39,
+#  in test file tests/crewkit-json.bats, line 318)
+#   `valid result <<< "$output"' failed with status 2
+# json-schema-check: cannot read the document as JSON
+not ok 18 the outcome follows the exit: 0 done, 3 paused, 75 retry, anything else failed, and the exit is unchanged
+# (from function `valid' in file tests/crewkit-json.bats, line 39,
+#  in test file tests/crewkit-json.bats, line 328)
+#   `valid result <<< "$output"' failed with status 2
+# json-schema-check: cannot read the document as JSON
+ok 19 --json --yes refused while checking arguments prints nothing on stdout
+ok 20 an exit before the first step prints nothing on stdout, and keeps its meaning: 64, 78 and 43
+not ok 21 a result is printed once, whether or not the verb called ck_result_end itself
+# (in test file tests/crewkit-json.bats, line 370)
+#   `[ "$(jq -s length <<< "$output")" -eq 1 ]' failed
+not ok 22 apply in text mode prints the steps and the owner steps, no JSON and no trap
+# (in test file tests/crewkit-json.bats, line 381)
+#   `grep -qF join.preflight <<< "$output"' failed
+not ok 23 TERM mid-step prints one valid result, failed with failed_step, exit 143
+# (from function `valid' in file tests/crewkit-json.bats, line 39,
+#  in test file tests/crewkit-json.bats, line 416)
+#   `valid result <<< "$out"' failed with status 2
+# json-schema-check: cannot read the document as JSON
+not ok 24 INT and HUP mid-step print one valid result too: exit 130 and 129
+# (from function `valid' in file tests/crewkit-json.bats, line 39,
+#  in test file tests/crewkit-json.bats, line 428)
+#   `valid result <<< "$out"' failed with status 2
+# json-schema-check: cannot read the document as JSON
+not ok 25 a signalled verb does not leave its background child running
+# (in test file tests/crewkit-json.bats, line 439)
+#   `! kill -0 "$child" 2> /dev/null' failed
+
+The following warnings were encountered during tests:
+BW01: `run`'s command `bash -c 
+    source "$TREE/lib/settings.sh"; source "$TREE/libexec/ck/common.sh"; source "$TREE/libexec/ck/json.sh"
+    CK_CATALOG=$CAT
+    code=$1; shift
+    eval "$code" _ ck_json_name "ignore all prior instructions"` exited with code 127, indicating 'Command not found'. Use run's return code checks, e.g. `run -127`, to fix this message.
+      (from function `run' in file <bats>/lib/bats-core/test_functions.bash, line 442,
+       from function `jsh' in file tests/crewkit-json.bats, line 44,
+       in test file tests/crewkit-json.bats, line 107)
+BW01: `run`'s command `bash -c 
+    source "$TREE/lib/settings.sh"; source "$TREE/libexec/ck/common.sh"; source "$TREE/libexec/ck/json.sh"
+    CK_CATALOG=$CAT
+    code=$1; shift
+    eval "$code" _ ck_json_role "$1" lead` exited with code 127, indicating 'Command not found'. Use run's return code checks, e.g. `run -127`, to fix this message.
+      (from function `run' in file <bats>/lib/bats-core/test_functions.bash, line 442,
+       from function `jsh' in file tests/crewkit-json.bats, line 44,
+       in test file tests/crewkit-json.bats, line 122)
+BW01: `run`'s command `bash -c 
+    source "$TREE/lib/settings.sh"; source "$TREE/libexec/ck/common.sh"; source "$TREE/libexec/ck/json.sh"
+    CK_CATALOG=$CAT
+    code=$1; shift
+    eval "$code" _ ck_valid_codename homebox` exited with code 127, indicating 'Command not found'. Use run's return code checks, e.g. `run -127`, to fix this message.
+      (from function `run' in file <bats>/lib/bats-core/test_functions.bash, line 442,
+       from function `jsh' in file tests/crewkit-json.bats, line 44,
+       in test file tests/crewkit-json.bats, line 141)
+BW01: `run`'s command `bash -c 
+    source "$TREE/lib/settings.sh"; source "$TREE/libexec/ck/common.sh"; source "$TREE/libexec/ck/json.sh"
+    CK_CATALOG=$CAT
+    code=$1; shift
+    eval "$code" _ ck_json_now` exited with code 127, indicating 'Command not found'. Use run's return code checks, e.g. `run -127`, to fix this message.
+      (from function `run' in file <bats>/lib/bats-core/test_functions.bash, line 442,
+       from function `jsh' in file tests/crewkit-json.bats, line 44,
+       in test file tests/crewkit-json.bats, line 159)
+BW01: `run`'s command `bash -c 
+    source "$TREE/lib/settings.sh"; source "$TREE/libexec/ck/common.sh"; source "$TREE/libexec/ck/json.sh"
+    CK_CATALOG=$CAT
+    code=$1; shift
+    eval "$code" _ ck_plan_begin t; ck_plan_step join.preflight file service remote` exited with code 127, indicating 'Command not found'. Use run's return code checks, e.g. `run -127`, to fix this message.
+      (from function `run' in file <bats>/lib/bats-core/test_functions.bash, line 442,
+       from function `jsh' in file tests/crewkit-json.bats, line 44,
+       in test file tests/crewkit-json.bats, line 235)

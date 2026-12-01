@@ -126,6 +126,24 @@ EOF
   chmod +x "$STUBS/mv"
 }
 
+# mkdir_barrier GLOB: like mv_barrier, for a stand-in mkdir: a call whose first argument matches
+# GLOB waits (3 s at most, scaled by TS) until two such calls have arrived, then does the real mkdir.
+mkdir_barrier() {
+  local polls_max=$(($(ms_bound 3000) / 20))
+  mkdir -p "$BATS_TEST_TMPDIR/barrier"
+  cat > "$STUBS/mkdir" <<EOF
+#!/bin/sh
+case "\$1" in
+  $1)
+    : > "$BATS_TEST_TMPDIR/barrier/arrived.\$\$"
+    i=0
+    while [ \$(( \$(ls "$BATS_TEST_TMPDIR/barrier" | wc -l) + 0 )) -lt 2 ] && [ "\$i" -lt $polls_max ]; do sleep 0.02; i=\$((i + 1)); done ;;
+esac
+exec /bin/mkdir "\$@"
+EOF
+  chmod +x "$STUBS/mkdir"
+}
+
 # stub_seq: instance 1 (the first to start) prints its notice last; instance 2 prints at once and
 # leaves only after instance 1 has printed. Each prints "notice <its pid>" and keeps a pid file.
 stub_seq() {
@@ -517,6 +535,12 @@ EOF
   [ -z "$(ls "$STATE" | grep 'lock\.d')" ]
 }
 
+# This test holds both runs at the break mutex's mkdir, so it describes the fixed hook: on the
+# old hook that step never happens and the arrival count is 0, which is a structural failure, not
+# a reproduction of the old bug. Only the deterministic test "a slow second breaker cannot take a
+# fresh lock ..." reproduces the old bug (RED on the old hook). The test of a breaker that gets the
+# mutex after the winner released it, and the same-pid re-read test, are coverage tests: they pass
+# on the fixed hook and guard the holder re-read through mutants.
 @test "changes-hook: two runs breaking the same stale mkdir lock leave exactly one holder" {
   stub_pidgate
   mkdir -p "$STATE/changes-hook.lock.d"
@@ -524,7 +548,7 @@ EOF
   local dead=$!
   wait "$dead"
   echo "$dead 1" > "$STATE/changes-hook.lock.d/pid"
-  mv_barrier '*changes-hook.lock.d'
+  mkdir_barrier '*changes-hook.lock.d.break'
   env PATH="$BASE_PATH" CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/a" &
   local a=$!
   env PATH="$BASE_PATH" CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/b" &
@@ -534,6 +558,72 @@ EOF
   wait "$a" "$b"
   [ "$(ls "$BATS_TEST_TMPDIR/barrier" | wc -l | tr -d ' ')" = 2 ]
   [ "$(wc -l < "$STUB_DIR/starts" | tr -d ' ')" = 1 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/a" "$BATS_TEST_TMPDIR/b" | grep -c '^notice ')" = 1 ]
+  [ -z "$(ls "$STATE" | grep 'lock\.d')" ]
+}
+
+# mv_race: a stand-in mv that plays a slow second breaker of one stale mkdir lock. Both runs
+# (RUN=a, RUN=b, in $MVR_DIR) are held at the break rename until both have arrived; the first
+# through is the winner. The winner's rename into place returns only after the loser has moved
+# the winner's fresh lock away, and the loser's put-back waits until the winner has exited.
+# Every wait polls a condition, at most MVR_N times 20 ms.
+# On the fixed hook only one run ever reaches the break rename (the other is stopped by the break
+# mutex), so the first barrier below waits out its full bound: that expiry is this test's passing
+# path, not something to tighten.
+mv_race() {
+  export MVR_DIR="$BATS_TEST_TMPDIR/mvrace" MVR_N=$(($(ms_bound 1500) / 20))
+  mkdir -p "$MVR_DIR"
+  cat > "$STUBS/mv" <<'EOF'
+#!/bin/sh
+d=$MVR_DIR
+wait_for() { i=0; while [ ! -e "$1" ] && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done; }
+case "$1" in
+  *changes-hook.lock.d)
+    : > "$d/arrived.$RUN"
+    i=0
+    while [ "$(ls "$d" | grep -c '^arrived\.')" -lt 2 ] && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+    if /bin/mkdir "$d/winner" 2>/dev/null; then
+      : > "$d/winner.$RUN"
+    else
+      wait_for "$d/locked"
+      /bin/mv "$@"; rc=$?
+      : > "$d/moved"
+      exit "$rc"
+    fi ;;
+  *changes-hook.lock.d.new.*)
+    /bin/mv "$@"; rc=$?
+    : > "$d/locked"
+    if [ "$(ls "$d" | grep -c '^arrived\.')" -ge 2 ]; then wait_for "$d/moved"; fi
+    exit "$rc" ;;
+  *changes-hook.lock.d.stale.*)
+    other=a
+    if [ "$RUN" = a ]; then other=b; fi
+    wait_for "$d/done.$other" ;;
+esac
+exec /bin/mv "$@"
+EOF
+  chmod +x "$STUBS/mv"
+}
+
+@test "changes-hook: a slow second breaker cannot take a fresh lock from the run that broke the stale one" {
+  stub_pidgate
+  touch "$STUB_DIR/go"
+  mkdir -p "$STATE/changes-hook.lock.d"
+  sleep 0 &
+  local dead=$!
+  wait "$dead"
+  echo "$dead 1" > "$STATE/changes-hook.lock.d/pid"
+  mv_race
+  local r pids=()
+  for r in a b; do
+    (
+      env PATH="$BASE_PATH" RUN=$r CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/$r"
+      : > "$MVR_DIR/done.$r"
+    ) &
+    pids+=($!)
+  done
+  wait "${pids[@]}"
+  [ "$(cat "$STUB_DIR/starts" 2>/dev/null | wc -l | tr -d ' ')" = 1 ]
   [ "$(cat "$BATS_TEST_TMPDIR/a" "$BATS_TEST_TMPDIR/b" | grep -c '^notice ')" = 1 ]
   [ -z "$(ls "$STATE" | grep 'lock\.d')" ]
 }
@@ -567,6 +657,200 @@ EOF
   [ -z "$output" ]
   [ -z "$(ls "$STATE/changes-hook.lock.d" | grep stale)" ]
   [ -z "$(ls "$STATE" | grep 'lock\.d\.')" ]
+  [ ! -e "$STATE/changes-hook.lock.d.break" ]
+}
+
+# stale_lock: a mkdir lock whose holder is a process that has exited.
+stale_lock() {
+  mkdir -p "$STATE/changes-hook.lock.d"
+  sleep 0 &
+  local dead=$!
+  wait "$dead"
+  echo "$dead 1" > "$STATE/changes-hook.lock.d/pid"
+}
+
+@test "changes-hook: the break mutex is gone after a break that takes the lock" {
+  stub_echo
+  stale_lock
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  [ "$status" -eq 0 ]
+  [ "$output" = run ]
+  [ -z "$(ls "$STATE" | grep 'lock\.d')" ]
+}
+
+@test "changes-hook: the break mutex is gone after a break that finds the lock changed under it" {
+  stub_echo
+  stale_lock
+  sleep 20 &
+  BG=$!
+  disown "$BG"
+  # The stand-in mkdir plays another run: right after the mutex is made, a live holder takes the lock.
+  cat > "$STUBS/mkdir" <<EOF
+#!/bin/sh
+/bin/mkdir "\$@" || exit \$?
+case "\$1" in
+  *changes-hook.lock.d.break) echo "$BG $(date +%s)" > "$STATE/changes-hook.lock.d/pid" ;;
+esac
+EOF
+  chmod +x "$STUBS/mkdir"
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$STUB_DIR/starts" ]
+  [ ! -e "$STATE/changes-hook.lock.d.break" ]
+  [ "$(cut -d' ' -f1 "$STATE/changes-hook.lock.d/pid")" = "$BG" ]
+}
+
+@test "changes-hook: the break mutex is gone after a break whose rename fails" {
+  stub_echo
+  stale_lock
+  printf '#!/bin/sh\nexit 1\n' > "$STUBS/mv"
+  chmod +x "$STUBS/mv"
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$STATE/changes-hook.lock.d.break" ]
+  [ -d "$STATE/changes-hook.lock.d" ]
+}
+
+@test "changes-hook: the break mutex is gone after a break that cannot take the lock" {
+  stub_echo
+  stale_lock
+  # A stand-in mkdir that refuses to make the lock's staging directory (the break itself works).
+  cat > "$STUBS/mkdir" <<'EOF'
+#!/bin/sh
+case "$1" in
+  *changes-hook.lock.d.new.*) exit 1 ;;
+esac
+exec /bin/mkdir "$@"
+EOF
+  chmod +x "$STUBS/mkdir"
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$STUB_DIR/starts" ]
+  [ ! -e "$STATE/changes-hook.lock.d.break" ]
+}
+
+@test "changes-hook: a break mutex older than a minute is cleared, that run exits 0, and the next one breaks the lock" {
+  stub_pidgate
+  touch "$STUB_DIR/go"
+  stale_lock
+  mkdir "$STATE/changes-hook.lock.d.break"
+  touch -t 200001010000 "$STATE/changes-hook.lock.d.break"
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$STUB_DIR/starts" ]
+  [ ! -e "$STATE/changes-hook.lock.d.break" ]
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  [ "$status" -eq 0 ]
+  [[ $output == "notice "* ]]
+  [ "$(wc -l < "$STUB_DIR/starts" | tr -d ' ')" = 1 ]
+  [ -z "$(ls "$STATE" | grep 'lock\.d')" ]
+}
+
+# A second breaker that gets the break mutex only after the first has released it, with the same
+# stale judgment: the holder re-read under the mutex is then the only thing that stops it from
+# renaming the first run's live lock. The stand-in mkdir holds run b at the mutex until run a has
+# taken the lock and released the mutex; the stand-in mv records which run renames the lock.
+# Every wait polls a condition, at most MVR_N times 20 ms.
+@test "changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock" {
+  stub_pidgate
+  stale_lock
+  export MVR_DIR="$BATS_TEST_TMPDIR/lateb" MVR_N=$(($(ms_bound 3000) / 20))
+  mkdir -p "$MVR_DIR"
+  cat > "$STUBS/mkdir" <<'EOF'
+#!/bin/sh
+d=$MVR_DIR
+case "$1" in
+  *changes-hook.lock.d.break)
+    : > "$d/arrived.$RUN"
+    i=0
+    while [ "$(ls "$d" | grep -c '^arrived\.')" -lt 2 ] && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+    if [ "$RUN" = b ]; then
+      i=0
+      while { [ ! -e "$d/locked" ] || [ -e "$1" ]; } && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+    fi ;;
+esac
+exec /bin/mkdir "$@"
+EOF
+  cat > "$STUBS/mv" <<'EOF'
+#!/bin/sh
+d=$MVR_DIR
+case "$1" in
+  *changes-hook.lock.d) : > "$d/mvcall.$RUN" ;;
+  *changes-hook.lock.d.new.*)
+    /bin/mv "$@"; rc=$?
+    : > "$d/locked"
+    exit "$rc" ;;
+esac
+exec /bin/mv "$@"
+EOF
+  chmod +x "$STUBS/mkdir" "$STUBS/mv"
+  env PATH="$BASE_PATH" RUN=a CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/a" &
+  local a=$!
+  env PATH="$BASE_PATH" RUN=b CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/b" &
+  local b=$!
+  wait "$b"
+  touch "$STUB_DIR/go"
+  wait "$a"
+  # Both judged the lock stale and reached the mutex, and only run a renamed the lock.
+  [ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]
+  [ -e "$MVR_DIR/mvcall.a" ]
+  [ ! -e "$MVR_DIR/mvcall.b" ]
+  [ "$(wc -l < "$STUB_DIR/starts" | tr -d ' ')" = 1 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/a" "$BATS_TEST_TMPDIR/b" | grep -c '^notice ')" = 1 ]
+  [ -z "$(ls "$STATE" | grep 'lock\.d')" ]
+}
+
+@test "changes-hook: a breaker backs off when the lock it judged stale was remade by the same pid at another time" {
+  stub_echo
+  mkdir -p "$STATE/changes-hook.lock.d"
+  sleep 20 &
+  BG=$!
+  disown "$BG"
+  # A live holder older than 10 s is stale. Under the mutex the same pid has a newer start time
+  # (as a lock made again by a reused pid would): the lock is not the one that was judged.
+  echo "$BG 1" > "$STATE/changes-hook.lock.d/pid"
+  cat > "$STUBS/mkdir" <<EOF
+#!/bin/sh
+case "\$1" in
+  *changes-hook.lock.d.break) echo "$BG $(date +%s)" > "$STATE/changes-hook.lock.d/pid" ;;
+esac
+exec /bin/mkdir "\$@"
+EOF
+  cat > "$STUBS/mv" <<'EOF'
+#!/bin/sh
+case "$1" in
+  *changes-hook.lock.d) : > "$STUB_DIR/lock-renamed" ;;
+esac
+exec /bin/mv "$@"
+EOF
+  chmod +x "$STUBS/mkdir" "$STUBS/mv"
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$STUB_DIR/lock-renamed" ]
+  [ "$(cut -d' ' -f1 "$STATE/changes-hook.lock.d/pid")" = "$BG" ]
+  [ -z "$(ls "$STATE" | grep 'lock\.d\.')" ]
+}
+
+@test "changes-hook: a fresh break mutex makes a breaker exit 0 at once, without starting memsync" {
+  stub_pidgate
+  touch "$STUB_DIR/go"
+  stale_lock
+  mkdir "$STATE/changes-hook.lock.d.break"
+  local t0 t1
+  t0=$(now_ms)
+  run_hook CREWKIT_CHANGES_HOOK_NO_FLOCK=1
+  t1=$(now_ms)
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$STUB_DIR/starts" ]
+  [ -d "$STATE/changes-hook.lock.d.break" ]
+  [ -d "$STATE/changes-hook.lock.d" ]
+  [ $((t1 - t0)) -lt $(ms_bound 500) ]
 }
 
 @test "changes-hook: a run keeps its output in files of its own, and removes them" {

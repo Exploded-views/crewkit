@@ -1,0 +1,22 @@
+# pane-ask sends to the resolved pane_id (issue 38): the new test, run against the unfixed pane-ask
+# (the stub herdr gained rename_after_get and sent_pane.<n>). bats-core 1.14.0.
+
+1..1
+not ok 1 the send goes to the pane that was checked, even if the typed name is renamed onto a lead before the prompt
+# (in test file tests/pane-ask.bats, line 220)
+#   `[ "$(cat "$PSTUB/sent_pane.1")" = "w2:p2" ]' failed
+# pane-ask resolved-pane follow-up (issue 38 review): new bats tests run against the unfixed wait, read and pane_id guard. bats-core 1.14.0.
+
+1..2
+not ok 1 the idle wait and the reply read use the checked pane too, not the renamed typed name
+# (in test file tests/pane-ask.bats, line 234)
+#   `[[ $output == *"reply line 2"* ]]' failed
+not ok 2 a herdr reply without a usable pane_id refuses the send (1), nothing sent
+# (in test file tests/pane-ask.bats, line 247)
+#   `[ "$status" -eq 1 ]' failed
+
+# --read must ignore a checked variable inherited from the environment (review of b3eb3f3): the new test against a pane-ask that doesn't initialise it.
+1..1
+not ok 1 --read ignores a checked variable in the environment: it reads the typed bridge pane
+# (in test file tests/pane-ask.bats, line 247)
+#   `[[ $output != *"LEAD SECRET"* ]]' failed

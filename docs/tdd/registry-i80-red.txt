@@ -1,0 +1,11 @@
+Issue 80: registry node check (N6, N7) and ck_reg_commit rename parsing, before the fix.
+
+not ok 1 i80 N6: an object key nested in a report value holds a control character: 65, nothing written
+#   `[ "$status" -eq 65 ]' failed
+not ok 2 i80 N7: a C1 control (U+0085, U+009F) in a string field or a key is 65, nothing written
+#   `[ "$status" -eq 65 ]' failed
+not ok 3 i80 a staged rename does not fail the commit, and the new path is committed
+#   `[ "$status" -eq 0 ]' failed
+not ok 4 i80 a staged rename away from a top-level tokens.tsv is still refused (78)
+#   `[ "$status" -eq 78 ]' failed
+(run from <tmp>/tests: bats crewkit-registry.bats -f i80)

@@ -210,6 +210,57 @@ none() {
   [ "$(cat "$PSTUB/sent.1")" = "lead: hi" ]
 }
 
+@test "the send goes to the pane that was checked, even if the typed name is renamed onto a lead before the prompt" {
+  user_setting "nodes.lab.bridge: worker"
+  user_setting "nodes.lab.lead_pane: w1:p1"
+  echo "worker w2:p2 worker" > "$PSTUB/agents"
+  echo "worker w1:p1 worker" > "$PSTUB/rename_after_get"
+  run "$BIN/pane-ask" worker "hi"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$PSTUB/sent_pane.1")" = "w2:p2" ]
+  grep -q '^agent prompt w2:p2 ' "$PSTUB/herdr.log"
+  none '^agent prompt worker ' "$PSTUB/herdr.log"
+}
+
+@test "the idle wait and the reply read use the checked pane too, not the renamed typed name" {
+  user_setting "nodes.lab.bridge: worker"
+  user_setting "nodes.lab.lead_pane: w1:p1"
+  echo "worker w2:p2 worker" > "$PSTUB/agents"
+  echo "worker w1:p1 worker" > "$PSTUB/rename_after_get"
+  printf 'LEAD SECRET\n' > "$PSTUB/screen.w1:p1"
+  statuses working idle
+  run "$BIN/pane-ask" worker "hi"
+  [ "$status" -eq 0 ]
+  [[ $output == *"reply line 2"* ]]
+  [[ $output != *"LEAD SECRET"* ]]
+  grep -q '^agent wait w2:p2 ' "$PSTUB/herdr.log"
+  none '^agent wait worker ' "$PSTUB/herdr.log"
+  grep -q '^agent read w2:p2 ' "$PSTUB/herdr.log"
+  none '^agent read worker ' "$PSTUB/herdr.log"
+}
+
+@test "--read ignores a checked variable in the environment: it reads the typed bridge pane" {
+  user_setting "nodes.lab.lead_pane: w1:p1"
+  printf 'LEAD SECRET\n' > "$PSTUB/screen.w1:p1"
+  checked=w1:p1 run "$BIN/pane-ask" --read
+  [ "$status" -eq 0 ]
+  [[ $output != *"LEAD SECRET"* ]]
+  grep -q '^agent read wX:pY ' "$PSTUB/herdr.log"
+  none '^agent read w1:p1 ' "$PSTUB/herdr.log"
+}
+
+@test "a herdr reply without a usable pane_id refuses the send (1), nothing sent" {
+  local v
+  for v in none "-x"; do
+    echo "$v" > "$PSTUB/get_pane_id"
+    run "$BIN/pane-ask" wX:pY "hi"
+    [ "$status" -eq 1 ]
+    [[ $output == *"no usable pane_id"* ]]
+    [ ! -e "$PSTUB/sent.1" ]
+    none '^agent prompt ' "$PSTUB/herdr.log"
+  done
+}
+
 @test "a lead listed by name, targeted by its pane id, is refused (65): herdr's name field is checked" {
   user_setting "nodes.lab.bridge: w1:p1"
   user_setting "nodes.lab.lead_pane: lead"
@@ -980,4 +1031,159 @@ nothing_called() {
   run "$BIN/pane-ask" wX:pY hi
   [ "$status" -eq 45 ]
   nothing_called
+}
+
+# ---- --status and nodes.<name>.session -------------------------------------------------------
+# --status is a read-only `agent get`: it prints the status word, sends nothing, and is exempt from
+# the bridge guard. nodes.<name>.session makes every herdr call on that node run in that session.
+
+@test "--status prints the bridge's status and sends nothing" {
+  statuses working
+  run "$BIN/pane-ask" --status
+  [ "$status" -eq 0 ]
+  [ "$output" = working ]
+  [ ! -e "$PSTUB/sent.1" ]
+  none -q prompt "$PSTUB/herdr.log"
+}
+
+@test "--status works for a caller that is not a bridge, with no local node configured" {
+  export HERDR_PANE_ID=w7:p7
+  user_setting "nodes.home.this_host: "
+  run "$BIN/pane-ask" --status
+  [ "$status" -eq 0 ]
+  [ "$output" = idle ]
+}
+
+@test "--status with a message is usage" {
+  run "$BIN/pane-ask" --status wX:pY hi
+  [ "$status" -eq 64 ]
+  nothing_called
+}
+
+@test "--read with a message is usage" {
+  run "$BIN/pane-ask" --read wX:pY hi
+  [ "$status" -eq 64 ]
+  nothing_called
+}
+
+@test "--read with --prefix or --timeout is usage, in either order, and calls nothing" {
+  run "$BIN/pane-ask" --read --prefix x
+  [ "$status" -eq 64 ]
+  [[ $output == *"--read takes no --prefix or --timeout"* ]]
+  nothing_called
+  run "$BIN/pane-ask" --prefix x --read
+  [ "$status" -eq 64 ]
+  [[ $output == *"--read takes no --prefix or --timeout"* ]]
+  nothing_called
+  run "$BIN/pane-ask" --read --timeout 5
+  [ "$status" -eq 64 ]
+  [[ $output == *"--read takes no --prefix or --timeout"* ]]
+  nothing_called
+  run "$BIN/pane-ask" --timeout 5 --read
+  [ "$status" -eq 64 ]
+  [[ $output == *"--read takes no --prefix or --timeout"* ]]
+  nothing_called
+}
+
+@test "--read does not read the timeout setting: a bad value still reads" {
+  user_setting "nodes.timeout_seconds: abc"
+  run "$BIN/pane-ask" --read
+  [ "$status" -eq 0 ]
+  [ "$output" = $'earlier work\nolder output' ]
+}
+
+@test "--read does not read nodes.scan_lines: a bad value still reads, with nodes.read_lines" {
+  user_setting "nodes.scan_lines: 0" "nodes.read_lines: 7"
+  run "$BIN/pane-ask" --read
+  [ "$status" -eq 0 ]
+  [ "$output" = $'earlier work\nolder output' ]
+  grep -qx 'agent read wX:pY --source recent-unwrapped --lines 7' "$PSTUB/herdr.log"
+}
+
+@test "--read --lines 5 still reads 5 lines" {
+  run "$BIN/pane-ask" --read --lines 5
+  [ "$status" -eq 0 ]
+  grep -qx 'agent read wX:pY --source recent-unwrapped --lines 5' "$PSTUB/herdr.log"
+}
+
+@test "--status with --prefix, --timeout or --lines is usage, and sends nothing" {
+  run "$BIN/pane-ask" --status --prefix x
+  [ "$status" -eq 64 ]
+  [[ $output == *"--status takes no --prefix, --timeout or --lines"* ]]
+  nothing_called
+  run "$BIN/pane-ask" --status --timeout 5
+  [ "$status" -eq 64 ]
+  [[ $output == *"--status takes no --prefix, --timeout or --lines"* ]]
+  nothing_called
+  run "$BIN/pane-ask" --status --lines 5
+  [ "$status" -eq 64 ]
+  [[ $output == *"--status takes no --prefix, --timeout or --lines"* ]]
+  nothing_called
+}
+
+@test "--timeout before --status is usage too, and calls nothing" {
+  run "$BIN/pane-ask" --timeout 5 --status
+  [ "$status" -eq 64 ]
+  [[ $output == *"--status takes no --prefix, --timeout or --lines"* ]]
+  nothing_called
+}
+
+@test "--status does not read the timeout or scan_lines settings: bad values still print the status" {
+  user_setting "nodes.timeout_seconds: abc" "nodes.scan_lines: abc"
+  run "$BIN/pane-ask" --status
+  [ "$status" -eq 0 ]
+  [ "$output" = idle ]
+}
+
+@test "--status exits 1 when herdr's agent get fails" {
+  : > "$PSTUB/get_fail"
+  run "$BIN/pane-ask" --status
+  [ "$status" -eq 1 ]
+}
+
+@test "nodes.<name>.session passes --session to herdr over ssh" {
+  user_setting "nodes.lab.session: work"
+  run "$BIN/pane-ask" --status
+  [ "$status" -eq 0 ]
+  grep -q -- '--session work agent get' "$PSTUB/herdr.log"
+  : > "$PSTUB/herdr.log"
+  run "$BIN/pane-ask" wX:pY hi
+  [ "$status" -eq 0 ]
+  grep -q -- '--session work agent get' "$PSTUB/herdr.log"
+  grep -q -- '--session work agent prompt' "$PSTUB/herdr.log"
+}
+
+@test "a session with a machine profile is 78" {
+  user_setting "nodes.lab.machine: lab" "nodes.lab.session: work"
+  run "$BIN/pane-ask" --status
+  [ "$status" -eq 78 ]
+  [[ $output == *nodes.lab.session* ]]
+  run "$BIN/pane-ask" wX:pY hi
+  [ "$status" -eq 78 ]
+  nothing_called
+}
+
+@test "a session with shell characters is 78" {
+  user_setting "nodes.lab.session: work;touch pwned"
+  run "$BIN/pane-ask" --status
+  [ "$status" -eq 78 ]
+  [[ $output == *nodes.lab.session* ]]
+  run "$BIN/pane-ask" wX:pY hi
+  [ "$status" -eq 78 ]
+  nothing_called
+  [ ! -e "$PSTUB/remote/pwned" ]
+}
+
+@test "--status of a local node: several local nodes with no session is ambiguous (78), with one it runs in that session" {
+  local_herdr
+  user_setting "nodes.home2.this_host: true" "nodes.home2.bridge: bridge2" "nodes.home.session: s1"
+  run "$BIN/pane-ask" --status --node home2
+  [ "$status" -eq 78 ]
+  [[ $output == *nodes.home2.session* ]]
+  nothing_called
+  run "$BIN/pane-ask" --status --node home
+  [ "$status" -eq 0 ]
+  [ "$output" = idle ]
+  grep -qx -- '--session s1 agent get homebridge' "$PSTUB/herdr.log"
+  [ ! -s "$PSTUB/ssh.log" ]
 }

@@ -927,6 +927,11 @@
       "name": "the herdr fork is not on the public list",
       "old": "                (\"exploded-views\", \"herdr\"))",
       "new": "                )"
+    },
+    {
+      "name": "the refusal hint lists a fixed set of names",
+      "old": "PUBLIC_NAMES = \", \".join(dict.fromkeys(r for _, r in PUBLIC_REPOS))",
+      "new": "PUBLIC_NAMES = \"bitc, yo-human, claude-utils\""
     }
   ]
 }

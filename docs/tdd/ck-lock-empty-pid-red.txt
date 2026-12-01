@@ -1,0 +1,7 @@
+# RED: tests/crewkit.bats, ck_lock reaping a lock whose first read came back empty, before the non-empty check
+not ok 1 ck_lock never reaps a lock it could not read: a live holder's lock survives two failed reads
+# (in test file tests/crewkit.bats, line 435)
+#   `[ "$status" -eq 75 ]' failed
+# Run 5 times by hand with `bats -f 'never reaps a lock it could not read' tests/crewkit.bats`: it failed 5 of 5, at the same line, every time.
+# What it shows: a stand-in readlink first on PATH fails its first two calls (no output, exit 1), as if the lock were absent at both reads of the reap path, while the lock really is a link to a live pid. ck_lock takes the empty first read for a dead holder (ck_pid_alive of "" is false), wins the reap mutex, finds the re-read equal to the first ("" and ""), removes the live holder's lock and takes it itself, so it exits 0 instead of waiting out lock_wait_seconds and exiting 75. In the field the removal can hit a live lock taken in the gap between the reads, which is two holders at once.
+# Which test already held the neighbouring case: the junk-target test ("not a pid") and the pid 0, 007 and -1 test pass on the old and the new code; a non-empty target that is not a live pid is still dead and reaped.

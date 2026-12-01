@@ -1,0 +1,7 @@
+settings.bats "a settings file you don't own is skipped" on macOS (no /etc/hostname)
+$ bats -f "you don't own" tests/settings.bats
+1..1
+not ok 1 a settings file you don't own is skipped, with a warning
+# (in test file settings.bats, line 261)
+#   `[[ $output == *"not owned by you"* ]]' failed
+After: test links /etc/hosts (root-owned on macOS and Linux), skips if absent or owned by the runner: ok 1

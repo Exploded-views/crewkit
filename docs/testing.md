@@ -45,11 +45,20 @@ https only. Nothing touches the network or your real home directory.
 
 ## The required check
 
-main's ruleset requires one check, `ci-ok`: a job that needs every other job, runs
+`ci-ok` is the one check meant to be required: a job that needs every other job, runs
 `if: always()`, and passes only when every needed job's result is `success`
-(`tools/ci-ok.py`), or `skipped` for a job that is off while the repo is private (next
-section). `tools/lint-skills.py` fails if a job is missing from its `needs`, so a new
-job can't skip the required check.
+(`tools/ci-ok.py`), or `skipped` for a job that is off while the repo is private (see
+Jobs that are off while the repo is private). `tools/lint-skills.py` fails if a job is
+missing from its `needs`, so a new job can't skip the required check.
+
+The ruleset that requires it, "main-ci", is currently disabled. Today main requires a pull
+request (and blocks force pushes and deletion) but no status check. Enabling "main-ci" is the
+owner's step, in the repo's ruleset settings. Until then the land evidence is the hosted `ci`
+result at the exact head plus the local gate.
+
+To check what protects main, use the rulesets API
+(`gh api repos/<owner>/<repo>/rules/branches/main`), not the classic branch-protection API,
+which doesn't see rulesets.
 
 ## Denylist classes and `--private-infra`
 
@@ -91,6 +100,21 @@ With `--secrets-only` the denylist is off anyway, but the remote check still app
 `--history` crew-host lines are skipped in every version. With `--require-denylist` the file must
 still exist. `--self-test` can't be combined with it (exit 2). A path that matches any denylist
 line, crew-host ones included, is still not printed.
+
+## Scrub evidence
+
+A run that loads the denylist prints `scrub: denylist loaded: N patterns` on stderr, where N is
+the number of pattern lines the scan uses (no blanks, comments or class tags; under
+`--private-infra` without the skipped class). It prints the count only, never a pattern. A clean
+run ends `scrub: clean (N denylist patterns, M files)`, M being the files scanned (the blobs, for
+`--history`); the line always starts with exactly `scrub: clean`, which scripts such as the Linux
+gate match on. With `--secrets-only` no denylist is loaded and no `denylist loaded` line is
+printed; the clean line reads `scrub: clean (secrets only, M files)`. Without `--require-denylist`
+a missing list still warns (`WARNING no private denylist found`) and the run can end clean, with
+`(0 denylist patterns, M files)`: that line is the evidence that no private term was checked.
+With `--require-denylist` a missing, unreadable or comment-only list still exits 1. Cite the
+loaded count in land evidence, not only "clean". `tests/scrub-count.bats` covers it, and
+`tests/mutants/scrub-count.json` is its mutation check.
 
 ## History scrub
 
@@ -203,6 +227,9 @@ is private: today `macos` and the `mutants` matrix (run the mutation checks loca
 `ci-ok` accepts `skipped` from such a job only when `github.event.repository.private` is true;
 it reads the guarded jobs from `ci.yml` itself, so a skip of any other job, or of a guarded job
 on a public repo, still fails. `tools/check-workflows.py` fails a macOS job without the guard.
+For `mutants`, the local gate is the land evidence: the mutation specs run there under the
+shared heavy slot. For `macos`, the `bash32` job covers bash 3.2 on every PR; nothing runs on
+macOS itself until the repo is public. A land ask says so.
 
 ## Mutation check
 
@@ -306,6 +333,22 @@ digest), and on a job that can run on `macos-*` without the job-level guard
 expression or runner group rather than guess. It is stdlib Python in one file, so another repo
 can vendor it and pin it by sha256.
 
+## Waiter lint
+
+`tools/lint-waiters.py` refuses a wait written as a `while` or `until` loop over `pgrep` with `-f`
+(or `--full`): the pattern is also in the waiting shell's own command line, so the search finds the
+waiter and the loop never ends. It reads scripts (`.sh`, `.bash`, `.bats`, and extensionless files
+with a sh or bash shebang) and the fenced code blocks of `.md` briefs, never prose. The fix is a
+loop on a recorded pid with a timeout (`kill -0 "$pid"`) or a task notification. It reads the loop
+condition up to its `do`, and a loop inside the quoted argument of any command's `-c` (`bash -c`,
+`sh -c`, `zsh -c`, `python3 -c`) counts. A `while true` loop whose body runs
+`pgrep -f X || break`, and a condition split over lines, are out of scope. With no argument it
+scans the tracked files (`git ls-files`; a filesystem walk outside a git checkout, or, with a note
+on stderr, in one where git lists none of these paths) under `roles/`, `plugins/`, `docs/`,
+`tools/`, `tests/`, `bin/`, `libexec/`, `push-gate/` and `install.sh`, except
+`tests/fixtures/lint-waiters/`, which holds its deliberate findings; the `lint` job runs it and
+`tests/lint-waiters.bats` tests it.
+
 ## Performance budgets
 
 Tooling sits on hot paths (memory-notices runs at every session start and every prompt), so
@@ -405,6 +448,7 @@ network.
 | `crewkit-node-report.bats` | `crewkit node report`: the read-only report a node prints. |
 | `crewkit-doctor.bats` | `crewkit doctor`: one line per check, with stub tools at the versions the pins name. |
 | `crewkit-holder.bats`, `crewkit-pointer.bats`, `crewkit-spend.bats` | The registry holder, the outbox pointers and the spend cap. |
+| `crewkit-json.bats` | The `--json` layer: the schemas are pinned, `libexec/ck/json.sh` and the step catalog are driven through a stand-in verb (`tests/fixtures/json-verb`), and every plan and result it prints is validated against `schemas/`. |
 | `crewkit-watchline.bats` | The content-free watcher's lines. |
 | `crewkit-usersettings.bats`, `crewkit-claudesettings.bats` | Reading and writing the user settings file and Claude's own settings. |
 | `herdr-stub.bats`, `ssh-stub.bats` | The stubs themselves, so a stub cannot drift from what it stands in for. |
@@ -436,8 +480,9 @@ skill is the eval run without the plugin: the baseline should miss what the skil
 ## The Linux gate
 
 `tools/linux-gate.sh` runs what CI runs, on your machine, in a pinned Linux container, from a
-fresh clone of a branch: `crew-heavy run <secs> tools/linux-gate.sh BRANCH OUTDIR
-[SPEC.json...]`. It is the evidence for a branch while the repository has no CI runners. Its
+fresh clone of a branch: `crew-heavy gate <secs> tools/linux-gate.sh BRANCH OUTDIR
+[SPEC.json...]` (a whole gate is one hold in the `gate` pool, never a `run` hold; or split it
+across claims, as below). It is the evidence for a branch while the repository has no CI runners. Its
 images are built from `docker/` (`tools/linux-gate.sh --build-images`, once, and after any change
 there): `crewkit-ubuntu` (ubuntu 24.04 by digest, with an en_US.UTF-8 locale, which the gate
 checks as the container's first step), `crewkit-ubuntu-amd64` for coverage.py, and `crewkit-kcov` (the file

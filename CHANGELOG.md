@@ -4,6 +4,27 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+### Added
+
+- `--json` contract, first slice (front door Task 12a): the four checked-in schemas `schemas/crewkit.{status,doctor,plan,result}.v1.json`, `tools/json-schema-check.py` (a stdlib validator for the subset they use), one valid fixture per schema under `tests/fixtures/json/`, and `docs/json.md`. The verbs' `--json` flags come with the verbs.
+- `libexec/ck/json.sh` and `libexec/ck/catalog.tsv` (front door Task 12a, the rest): the `--json` library the verbs will call. It checks names, roles, versions and labels against the schemas' patterns, looks plan and owner step text up by id in the catalog (a slot is filled only with a codename), and prints `crewkit.plan/v1` and `crewkit.result/v1`, the result on every exit once the first step has started, TERM, INT and HUP included. `tests/crewkit-json.bats` pins the four schemas and drives a stand-in verb; no real verb has `--json` yet.
+
+### Changed
+
+- `docs/push-gate.md`: states the no-bypass hook's `git config` read rule (a read flag counts only when every word before it after `config` is a known no-argument option written in full, and never after `set`, `add` or `replace-all`; otherwise a hook key with a value after it is refused).
+- `pins/herdr.env` moves the herdr pin to the Exploded-views fork release `v0.9.5-ev.3` (new per-target sha256 values; `HERDR_VERSION` stays 0.9.5).
+- `tools/export.py`: the refusal hint for a short `<repo>#N` reference names every repo on the public list, built from it. A `herdr#N` short reference passes the check (the check exempts a repo by name, whatever the owner), and the private-repos list can't catch a private repo that shares a public repo's name.
+- README: the quickstart clones the `v0.1.0` tag.
+
+### Fixed
+
+- `docs/tdd/pane-ask-mutants.txt` lists the 63 mutants of the current `tests/mutants/pane-ask.json` spec (63 mutants, 63 killed, 0 survived, from a prior run at 27c6f7bb) in place of the stale older set (issue 180).
+- `pane-ask` waits for, prompts and reads the `pane_id` herdr resolved for the lead check, not the typed target, so an agent renamed between the check and the send can't redirect the send, or the reply read, to a lead pane (a missing or unusable `pane_id` refuses the send, exit 1).
+- `lib/checks.py` prints the `attempt:` line only for a whole-number `run_attempt`, and `ci_state` in `plugins/crew-orchestrator/lib/landing.sh` reads any attempt that is not a whole number as 0, so API text never reaches `land-batch`'s bash arithmetic (hardening, issue 56).
+- `libexec/ck/registry.sh`: a node record is refused for a control character in an object key nested inside `report`, and for C1 controls (U+0080..U+009F) in strings and keys; `ck_reg_commit` reads `git status --porcelain=v1 -z` and handles rename and copy records, so a staged rename no longer fails the commit and a rename away from `tokens.tsv` is still refused.
+- `tests/settings.bats`: the not-owned settings file test uses `/etc/hosts` (present on macOS and Linux) and skips with a message if it is absent or owned by the runner.
+- `land-batch`: the stale-batch sweep read a batch branch's date with GNU `date -d`, which BSD `date` on macOS lacks, so on macOS it never closed or deleted anything and failed silently. The date is now converted by arithmetic (`utc_epoch`), so it needs neither (issue 177).
+
 ## [0.1.0] - 2026-11-09
 
 The first tagged release. Its earlier draft was first exported, untagged, to the public repo on 2026-10-24.
@@ -436,7 +457,8 @@ Hardening from the Opus review of the gate stack (linux-gate@d9834b4), before an
   `tests/test_shellcheck_parity.py` fails when the two lists drift.
 - Test fixtures, docs and a RED record no longer carry a private host label, a machine's temp path
   or a private note name.
-- The push gate's gitleaks config is now `push-gate/gitleaks-rules.toml`.
+- The push gate's gitleaks config is now `push-gate/gitleaks-rules.toml` (it was
+  `push-gate/gitleaks.toml` in the untagged export).
 - Tests that read an export-ignored doc skip in the public tree instead of failing, and a scrub test that took
   100 s is split into cases of about 15 s, so the mutation baseline fits its per-test timeout.
 - The CI mutation job has a 90-minute budget and slices its big specs (`tools/mutate.py --slice K/N`; `--baseline`

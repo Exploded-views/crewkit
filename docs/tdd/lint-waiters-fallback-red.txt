@@ -1,0 +1,6 @@
+# RED: tests/lint-waiters.bats, the default scan in a git checkout that tracks no default root, before the fallback message (1 of 22 fails)
+not ok 20 in a git checkout that tracks no default root, the scan falls back to the walk and says so on stderr
+# (in test file tests/lint-waiters.bats, line 240)
+#   `[ "$status" -eq 1 ]' failed
+# What it shows: in a git repo where `git ls-files` lists nothing under the default roots, the old tool took the empty list for the whole scan, scanned nothing, printed nothing and exited 0, even with an untracked script holding a waiter under tests/. The tool now falls back to the filesystem walk and prints one line to stderr that says so.
+# The other new test (an untracked waiter is not reported in a checkout that tracks a file under the default roots, from the repo and from another cwd) passes at once, because it describes behaviour that already held; a named mutant that forces the fallback walk holds it.

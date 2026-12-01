@@ -1,0 +1,228 @@
+EEEEEEEEFFFF.FF.FFFF.
+======================================================================
+ERROR: test_a_status_without_reach_is_valid_and_a_host_in_reach_is_not (tests.test_json_schema_check.Schemas.test_a_status_without_reach_is_valid_and_a_host_in_reach_is_not)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 173, in test_a_status_without_reach_is_valid_and_a_host_in_reach_is_not
+    d = fixture("status")
+  File "<tree>/tests/test_json_schema_check.py", line 31, in fixture
+    return json.loads((FIXTURES / f"crewkit.{name}.v1.json").read_text())
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/tests/fixtures/json/crewkit.status.v1.json'
+
+======================================================================
+ERROR: test_doctor_text_fields_are_free_only_as_null_or_catalog_text (tests.test_json_schema_check.Schemas.test_doctor_text_fields_are_free_only_as_null_or_catalog_text)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 180, in test_doctor_text_fields_are_free_only_as_null_or_catalog_text
+    d = fixture("doctor")
+  File "<tree>/tests/test_json_schema_check.py", line 31, in fixture
+    return json.loads((FIXTURES / f"crewkit.{name}.v1.json").read_text())
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/tests/fixtures/json/crewkit.doctor.v1.json'
+
+======================================================================
+ERROR: test_each_fixture_validates (tests.test_json_schema_check.Schemas.test_each_fixture_validates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 139, in test_each_fixture_validates
+    r = check(schema_path(n), fixture(n))
+                              ~~~~~~~^^^
+  File "<tree>/tests/test_json_schema_check.py", line 31, in fixture
+    return json.loads((FIXTURES / f"crewkit.{name}.v1.json").read_text())
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/tests/fixtures/json/crewkit.status.v1.json'
+
+======================================================================
+ERROR: test_each_one_field_mutation_of_a_fixture_is_refused (tests.test_json_schema_check.Schemas.test_each_one_field_mutation_of_a_fixture_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 144, in test_each_one_field_mutation_of_a_fixture_is_refused
+    for label, bad in mutations(fixture(n)):
+                                ~~~~~~~^^^
+  File "<tree>/tests/test_json_schema_check.py", line 31, in fixture
+    return json.loads((FIXTURES / f"crewkit.{name}.v1.json").read_text())
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/tests/fixtures/json/crewkit.status.v1.json'
+
+======================================================================
+ERROR: test_every_object_in_every_schema_closes_additional_properties (tests.test_json_schema_check.Schemas.test_every_object_in_every_schema_closes_additional_properties)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 217, in test_every_object_in_every_schema_closes_additional_properties
+    walk(json.loads(schema_path(n).read_text()), n)
+                    ~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/schemas/crewkit.status.v1.json'
+
+======================================================================
+ERROR: test_every_schema_stays_inside_the_validators_subset (tests.test_json_schema_check.Schemas.test_every_schema_stays_inside_the_validators_subset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 203, in test_every_schema_stays_inside_the_validators_subset
+    r = check(schema_path(n), fixture(n))
+                              ~~~~~~~^^^
+  File "<tree>/tests/test_json_schema_check.py", line 31, in fixture
+    return json.loads((FIXTURES / f"crewkit.{name}.v1.json").read_text())
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/tests/fixtures/json/crewkit.status.v1.json'
+
+======================================================================
+ERROR: test_plan_changes_and_result_outcome_are_enums (tests.test_json_schema_check.Schemas.test_plan_changes_and_result_outcome_are_enums)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 191, in test_plan_changes_and_result_outcome_are_enums
+    d = fixture("plan")
+  File "<tree>/tests/test_json_schema_check.py", line 31, in fixture
+    return json.loads((FIXTURES / f"crewkit.{name}.v1.json").read_text())
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/tests/fixtures/json/crewkit.plan.v1.json'
+
+======================================================================
+ERROR: test_the_schemas_refuse_free_text_where_a_codename_or_version_goes (tests.test_json_schema_check.Schemas.test_the_schemas_refuse_free_text_where_a_codename_or_version_goes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 149, in test_the_schemas_refuse_free_text_where_a_codename_or_version_goes
+    st = fixture("status")
+  File "<tree>/tests/test_json_schema_check.py", line 31, in fixture
+    return json.loads((FIXTURES / f"crewkit.{name}.v1.json").read_text())
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tree>/tests/fixtures/json/crewkit.status.v1.json'
+
+======================================================================
+FAIL: test_a_const_miss_is_refused (tests.test_json_schema_check.Validator.test_a_const_miss_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 66, in test_a_const_miss_is_refused
+    self.assertEqual(check(s, "crewkit.plan/v1").returncode, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_a_file_argument_is_read_instead_of_stdin (tests.test_json_schema_check.Validator.test_a_file_argument_is_read_instead_of_stdin)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 121, in test_a_file_argument_is_read_instead_of_stdin
+    self.assertEqual(r.returncode, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_a_missing_required_key_is_refused (tests.test_json_schema_check.Validator.test_a_missing_required_key_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 54, in test_a_missing_required_key_is_refused
+    self.assertEqual(r.returncode, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_a_pattern_is_checked_and_a_trailing_newline_does_not_slip_past_the_dollar (tests.test_json_schema_check.Validator.test_a_pattern_is_checked_and_a_trailing_newline_does_not_slip_past_the_dollar)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 71, in test_a_pattern_is_checked_and_a_trailing_newline_does_not_slip_past_the_dollar
+    self.assertEqual(check(s, "abc").returncode, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_a_type_list_with_null_and_the_integer_boolean_split (tests.test_json_schema_check.Validator.test_a_type_list_with_null_and_the_integer_boolean_split)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 77, in test_a_type_list_with_null_and_the_integer_boolean_split
+    self.assertEqual(check(s, None).returncode, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_a_valid_document_exits_0_silently (tests.test_json_schema_check.Validator.test_a_valid_document_exits_0_silently)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 42, in test_a_valid_document_exits_0_silently
+    self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (2, '', "<python>[223 chars]y\n") != (0, '', '')
+
+First differing element 0:
+2
+0
+
++ (0, '', '')
+- (2,
+-  '',
+-  '<python>: '
+-  "can't open file "
+-  "'<tree>/tools/json-schema-check.py': "
+-  '[Errno 2] No such file or directory\n')
+
+======================================================================
+FAIL: test_an_enum_miss_is_refused_without_the_value (tests.test_json_schema_check.Validator.test_an_enum_miss_is_refused_without_the_value)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 59, in test_an_enum_miss_is_refused_without_the_value
+    self.assertEqual(check(s, "a").returncode, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_an_errors_line_names_a_path_and_a_rule_only (tests.test_json_schema_check.Validator.test_an_errors_line_names_a_path_and_a_rule_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 95, in test_an_errors_line_names_a_path_and_a_rule_only
+    self.assertEqual(r.returncode, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_an_extra_key_is_refused_with_its_path_and_never_its_value (tests.test_json_schema_check.Validator.test_an_extra_key_is_refused_with_its_path_and_never_its_value)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 47, in test_an_extra_key_is_refused_with_its_path_and_never_its_value
+    self.assertEqual(r.returncode, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_items_and_minimum (tests.test_json_schema_check.Validator.test_items_and_minimum)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<tree>/tests/test_json_schema_check.py", line 87, in test_items_and_minimum
+    self.assertEqual(check(s, [0, 1]).returncode, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.351s
+
+FAILED (failures=10, errors=8)

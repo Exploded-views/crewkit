@@ -1,0 +1,47 @@
+F.........FF....F.........F..
+======================================================================
+FAIL: test_a_fix_command_holds_no_slot_braces_at_or_colon (tests.test_json_schema_check.Schemas.test_a_fix_command_holds_no_slot_braces_at_or_colon)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+    self.assertEqual(check(schema_path("doctor"), d).returncode, 1, bad)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : {node}
+
+======================================================================
+FAIL: test_a_document_nested_too_deeply_is_exit_2_without_a_traceback (tests.test_json_schema_check.Validator.test_a_document_nested_too_deeply_is_exit_2_without_a_traceback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+    self.assertEqual(r.returncode, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_a_dollar_the_anchoring_would_misread_is_outside_the_subset (tests.test_json_schema_check.Validator.test_a_dollar_the_anchoring_would_misread_is_outside_the_subset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+    self.assertEqual(check({"type": "string", "pattern": pat}, "a").returncode, 2, pat)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : ^(a$|b$)
+
+======================================================================
+FAIL: test_a_repeated_object_key_is_unreadable_and_never_named (tests.test_json_schema_check.Validator.test_a_repeated_object_key_is_unreadable_and_never_named)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+    self.assertEqual(r.returncode, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_non_json_numbers_are_unreadable_not_valid (tests.test_json_schema_check.Validator.test_non_json_numbers_are_unreadable_not_valid)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+    self.assertEqual(check(s if text[0] != "[" else {"type": "array"}, None, raw=text).returncode,
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     2, text)
+                     ^^^^^^^^
+AssertionError: 0 != 2 : NaN
+
+----------------------------------------------------------------------
+Ran 29 tests in 3.091s
+
+FAILED (failures=5)

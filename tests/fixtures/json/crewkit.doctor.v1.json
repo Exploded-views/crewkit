@@ -1,0 +1,12 @@
+{
+  "schema": "crewkit.doctor/v1",
+  "generated_at": "2026-11-15T12:00:00Z",
+  "node": "hub",
+  "checks": [
+    {"id": "herdr-protocol", "piece": "herdr", "result": "fail", "code": "herdr-protocol.mismatch",
+     "summary": "herdr speaks a protocol crewkit does not pin",
+     "fix": {"id": "herdr.upgrade", "kind": "cli", "command": ["crewkit", "registry", "move", "hub"],
+             "docs": "docs/doctor-checks.md#herdr-protocol"}},
+    {"id": "registry-sync", "piece": "registry", "result": "pass", "code": null, "summary": null, "fix": null}
+  ]
+}

@@ -1,0 +1,21 @@
+RED record, issue 177: the stale-sweep tests on main before the fix, run on macOS (BSD date has no -d).
+Command: bats tests/land-batch.bats -f "25 stale|25b|25c|review 9"
+Tests 25d (utc_epoch known epochs) did not exist yet; it is new with the fix.
+
+1..8
+not ok 1 25 stale batch PRs and branches are swept, fresh ones kept
+# (in test file tests/land-batch.bats, line 288)
+#   `[ -e "$STUB/closed-77" ]' failed
+not ok 2 25b the stale sweep works with a BSD-style date that has no -d (issue 177)
+# (in test file tests/land-batch.bats, line 304)
+#   `[ -e "$STUB/closed-77" ]' failed
+not ok 3 25c a batch branch dated on a leap day or in the future is read correctly (issue 177)
+# (in test file tests/land-batch.bats, line 317)
+#   `[ "$status" -ne 0 ]' failed
+not ok 4 review 9: the stale sweep leaves a labelled batch-shaped PR whose title isn't a batch's
+# (in test file tests/land-batch.bats, line 951)
+#   `[ -e "$STUB/closed-78" ]' failed
+ok 5 review 9b-1: a failed jobs read leaves CI pending; an older green run can't vouch
+ok 6 review 9b-2: statuses are read a hundred per page
+ok 7 review 9b-3: a PR whose author can't be named gets no comment verdict
+ok 8 review 9b-4: a failed commit-status read leaves CI pending, never green
