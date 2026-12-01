@@ -42,6 +42,20 @@ node_json() { jq -c --arg n "$1" '.nodes[] | select(.name == $n)' <<< "$output";
   done
 }
 
+@test "on a spoke, a failed read of lock_wait_seconds is exit 1 naming the key, and nothing is pulled" {
+  # A spoke takes no status lock, so the read up front in crewkit-status is its only guard: on a hub
+  # ck_lock's own read would die with the same message and hide a missing guard.
+  join_homebox
+  as_spoke
+  : > "$PSTUB/ssh.log"
+  fail_awk lock_wait_seconds
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run --separate-stderr ck status
+  [ "$status" -eq 1 ] || { echo "status $status: $output $stderr"; return 1; }
+  [[ $stderr == *"cannot read the lock_wait_seconds setting"* ]]
+  [ -z "$output" ]
+  [ ! -s "$PSTUB/ssh.log" ]
+}
+
 @test "shows laptop, homebox and the bridge-only client spoke" {
   join_homebox
   client_spoke
