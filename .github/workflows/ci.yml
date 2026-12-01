@@ -252,7 +252,7 @@ jobs:
     # tools/bats-shards.py), so each group fits its limit. ci-ok needs this job: every shard.
     name: bats suites and performance budgets (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -265,12 +265,16 @@ jobs:
         run: python3 tools/bats-shards.py check
       - name: bats suite, this shard (pinned bats-core)
         run: tests/run.sh --shard "${{ matrix.shard }}/4" --timing
-      - name: ck_lock race tests, looped on Linux (25 iterations or 9 minutes; confirms the crew_setting fix)
+      - name: ck_lock race tests, looped on Linux (25 iterations or 9 minutes)
         if: ${{ matrix.shard == 1 }}
+        timeout-minutes: 11
         run: |
           # Only the two "ck_lock under a race" tests, again and again: a lock that lets two holders in
           # fails in a few hundred rounds. Each iteration takes about half a minute, so the loop stops
           # cleanly after 9 minutes; timeout 600 bounds a hung iteration (exit 124 fails the step).
+          # The filter must select exactly the two tests: a rename would otherwise loop over nothing.
+          n=$(tests/run.sh tests/crewkit.bats --filter "ck_lock under a race" --count)
+          if [ "$n" != 2 ]; then echo "the filter selects $n tests, not 2"; exit 1; fi
           timeout 600 bash -c '
             end=$((SECONDS + 540))
             for i in $(seq 25); do
