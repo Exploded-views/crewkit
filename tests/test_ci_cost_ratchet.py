@@ -31,10 +31,10 @@ class Ratchet(unittest.TestCase):
         self.put(self.budget, budget)
         self.put(self.measured, measured)
 
-    def tool(self, *args):
+    def tool(self, *args, timeout=30):
         return subprocess.run(
             [sys.executable, "-I", str(SCRIPT), *map(str, args)],
-            capture_output=True, text=True, encoding="utf-8", cwd=self.dir, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", cwd=self.dir, timeout=timeout,
         )
 
     def ratchet(self, *flags):
@@ -264,6 +264,61 @@ class Ratchet(unittest.TestCase):
         self.assert_clean(self.ratchet("--tighten"), ["tightened: a: 10 -> 3"])
         self.assert_untouched(self.measured, before)
         self.assertEqual(stat.S_IMODE(self.measured.stat().st_mode), 0o444)
+
+    def test_tighten_that_cannot_rewrite_the_budget_is_refused(self):
+        self.both({"a": 10}, {"a": 9})
+        before = self.snapshot(self.budget)
+        names = sorted(os.listdir(self.dir))
+        # Cleanups run last in, first out: the mode is back before the directory is removed.
+        self.addCleanup(os.chmod, self.dir, stat.S_IMODE(self.dir.stat().st_mode))
+        os.chmod(self.dir, 0o500)
+        result = self.ratchet("--tighten")
+        self.assert_refused(result)
+        self.assertIn("can't rewrite", result.stderr)
+        self.assert_untouched(self.budget, before)
+        self.assertEqual(sorted(os.listdir(self.dir)), names, "temp file left behind")
+
+    def test_a_fifo_is_refused_without_waiting_for_a_writer(self):
+        fifo = self.dir / "a-fifo"
+        os.mkfifo(fifo)
+        good = self.dir / "good.json"
+        self.put(good, {"a": 1})
+        for side, args in (("budget", (fifo, good)), ("measured", (good, fifo))):
+            with self.subTest(side=side):
+                # Nothing ever opens the write end: a blocking open runs into the timeout.
+                result = self.tool(*args, timeout=10)
+                self.assert_refused(result)
+                self.assertIn("not a regular file", result.stderr)
+
+    def test_a_file_over_one_mib_is_refused_on_either_side(self):
+        for side in ("budget", "measured"):
+            for size, accepted in ((1 << 20, True), ((1 << 20) + 1, False)):
+                with self.subTest(side=side, size=size):
+                    self.both({"a": 1}, {"a": 1})
+                    # Trailing spaces keep the document valid, so only the size can refuse it.
+                    self.put(getattr(self, side), b'{"a": 1}'.ljust(size))
+                    result = self.ratchet()
+                    if accepted:
+                        self.assert_clean(result)
+                    else:
+                        self.assert_refused(result)
+                        self.assertIn("larger than 1 MiB", result.stderr)
+
+    def test_budget_and_measured_being_one_file_is_refused(self):
+        self.put(self.budget, {"a": 1})
+        symlink = self.dir / "symlink.json"
+        symlink.symlink_to(self.budget.name)
+        hard_link = self.dir / "hard-link.json"
+        os.link(self.budget, hard_link)
+        before = self.snapshot(self.budget)
+        cases = {"same path": self.budget, "symlink": symlink, "hard link": hard_link}
+        for label, measured in cases.items():
+            for flags in ((), ("--tighten",)):
+                with self.subTest(label, flags=flags):
+                    result = self.tool(self.budget, measured, *flags)
+                    self.assert_refused(result)
+                    self.assertIn("must be different files", result.stderr)
+                    self.assert_untouched(self.budget, before)
 
 
 if __name__ == "__main__":
