@@ -13,6 +13,41 @@ verdict() { # verdict PR SHA [AUTHOR]: an independent verdict comment on PR nami
     > "$STUB/pr/$1/comments.json"
 }
 
+@test "a failed campaign_dir or lock_wait_seconds read stops the lander (1), not a config error or a default" {
+  mkpr 11
+  local k
+  for k in campaign_dir lock_wait_seconds; do
+    fail_awk "$k"
+    PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/land-batch" --yes 11
+    [ "$status" -eq 1 ] || { echo "$k: status $status: $output"; return 1; }
+    [[ $output == *"cannot read"* ]] || { echo "$k: $output"; return 1; }
+    [ ! -e "$HOME/.local/state/crewkit" ] || return 1
+    [ ! -e "$ORCH_STATE_DIR/locks" ] || return 1
+  done
+}
+
+@test "a failed state_dir read stops the lander (1) before any state or lock is made" {
+  mkpr 11
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/land-batch" --yes 11
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  [ ! -e "$ORCH_STATE_DIR/locks" ]
+  [ -z "$(merged)" ]
+}
+
+@test "records: a failed review.verdict_dir read stops the lander (1), and nothing lands" {
+  settings 'high_risk_areas.billing.paths: "src/billing/**"' 'review.source: records'
+  mkpr 11; mkpr 12 --file src/billing/charge.ts
+  record 12 "$(cat "$STUB/pr/12/head")"
+  fail_awk review.verdict_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/land-batch" --yes 11 12
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ -z "$(merged)" ]
+}
+
 @test "1 all green: merged in order, batch branch deleted, batch PR closed" {
   for n in 11 12 13; do mkpr $n; done
   lb 11 12 13

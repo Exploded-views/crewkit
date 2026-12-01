@@ -12,6 +12,23 @@ setup() {
   user_setting "review.verdict_dir: $CREWKIT_REVIEW_VERDICT_DIR"
 }
 
+@test "lane-verdict stops (1) when the state_dir read fails, and writes no record" {
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/lane-verdict" record 101 "$HEAD" changes --reviewer rev --implementer impl --model opus
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$CREWKIT_REVIEW_VERDICT_DIR/101" ]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+}
+
+@test "lane-verdict stops (1) when the review.verdict_dir read fails, and writes nothing under the default dir" {
+  fail_awk review.verdict_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/lane-verdict" record 101 "$HEAD" changes --reviewer rev --implementer impl --model opus
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+}
+
 @test "every shared fixture case gets its expected answer from check" {
   while read -r case pr head impl expect; do
     user_setting "review.verdict_dir: $FX/$case"

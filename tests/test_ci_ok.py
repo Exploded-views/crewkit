@@ -134,13 +134,13 @@ class CiOkScript(unittest.TestCase):
         self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
         self.assertIn("can't follow", out.stdout)
 
-    def test_the_guarded_jobs_in_the_real_ci_yml_are_exactly_macos_and_mutants(self):
+    def test_the_guarded_jobs_in_the_real_ci_yml_are_exactly_macos_mutants_and_lock_race_macos(self):
         # Guarding another job means editing this test, so a reviewer sees it.
         import importlib.util
         spec = importlib.util.spec_from_file_location("ci_ok", CI_OK)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.guarded_jobs(ROOT / ".github" / "workflows" / "ci.yml"), {"macos", "mutants"})
+        self.assertEqual(mod.guarded_jobs(ROOT / ".github" / "workflows" / "ci.yml"), {"macos", "mutants", "lock-race-macos"})
 
     def test_missing_variable_fails(self):
         env = {k: v for k, v in os.environ.items() if k != "RESULTS"}
