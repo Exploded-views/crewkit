@@ -598,13 +598,18 @@
     },
     {
       "name": "bash32 pins file written without noclobber: a link put back after the removal is followed",
-      "old": "    set -C\n",
+      "old": "    set -C   # noclobber protects the last path component only (pins itself is checked above)\n",
       "new": ""
     },
     {
       "name": "bash32 copy back to git archive: the branch's export-ignore applies",
-      "old": "(set -o pipefail; cd \"$work/repo\" && git ls-files -z | tar --null -T - -cf - | tar -xf - -C \"$tree\") ||",
-      "new": "(git -C \"$work/repo\" archive --format=tar \"$head\" | tar -xf - -C \"$tree\") ||"
+      "old": "git ls-files -z |\n    while IFS= read -r -d '' f; do printf './%s\\0' \"$f\"; done | tar --null -T - -cf - | tar -xf - -C \"$tree\") ||",
+      "new": "git -C \"$work/repo\" archive --format=tar \"$head\" | tar -xf - -C \"$tree\") ||"
+    },
+    {
+      "name": "bash32 copy names given to tar without the ./ prefix: a tracked name can be read as an option",
+      "old": "printf './%s\\0' \"$f\"",
+      "new": "printf '%s\\0' \"$f\""
     },
     {
       "name": "bash32 early return after a timeout dropped: the host copy still runs",

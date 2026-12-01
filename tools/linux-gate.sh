@@ -516,7 +516,10 @@ run_bash32() {
   # export-subst don't apply, as in CI's copy; the host may be macOS). Symlinks stay links, never followed.
   rm -rf "$tree"
   mkdir -p "$tree"
-  (set -o pipefail; cd "$work/repo" && git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$tree") ||
+  # Every name gets a ./ prefix before tar reads it, so a tracked name like -C or --checkpoint-action=...
+  # is a file name, never an option (the bash loop is the same on GNU tar and bsdtar hosts).
+  (set -o pipefail; cd "$work/repo" && git ls-files -z |
+    while IFS= read -r -d '' f; do printf './%s\0' "$f"; done | tar --null -T - -cf - | tar -xf - -C "$tree") ||
     { bad=1; reasons+="bash32: can't copy the tree"$'\n'; }
   # The branch controls what is tracked: pins and pins/memsync.env must be real (a link would send the
   # write below out of the tree). Refused by path, never by what a link points to.
@@ -525,7 +528,7 @@ run_bash32() {
   elif [[ -L $tree/pins/memsync.env ]] || { [[ -e $tree/pins/memsync.env ]] && [[ ! -f $tree/pins/memsync.env ]]; }; then
     bad=1; reasons+="bash32: pins/memsync.env is not a regular file (refused)"$'\n'
   elif mkdir -p "$tree/pins" && rm -f -- "$tree/pins/memsync.env" && (
-    set -C
+    set -C   # noclobber protects the last path component only (pins itself is checked above)
     {
       echo "MEMSYNC_URL=https://example.test/o/claude-utils/releases/download"
       echo "MEMSYNC_TAG=v0.1.0"
