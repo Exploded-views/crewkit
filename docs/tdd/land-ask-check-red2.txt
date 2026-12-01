@@ -1,0 +1,10 @@
+a review name with a newline is refused and not echoed
+a review name with a CR is refused and not echoed
+a review name with a tab is refused and not echoed
+a review name with an ESC is refused and not echoed
+a review name with a C1 character (U+0085) is refused and not echoed
+a review name with a semicolon is refused and not echoed
+a review name with the word Verdict in mixed case is refused and not echoed
+a review name with stars inside verdict is refused and not echoed
+a review directory path with a control character is refused and not echoed
+9 failing of 265

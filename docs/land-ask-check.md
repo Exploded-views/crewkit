@@ -32,7 +32,16 @@ question mark, `NOT READY`, and the words `FIX`, `FIXES`, `NO`, `NOT`, `NEVER`, 
 `DON'T`, `HOLD` and `YET`. A `## Verdict` heading with no colon is not a verdict line.
 
 The evidence line for a review has its file name, the first 12 hex digits of its sha256, the
-verdict text and the SHA it covers.
+verdict text and the SHA it covers. Because the file name is printed, the base name of a `REVIEW`
+(the part after the last `/`) must be plain ASCII: a letter or digit first, then letters, digits,
+`.`, `_` and `-`. Anything else is refused with exit 1, before the file is read: a space, a quote,
+a semicolon (the evidence separator), `@`, `+`, a control character, any non-ASCII character
+(invisible or lookalike ones included), and a leading dash or dot. A base name that holds the word
+`verdict` in any case is refused too. The directory part is not held to the allowlist, but the
+whole argument is refused for a control character or a byte in 0x80 to 0x9f before anything is
+printed, so no `FAIL:` line can carry such a byte. The resolved path (which includes
+`LAND_ASK_REVIEWS_DIR`) gets the same refusal. The `FAIL:` lines for these name the problem and
+never echo the name.
 
 ## Usage
 

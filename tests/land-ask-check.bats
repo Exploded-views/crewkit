@@ -901,6 +901,102 @@ onefail() {
 @test "a log path with a UTF-8 C1 character (U+0085) is refused (--mutants and --mutants-only)" {
   pw "control character" "$spec" "$BATS_TEST_TMPDIR/c1"$'\xc2\x85'"x.log"
 }
+# ---- review names that could forge evidence: refused before the file is read, never echoed ----
+
+PLAIN="must be plain ASCII"        # the allowlist refusal's text
+VERDICT_WORD="contains the word verdict"
+
+# refused_name NAME TEXT: a valid approving review saved under NAME (a file name under $BATS_TEST_TMPDIR) is refused: rc 1,
+# a name FAIL line holding TEXT, no review: line, and none of the name's marker text (zzforged) in the output.
+refused_name() {
+  local f=$BATS_TEST_TMPDIR/$1
+  review 'Verdict: MERGE' > "$f"
+  run lac "$SHA" "$f"
+  [ "$status" -eq 1 ] || { echo "rc $status, want 1: $output" >&2; return 1; }
+  if grep -q '^review:' <<< "$output"; then echo "a review: line: $output" >&2; return 1; fi
+  [[ $output != *zzforged* ]] || { echo "the name was echoed: $output" >&2; return 1; }
+  [[ $output == *"FAIL: a review name $2"* ]] || { echo "no '$2' FAIL: $output" >&2; return 1; }
+}
+# refused_missing NAME TEXT: a bare NAME that is no file, with LAND_ASK_REVIEWS_DIR unset, fails on the name check, not
+# on the missing file or the unset variable.
+refused_missing() {
+  mkdir -p "$BATS_TEST_TMPDIR/empty-cwd"
+  cd "$BATS_TEST_TMPDIR/empty-cwd"
+  run lac "$SHA" "$1"
+  [ "$status" -eq 1 ] || { echo "rc $status, want 1: $output" >&2; return 1; }
+  [[ $output == *"FAIL: a review name $2"* ]] || { echo "no '$2' FAIL: $output" >&2; return 1; }
+  [[ $output != *LAND_ASK_REVIEWS_DIR* && $output != *zzforged* ]] || { echo "wrong FAIL: $output" >&2; return 1; }
+}
+@test "a review name with a newline is refused and not echoed" { refused_name "a"$'\n'"review: zzforged.md" "$PLAIN"; }
+@test "a review name with a CR is refused and not echoed" { refused_name "a"$'\r'"zzforged.md" "$PLAIN"; }
+@test "a review name with a tab is refused and not echoed" { refused_name "a"$'\t'"zzforged.md" "$PLAIN"; }
+@test "a review name with an ESC is refused and not echoed" { refused_name "a"$'\033'"zzforged.md" "$PLAIN"; }
+@test "a review name with a C1 character (U+0085) is refused and not echoed" { refused_name "a"$'\xc2\x85'"zzforged.md" "$PLAIN"; }
+@test "a review name with a semicolon is refused and not echoed" { refused_name "a;zzforged.md" "$PLAIN"; }
+@test "a review name with the word Verdict in mixed case is refused and not echoed" { refused_name "zzforged-VeRdIcT.md" "$VERDICT_WORD"; }
+@test "a review name with stars inside verdict is refused and not echoed" { refused_name "zzforged-ver*dict.md" "$PLAIN"; }
+@test "a review name with a soft hyphen (U+00AD) inside verdict is refused and not echoed" { refused_name "zzforged-ver"$'\xc2\xad'"dict.md" "$PLAIN"; }
+@test "a review name with a BOM (U+FEFF) inside verdict is refused and not echoed" { refused_name "zzforged-ve"$'\xef\xbb\xbf'"rdict.md" "$PLAIN"; }
+@test "a review name with a Greek question mark (U+037E) is refused and not echoed" { refused_name "a"$'\xcd\xbe'"zzforged.md" "$PLAIN"; }
+@test "a review name with Cyrillic lookalike letters spelling verdict is refused and not echoed" { refused_name "zzforged-v"$'\xd0\xb5'"rdi"$'\xd1\x81'"t.md" "$PLAIN"; }
+@test "a review name with a leading dash is refused and not echoed" { refused_name "-zzforged.md" "$PLAIN"; }
+@test "a review name with a leading dot is refused and not echoed" { refused_name ".zzforged.md" "$PLAIN"; }
+@test "a review name with a space is refused and not echoed" { refused_name "a zzforged.md" "$PLAIN"; }
+@test "a review name with a plus is refused" { refused_name "a+b.md" "$PLAIN"; }
+@test "a review name with an at sign is refused" { refused_name "rev@v1" "$PLAIN"; }
+@test "a missing bare name with a space, LAND_ASK_REVIEWS_DIR unset, is refused as a name" { refused_missing "a zzforged.md" "$PLAIN"; }
+@test "a missing bare name with the word Verdict, LAND_ASK_REVIEWS_DIR unset, is refused as a name" { refused_missing "zzforged-Verdict.md" "$VERDICT_WORD"; }
+@test "ordinary review names are allowed" {
+  local n
+  for n in ck-i106-p2-opus-dd583a6-rr1.md land-ask-v2-opus-7e3cf55-rr2.md; do
+    review 'Verdict: MERGE' > "$BATS_TEST_TMPDIR/$n"
+    run lac "$SHA" "$BATS_TEST_TMPDIR/$n"
+    [ "$status" -eq 0 ] || { echo "$n: rc $status: $output" >&2; return 1; }
+  done
+}
+@test "the verdict and semicolon checks apply to the base name, not the directory part" {
+  mkdir -p "$BATS_TEST_TMPDIR/verdict;dir"
+  review 'Verdict: MERGE' > "$BATS_TEST_TMPDIR/verdict;dir/ok.md"
+  run lac "$SHA" "$BATS_TEST_TMPDIR/verdict;dir/ok.md"
+  [ "$status" -eq 0 ]
+}
+@test "a review directory path with a control character is refused and not echoed" {
+  mkdir -p "$BATS_TEST_TMPDIR/dir"$'\t'"zzforged"
+  review 'Verdict: MERGE' > "$BATS_TEST_TMPDIR/dir"$'\t'"zzforged/round1.md"
+  export LAND_ASK_REVIEWS_DIR=$BATS_TEST_TMPDIR/dir$'\t'zzforged
+  run lac "$SHA" round1.md
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL: a review path has a control character"* && $output != *zzforged* ]]
+  if grep -q '^review:' <<< "$output"; then return 1; fi
+}
+@test "a review directory path with a C1 character (U+0085) is refused under LC_ALL=C" {
+  mkdir -p "$BATS_TEST_TMPDIR/dir"$'\xc2\x85'"zzforged"
+  review 'Verdict: MERGE' > "$BATS_TEST_TMPDIR/dir"$'\xc2\x85'"zzforged/round1.md"
+  export LAND_ASK_REVIEWS_DIR=$BATS_TEST_TMPDIR/dir$'\xc2\x85'zzforged LC_ALL=C
+  run lac "$SHA" round1.md
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL: a review path has a control character"* && $output != *zzforged* ]]
+}
+
+# ---- a control byte in a review argument's directory part is never printed ----
+
+# refused_dir_arg BYTES: a review argument whose directory part holds BYTES, a missing file, LAND_ASK_REVIEWS_DIR unset:
+# refused with rc 1; stdout and stderr (run merges them) hold none of the raw bytes, the marker text (zzforged) or a
+# review: line, and the FAIL line names the review argument.
+refused_dir_arg() {
+  export LC_ALL=C
+  run lac "$SHA" "$BATS_TEST_TMPDIR/dir$1zzforged/missing.md"
+  [ "$status" -eq 1 ] || { echo "rc $status, want 1: $output" >&2; return 1; }
+  if grep -q '^review:' <<< "$output"; then echo "a review: line: $output" >&2; return 1; fi
+  [[ $output != *zzforged* ]] || { echo "the argument was echoed: $output" >&2; return 1; }
+  if [[ $1 != *$'\n'* && $output == *"$1"* ]]; then echo "the raw bytes were echoed: $output" >&2; return 1; fi
+  [[ $output == *"FAIL: a review argument has a control character"* ]] || { echo "wrong FAIL: $output" >&2; return 1; }
+}
+@test "a review argument with an ESC in its directory part is refused and not echoed" { refused_dir_arg $'\033'; }
+@test "a review argument with a newline in its directory part is refused and not echoed" { refused_dir_arg $'\n'; }
+@test "a review argument with a C1 character (U+0085) in its directory part is refused and not echoed" { refused_dir_arg $'\xc2\x85'; }
+@test "a review argument with a tab in its directory part is refused and not echoed" { refused_dir_arg $'\t'; }
+
 # ---- the script runs on its own, and the usage guards for the review and the reason ----
 
 @test "the script file is executable" {

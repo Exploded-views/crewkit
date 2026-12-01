@@ -24,13 +24,13 @@
 #   --mutants SPEC LOG...   every LOG is the output of a mutation run (python3 tools/mutate.py [--slice K/N] SPEC) with a
 #       frame around it (the header, start, end and rc lines below), written by the caller's own wrapper: neither
 #       tools/mutate.py nor tools/mutate.sh prints the frame. The log is for this land ask's SHA and SPEC, and must:
-#       exist; start with "mutants head=<SHA> spec=<SPEC> slice=<all|K/N> count=C" (the same C in every log; K, N and C at most 4
-#       digits, else the header is malformed); end with the last line "mutants rc=0"; before it, hold mutate.py's summary
+#       exist; start with "mutants head=<SHA> spec=<SPEC> slice=<all|K/N> count=C" (the same C in every log; K, N and C
+#       at most 4 digits, else the header is malformed); end with the last line "mutants rc=0"; before it, hold mutate.py's summary
 #       ("  all M mutants killed", or "  slice K/N: all M mutants killed" naming the header's slice; leading spaces
 #       allowed, as mutate.py prints two; M at most 6 digits) with M > 0, as the LAST line matching that form, followed
 #       only by lines starting "bitc: " (the heavy slot's trailer) up to the end line; have exactly M lines starting
-#       "  killed " above the summary; carry the run timing the caller's wrapper writes: exactly one "mutants start=N" line, and it is
-#       the first line after the header that does not start "bitc: " (the heavy slot may print "bitc: " lines on stderr
+#       "  killed " above the summary; carry the run timing the caller's wrapper writes: exactly one "mutants start=N"
+#       line, and it is the first line after the header that does not start "bitc: " (the heavy slot may print "bitc: " lines on stderr
 #       before it admits the job; zero or more may sit between the header and the start line), and exactly one
 #       "mutants end=E run_secs=R" line, and it is the line immediately before the final "mutants rc=" line; N, E and R
 #       are digits, at most 10 each, with E >= N and R = E - N (a log in the old format, with no start or end line, is
@@ -65,8 +65,8 @@
 #   Neither line starts with "review:" or contains "Verdict", so the output cannot pass for a reviewed land ask. Normal
 #   mode is unchanged.
 #
-# Exit codes: 0 = every check passed; 1 = a review or a mutant log failed a check (one or more FAIL lines say which); 2 = usage, or
-# a bash older than 4.
+# Exit codes: 0 = every check passed; 1 = a review or a mutant log failed a check (one or more FAIL lines say which);
+# 2 = usage, or a bash older than 4.
 # Trust note: the spec and tools/mutate.py come from the PR's own head, so a land-ask review must check any diff to them.
 
 # The bash guard comes first. LAND_ASK_BASH_MAJOR (digits only) counts only when it is lower than the running bash's major
@@ -86,7 +86,14 @@ usage() {
   exit 2
 }
 # sha12 FILE: the first 12 hex digits of the file's sha256, with whichever tool the host has.
-sha12() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -c1-12; }
+sha12() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -- "$1"; else shasum -a 256 -- "$1"; fi | cut -c1-12; }
+# hasc1 VALUE: true if VALUE holds a C1 byte (0x80 to 0x9f, tested bytewise in the C locale). Used on paths.
+hasc1() { local LC_ALL=C lo=$'\x80' hi=$'\x9f'; [[ $1 == *[$lo-$hi]* ]]; }
+# name_ok BASE: true if BASE is a plain ASCII review name. Tested in the C locale, so a range never matches a
+# non-ASCII letter.
+name_ok() { local LC_ALL=C; [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
+# arg_bad VALUE: true if VALUE holds a control character (tested in the C locale) or a C1 byte.
+arg_bad() { local LC_ALL=C; [[ $1 == *[[:cntrl:]]* ]] || hasc1 "$1"; }
 monly=0
 if [[ ${1-} == --mutants-only ]]; then monly=1; shift; fi
 sha=${1-}; shift || true
@@ -131,7 +138,6 @@ if ((havemut)); then
   # byte below 0x20, 0x7f) and no "verdict" in any case. The offending value is never echoed in the FAIL line.
   # The verdict test also runs on the lower-cased path with every "*" removed (so "ver*dict" is caught); a C1 byte (0x80 to
   # 0x9f, tested bytewise in the C locale) counts as a control character.
-  hasc1() { local LC_ALL=C lo=$'\x80' hi=$'\x9f'; [[ $1 == *[$lo-$hi]* ]]; }
   for p in "$mspec" "${mlogs[@]}"; do
     if [[ $p == *[[:cntrl:]]* ]] || hasc1 "$p"; then
       echo "FAIL: mutants: a spec or log path has a control character or a byte in 0x80-0x9f (paths must be ASCII-safe)" >&2; pathbad=1; break
@@ -208,7 +214,7 @@ if ((havemut && !pathbad)); then
     ((kc == mm)) || mbad "killed lines ($kc) do not match the summary's $mm"
     ((mm > 0)) || mbad "zero mutants killed (M = 0)"
     sum=$((sum + mm))
-    lshas+=("$(basename "$lg") sha256 $(sha12 "$lg") run ${trs}s")
+    lshas+=("$(basename -- "$lg") sha256 $(sha12 "$lg") run ${trs}s")
     for ((i = 1; i < nl; i++)); do
       if [[ ${ml[i]} =~ $bad_re ]]; then mbad "bad mutant status line: ${ml[i]}"; break; fi
     done
@@ -235,6 +241,21 @@ refuse=$'CHANGES|UNSAFE|BLOCK|REJECT|\\?|NOT[ -]READY|(^|[^A-Z])(FIX|FIXES|NO|NO
 # tail: the whole text must be this: an approving word, optional WITH NITS, optional . or !. Nothing else, no parenthetical.
 tail='^(APPROVED|APPROVE|SAFE|MERGE)([ -]WITH[ -]NITS)?[.!]?$'
 for r in "${reviews[@]}"; do
+  # A review's base name is printed on the evidence line, so it must be plain ASCII (name_ok: a letter or digit first, then
+  # letters, digits, ".", "_" and "-": no ";", space, quote, control or non-ASCII character) and must not hold "verdict" in
+  # any case. This runs before the file is read or anything about it is printed, and the FAIL lines never echo the name.
+  # The directory part is not printed on the evidence line; it gets the control-byte refusals below.
+  b=${r##*/}
+  if ! name_ok "$b"; then
+    echo "FAIL: a review name must be plain ASCII: letters, digits, \".\", \"_\" and \"-\", starting with a letter or digit" >&2; fail=1; continue
+  fi
+  bl=${b,,}
+  if [[ $bl == *verdict* ]]; then echo "FAIL: a review name contains the word verdict" >&2; fail=1; continue; fi
+  # The whole argument, directory part included, is refused for a control character or a C1 byte before any line below
+  # prints $r. After this, $r is safe to print: its base name is plain ASCII and the rest has no control byte.
+  if arg_bad "$r"; then
+    echo "FAIL: a review argument has a control character or a byte in 0x80-0x9f" >&2; fail=1; continue
+  fi
   f=$r
   if [[ ! -f $f ]]; then
     # Not a file as given: a bare name resolves under LAND_ASK_REVIEWS_DIR. Unset or empty, there is nowhere to look.
@@ -243,8 +264,12 @@ for r in "${reviews[@]}"; do
     fi
     f=$LAND_ASK_REVIEWS_DIR/$r
   fi
+  # The resolved path (its directory part is the caller's) gets the control-character refusal and is not echoed either.
+  if [[ $f == *[[:cntrl:]]* ]] || hasc1 "$f"; then
+    echo "FAIL: a review path has a control character or a byte in 0x80-0x9f (check LAND_ASK_REVIEWS_DIR)" >&2; fail=1; continue
+  fi
   if [[ ! -f $f ]]; then echo "FAIL: $r: no such review file" >&2; fail=1; continue; fi
-  if ! grep -qF "$sha" "$f"; then echo "FAIL: $r: does not name $sha" >&2; fail=1; continue; fi
+  if ! grep -qF -- "$sha" "$f"; then echo "FAIL: $r: does not name $sha" >&2; fail=1; continue; fi
   # Fail closed: collect every line with "verdict:" anywhere (any case, after stripping "*" and CR, so "**Verdict:**" works,
   # while a "## Verdict" heading without a colon never matches). Each is reduced to its text after the colon, trimmed.
   # Fail if there is none, if there are two distinct ones, if any has a refusing term anywhere,
@@ -261,7 +286,7 @@ for r in "${reviews[@]}"; do
   if ((${#vt[@]} == 0)) || ((bad)) || (($(printf '%s\n' "${vt[@]^^}" | sort -u | wc -l) > 1)); then
     echo "FAIL: $r: verdict text '$(IFS='|'; echo "${vt[*]-none}")' is not a single strict approval" >&2; fail=1; continue
   fi
-  ev+=("$(basename "$f") (sha256 $(sha12 "$f")) \"Verdict: ${vt[0]}\" covers $sha")
+  ev+=("$(basename -- "$f") (sha256 $(sha12 "$f")) \"Verdict: ${vt[0]}\" covers $sha")
 done
 if ((monly)); then
   ((fail)) && exit 1

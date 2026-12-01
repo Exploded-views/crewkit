@@ -43,7 +43,7 @@
     },
     {
       "name": "review not required to name the sha",
-      "old": "if ! grep -qF \"$sha\" \"$f\"; then",
+      "old": "if ! grep -qF -- \"$sha\" \"$f\"; then",
       "new": "if false; then"
     },
     {
@@ -360,6 +360,71 @@
       "name": "an option word among the mutants logs is taken as a log",
       "old": "while (($#)); do [[ $1 == --no-mutants || $1 == --mutants ]] && usage;",
       "new": "while (($#)); do :;"
+    },
+    {
+      "name": "any review name allowed",
+      "old": "if ! name_ok \"$b\"; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the whole path, not the base name, checked as a review name",
+      "old": "b=${r##*/}",
+      "new": "b=$r"
+    },
+    {
+      "name": "a review name may start with a dot or a dash",
+      "old": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "new": "^[A-Za-z0-9._-]+$"
+    },
+    {
+      "name": "a plus or an at sign allowed in a review name",
+      "old": "[A-Za-z0-9._-]*$ ]]",
+      "new": "[A-Za-z0-9._@+-]*$ ]]"
+    },
+    {
+      "name": "a space allowed in a review name",
+      "old": "[A-Za-z0-9._-]*$ ]]",
+      "new": "[A-Za-z0-9._ -]*$ ]]"
+    },
+    {
+      "name": "the verdict word matched case-sensitively in a review name",
+      "old": "bl=${b,,}",
+      "new": "bl=$b"
+    },
+    {
+      "name": "the verdict word allowed in a review name",
+      "old": "if [[ $bl == *verdict* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "control characters allowed in the resolved review path",
+      "old": "if [[ $f == *[[:cntrl:]]* ]] || hasc1 \"$f\"; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "only C1 bytes refused in the resolved review path",
+      "old": "if [[ $f == *[[:cntrl:]]* ]] || hasc1 \"$f\"; then",
+      "new": "if hasc1 \"$f\"; then"
+    },
+    {
+      "name": "C1 bytes allowed in the resolved review path",
+      "old": "if [[ $f == *[[:cntrl:]]* ]] || hasc1 \"$f\"; then",
+      "new": "if [[ $f == *[[:cntrl:]]* ]]; then"
+    },
+    {
+      "name": "a review argument with a control byte in its directory part is printed",
+      "old": "if arg_bad \"$r\"; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "a control character in a review argument's directory part allowed",
+      "old": "[[ $1 == *[[:cntrl:]]* ]] || hasc1 \"$1\"; }",
+      "new": "hasc1 \"$1\"; }"
+    },
+    {
+      "name": "a C1 byte in a review argument's directory part allowed",
+      "old": "[[ $1 == *[[:cntrl:]]* ]] || hasc1 \"$1\"; }",
+      "new": "[[ $1 == *[[:cntrl:]]* ]]; }"
     },
     {
       "name": "a failed review still exits 0",
