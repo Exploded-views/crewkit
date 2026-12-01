@@ -396,8 +396,7 @@ lock_lib() {
   lock_holder x "$BATS_TEST_TMPDIR/ready"
   t0=$SECONDS
   run --separate-stderr ck_lock x
-  kill "$HOLDER"
-  wait "$HOLDER" 2>/dev/null || true
+  lock_release
   [ "$status" -eq 75 ]
   ((SECONDS - t0 <= 2))
   [[ $stderr == *"waited 0s"* ]]
@@ -471,8 +470,7 @@ lock_lib() {
   lock_holder x "$BATS_TEST_TMPDIR/ready"
   ck_unlock x
   run lock_lib ck_lock x
-  kill "$HOLDER"
-  wait "$HOLDER" 2>/dev/null || true
+  lock_release
   [ "$status" -eq 75 ]
   # a name we never took, and one we took and released, are both quiet no-ops
   run ck_unlock never
@@ -518,8 +516,7 @@ EOS
   lock_holder x "$BATS_TEST_TMPDIR/ready"
   t0=$SECONDS
   run --separate-stderr ck_lock x
-  kill "$HOLDER"
-  wait "$HOLDER" 2>/dev/null || true
+  lock_release
   [ "$status" -eq 75 ]
   ((SECONDS - t0 >= 1))
   [[ $stderr == *"lock x is held"* && $stderr == *"waited 1s"* ]]
@@ -532,6 +529,7 @@ EOS
   lock_holder x "$BATS_TEST_TMPDIR/ready"
   kill -9 "$HOLDER"
   wait "$HOLDER" 2>/dev/null || true
+  HOLDER=
   t0=$SECONDS
   run ck_lock x
   [ "$status" -eq 0 ]
@@ -723,6 +721,7 @@ EOS
   lock_holder q "$BATS_TEST_TMPDIR/ready"
   kill -9 "$HOLDER"
   wait "$HOLDER" 2>/dev/null || true
+  HOLDER=
   run --separate-stderr ck_lock q
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
