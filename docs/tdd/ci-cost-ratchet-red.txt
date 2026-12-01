@@ -1,0 +1,5 @@
+RED record: tests/test_ci_cost_ratchet.py (16 tests) run before tools/ci-cost-ratchet.py existed, with
+`python3 tests/test_ci_cost_ratchet.py`. Result: exit 1, "Ran 16 tests", "FAILED (failures=88)"; the 88
+counts subtests. The tool is run as a subprocess, so each failure comes from the missing script. A missing
+script also exits 2, the code the tool uses for bad input, so every exit-2 test also requires one stderr line
+starting "ci-cost-ratchet: ".

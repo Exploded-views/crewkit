@@ -1,0 +1,64 @@
+{
+  "target": "tools/ci-cost-ratchet.py",
+  "suite": [
+    "python3",
+    "tests/test_ci_cost_ratchet.py"
+  ],
+  "mutants": [
+    {
+      "name": "equal cost counted as over",
+      "old": "elif measured[job] > budget[job]:",
+      "new": "elif measured[job] >= budget[job]:"
+    },
+    {
+      "name": "no-budget finding dropped",
+      "old": "findings.append(f\"no-budget: {shown(job)}\")",
+      "new": "continue"
+    },
+    {
+      "name": "not-measured finding dropped",
+      "old": "findings.append(f\"not-measured: {shown(job)}\")",
+      "new": "continue"
+    },
+    {
+      "name": "bool accepted",
+      "old": "if isinstance(value, bool) or not isinstance(value, (int, float)):",
+      "new": "if not isinstance(value, (int, float)):"
+    },
+    {
+      "name": "non-positive accepted",
+      "old": "if value <= 0:",
+      "new": "if False:"
+    },
+    {
+      "name": "non-finite accepted",
+      "old": "return isinstance(value, int) or math.isfinite(value)",
+      "new": "return True"
+    },
+    {
+      "name": "duplicate keys accepted",
+      "old": "if len(result) != len(pairs):",
+      "new": "if False:"
+    },
+    {
+      "name": "tighten despite findings",
+      "old": "        print(f\"{len(findings)} finding(s)\")\n        return 1\n",
+      "new": "        print(f\"{len(findings)} finding(s)\")\n        if flags:\n            tighten(budget_path, budget, measured)\n        return 1\n"
+    },
+    {
+      "name": "equal cost treated as an improvement",
+      "old": "if measured[job] < budget[job])",
+      "new": "if measured[job] <= budget[job])"
+    },
+    {
+      "name": "symlink refusal dropped",
+      "old": "if os.path.islink(budget_path):",
+      "new": "if False:"
+    },
+    {
+      "name": "name escaping dropped",
+      "old": "def shown(text):\n",
+      "new": "def shown(text):\n    return text\n"
+    }
+  ]
+}
