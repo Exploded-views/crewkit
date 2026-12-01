@@ -16,7 +16,7 @@ depends only on the file names and the table, so every machine computes the same
 --extra K=SECONDS is time that shard K spends on other work (the Python unit tests, say) before
 any bats file: the shard starts with it, so each shard's total, extra included, comes out as even
 as the method allows. `totals` prints that total. tests/shard-extra.json holds the rows for each
-job, {"tests": {"1": 330}, "coverage-py": {"1": 650}} (MODE is one of those names; no file or no
+job, {"tests": {"1": 150}, "coverage-py": {"1": 650}} (MODE is one of those names; no file or no
 row means no extra); the scripts that run a shard read their job's row with `extra MODE`.
 
 Exit 0 = ok, 1 = a table is missing or bad, or `check` found a difference, 64 = usage.

@@ -412,7 +412,7 @@ totals 4` shows each shard's seconds.
 
 Shard 1 also does work that is not a bats file: in the `tests` job the Python unit tests and
 `tools/perf.py`, in the coverage.py run the Python unit tests under coverage. `tests/shard-extra.json` holds
-that time, in seconds, for each job (`{"tests": {"1": 330}, "coverage-py": {"1": 650}}`), and
+that time, in seconds, for each job (`{"tests": {"1": 150}, "coverage-py": {"1": 650}}`), and
 `tests/run.sh --shard` and `tools/coverage-py.sh --shard` start that shard with it (`--extra K=SECONDS` of
 `tools/bats-shards.py`), so the bats files go to the other shards until the totals are even. When the extra is
 longer than an even share, the shard gets no bats files and only does its extra work (so a local
@@ -424,16 +424,24 @@ bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extr
 whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The per-shard overhead is the
 setup that every shard pays, the mean of D minus bats seconds over shards 2 to 4:
 
-    overhead = mean(D2 - bats2, D3 - bats3, D4 - bats4)
-    extra    = D1 - overhead - bats1
+```text
+overhead = mean(D2 - bats2, D3 - bats3, D4 - bats4)
+extra    = D1 - overhead - bats1
+```
 
 This does not depend on how the files are split, so a refresh after the split changed gives the same value.
 Worked from the first run, before the extra existed (`tests` job; bats seconds 210, 209, 209, 209; durations
 10.1, 4.2, 4.2 and 5.5 minutes, which is 606, 252, 252 and 330 s): overhead = mean(43, 43, 121) = 69, extra =
-606 - 69 - 210 = 327, kept as 330. Worked from a run after it (shard 1 has 0 bats seconds, shards 2 to 4 have
-279; durations about 400, 348, 348 and 348 s): overhead = 69, extra = 400 - 69 - 0 = 331, so the table stays at
-330. (Taking only shard 1 minus the mean of the others would give 400 - 348 = 52 here, and would pull the
-table the wrong way.)
+606 - 69 - 210 = 327, first set as 330. Worked from a run after it, as it was expected to come out (shard 1 has
+0 bats seconds, shards 2 to 4 have 279; durations about 400, 348, 348 and 348 s): overhead = 69, extra =
+400 - 69 - 0 = 331, the same value again. (Taking only shard 1 minus the mean of the others would give
+400 - 348 = 52 here, and would pull the table the wrong way.)
+
+The first value did not hold on the hosted runners. On the run of the pull request that added the extra, with 330
+in the table, the `tests` shards took 4.0, 7.0, 7.1 and 6.9 minutes (before: 10.1, 4.2, 4.2 and 5.5). Shard 1
+was now light: the hosted rate was about 1.3 to 1.4 seconds per table second on shards 2 to 4, so balancing
+needed about 135 seconds more bats on shard 1, which is an extra of about 140 to 150 table seconds. 150 was
+chosen. Refresh it again from the next run.
 
 The `coverage-py` value is in seconds of the coverage run, but the planner adds it to the table's plain bats
 seconds, and under coverage the bats files run slower (about 1.7 times in the first run: the other three shards
