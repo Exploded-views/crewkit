@@ -365,8 +365,8 @@ outside_file() {
 # outside_untouched: nothing was written outside: same content, nothing newer than the stamp, no new file.
 outside_untouched() {
   [[ $(cat "$OUTSIDE/target") == keep ]] || { echo "target changed" >&2; return 1; }
-  [[ -z $(find "$OUTSIDE" -newer "$BATS_TEST_TMPDIR/stamp") ]] || { echo "something outside is newer" >&2; return 1; }
-  [[ $(find "$OUTSIDE" -type f | wc -l) -eq 1 ]] || { echo "a file appeared outside" >&2; return 1; }
+  [[ -z $(find "$OUTSIDE" -type f -newer "$BATS_TEST_TMPDIR/stamp") ]] || { echo "something outside is newer" >&2; return 1; }
+  [[ $(find "$OUTSIDE" -type f) == "$OUTSIDE/target" ]] || { echo "a file appeared outside" >&2; return 1; }
 }
 
 @test "bash32: a branch whose pins is a symlink to a directory outside the tree fails bash32, and nothing outside is written" {

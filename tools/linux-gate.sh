@@ -481,6 +481,7 @@ run_kcov() {
 # (read from ci.yml, `bash32_image`) that must be local already (--build-images pulls it; nothing is
 # pulled here), offline and read-only, each container named and killed at the time limit. On the host
 # nothing of the branch runs: the clone is only mounted. rc is 0 only if all four checks pass.
+# (Checks a to c mount the clone, which holds .cache here; CI's checkout has none. install.sh doesn't read it.)
 run_bash32() {
   local t0=$SECONDS image bad=0 reasons='' dead='' tree=$work/bash32 b32out=$work/b32.out b32_rc=0 h t
   docker_used=1
@@ -509,18 +510,34 @@ run_bash32() {
   done
   b32 0 "$work/repo" bash ./install.sh --only bitc --only gitleaks --only memsync --only herdr --only rtk --only plugins
   b32 78 "$work/repo" bash bin/crewkit --version
-  # A copy of the head's tracked files (git archive: the host may be macOS) with the memsync pins.
+  # After a timeout nothing more happens on the host: no copy, no write.
+  [[ -z $dead ]] || return 0
+  # A copy of the tracked files as the clone has them (ls-files, so .gitattributes' export-ignore and
+  # export-subst don't apply, as in CI's copy; the host may be macOS). Symlinks stay links, never followed.
   rm -rf "$tree"
-  mkdir -p "$tree/pins"
-  git -C "$work/repo" archive --format=tar "$head" | tar -xf - -C "$tree" || { bad=1; reasons+="bash32: can't copy the tree"$'\n'; }
-  {
-    echo "MEMSYNC_URL=https://example.test/o/claude-utils/releases/download"
-    echo "MEMSYNC_TAG=v0.1.0"
-    for t in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
-      echo "MEMSYNC_SHA256_$t=$(printf 'a%.0s' $(seq 64))"
-    done
-  } > "$tree/pins/memsync.env"
-  b32 0 "$tree" bash ./install.sh --only memsync
+  mkdir -p "$tree"
+  (set -o pipefail; cd "$work/repo" && git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$tree") ||
+    { bad=1; reasons+="bash32: can't copy the tree"$'\n'; }
+  # The branch controls what is tracked: pins and pins/memsync.env must be real (a link would send the
+  # write below out of the tree). Refused by path, never by what a link points to.
+  if [[ -L $tree/pins ]] || { [[ -e $tree/pins ]] && [[ ! -d $tree/pins ]]; }; then
+    bad=1; reasons+="bash32: pins is not a real directory (refused)"$'\n'
+  elif [[ -L $tree/pins/memsync.env ]] || { [[ -e $tree/pins/memsync.env ]] && [[ ! -f $tree/pins/memsync.env ]]; }; then
+    bad=1; reasons+="bash32: pins/memsync.env is not a regular file (refused)"$'\n'
+  elif mkdir -p "$tree/pins" && rm -f -- "$tree/pins/memsync.env" && (
+    set -C
+    {
+      echo "MEMSYNC_URL=https://example.test/o/claude-utils/releases/download"
+      echo "MEMSYNC_TAG=v0.1.0"
+      for t in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+        echo "MEMSYNC_SHA256_$t=$(printf 'a%.0s' $(seq 64))"
+      done
+    } > "$tree/pins/memsync.env"
+  ) 2>/dev/null; then
+    b32 0 "$tree" bash ./install.sh --only memsync
+  else
+    bad=1; reasons+="bash32: can't write pins/memsync.env"$'\n'
+  fi
   # A timeout wrote its own line (limited); no bash32 line then, so the end check names it missing.
   [[ -z $dead ]] || return 0
   printf '%s' "$reasons" >> "$out/bash32.log"

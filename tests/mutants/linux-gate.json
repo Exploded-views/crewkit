@@ -514,7 +514,7 @@
     {
       "name": "the bash 3.2 image's digest changed (one hex digit of the read value)",
       "old": "  printf '%s\\n' \"$img\"\n",
-      "new": "  printf '%s\\n' \"${img%?}0\"\n"
+      "new": "  printf '%s\\n' \"${img%?}x\"\n"
     },
     {
       "name": "the bash 3.2 image's read pattern accepts any tag",
@@ -585,6 +585,31 @@
       "name": "a timed-out bash32 container not killed",
       "old": "{ (($? == 1)) && kill_container \"$name-bash32\"; dead=1; return 0; }",
       "new": "{ dead=1; return 0; }"
+    },
+    {
+      "name": "bash32 pins symlink refusal dropped: a tracked pins link is written through",
+      "old": "if [[ -L $tree/pins ]] || {",
+      "new": "if false || {"
+    },
+    {
+      "name": "bash32 pins/memsync.env symlink refusal dropped",
+      "old": "elif [[ -L $tree/pins/memsync.env ]] ||",
+      "new": "elif false ||"
+    },
+    {
+      "name": "bash32 pins file written without noclobber: a link put back after the removal is followed",
+      "old": "    set -C\n",
+      "new": ""
+    },
+    {
+      "name": "bash32 copy back to git archive: the branch's export-ignore applies",
+      "old": "(set -o pipefail; cd \"$work/repo\" && git ls-files -z | tar --null -T - -cf - | tar -xf - -C \"$tree\") ||",
+      "new": "(git -C \"$work/repo\" archive --format=tar \"$head\" | tar -xf - -C \"$tree\") ||"
+    },
+    {
+      "name": "bash32 early return after a timeout dropped: the host copy still runs",
+      "old": "  # After a timeout nothing more happens on the host: no copy, no write.\n  [[ -z $dead ]] || return 0\n",
+      "new": ""
     },
     {
       "name": "the bash32 container not killed on exit",

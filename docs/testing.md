@@ -495,7 +495,11 @@ in every mode (after the native checks and kcov, before the container; required 
 base, so it is in the base's steps and in the end check), runs the four checks of ci.yml's `bash32`
 job: install.sh's full dry run (exit 1, the cli refusal, a plan for each other step), every step
 but cli (exit 0), `bin/crewkit --version` (exit 78) and the memsync-pinned dry run (exit 0, on a
-copy of the head's tracked files with ci.yml's pins). It uses the image pinned in the gate's own
+copy of the clone's tracked files, taken with `git ls-files` so `.gitattributes` can't drop any, with
+ci.yml's pins). The copy keeps symlinks as links and the gate refuses a branch whose `pins` or
+`pins/memsync.env` is one (by path, as a failing bash32 line), then writes the pins file with
+noclobber, so a branch can't steer that write out of the tree. After a timeout the step does no more
+host work. It uses the image pinned in the gate's own
 `.github/workflows/ci.yml` (the `BASH32` line of that job, the one place the digest is written; it
 must be `bash:3.2` at a sha256 digest), mounts the clone read-only with no network, and never pulls:
 without the image locally the step line says so (`no local bash:3.2 image`) and the gate fails.
