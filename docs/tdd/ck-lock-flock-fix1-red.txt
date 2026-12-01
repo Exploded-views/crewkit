@@ -8,6 +8,11 @@ After this round: crewkit-claudesettings 60 ok of 60; the full tests/run.sh 1954
 in files this change does not touch (two lane-new path comparisons against macOS's /private temp path, and a
 lane-state test that uses GNU `stat -c`); python3 -I -m unittest discover -s tests -p 'test_*.py' 710 tests OK (3
 skipped) once the ci_ok test lists lock-race-macos among the private-guarded jobs.
+Review fix 2 (the release tests now check inside the living caller, since an exiting process drops its flock
+anyway): crewkit.bats 57 ok, crewkit-registry 46, crewkit-usersettings 34, crewkit-pointer 39,
+crewkit-claudesettings 60; full tests/run.sh again 1954 of 1957 with the same 3 macOS-only failures; unittest OK.
+Mutants, run locally by the operator before the push: crewkit-common 21/21, crewkit-claudesettings 56/56,
+crewkit-usersettings 21/21 killed.
 
 B1: claudesettings.sh's held check still read the old NAME.lock symlink, which ck_lock no longer makes, so it
 always failed and every real ck_claude_allow --yes write ended 75 (the 24 failures). The held check is now: the

@@ -13,6 +13,9 @@ setup() {
   F="$HOME/.claude/crewkit.md"
 }
 
+# A failed assertion between lock_holder and lock_release must not leave its sleep behind.
+teardown() { lock_release; }
+
 # usp ARGS...: run ck_user_set/ck_user_unset ARGS... with CK_YES=1 in a new bash; stdin passes through.
 usp() {
   bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/usersettings.sh"; shift; CK_YES=1; "$@"' _ "$TREE" "$@"
@@ -282,14 +285,20 @@ SH
 }
 
 @test "the lock is held during the write and released on success and on a refusal" {
-  usp ck_user_set k v
-  # released after a write: another process takes the lock at once
-  CREWKIT_LOCK_WAIT_SECONDS=1 run usp ck_lock user-settings
-  [ "$status" -eq 0 ]
+  # Checked inside the caller's own process, which is still alive: a process that exits drops its
+  # flock whether or not ck_unlock ran. The entry must be gone, and a second ck_lock in the same
+  # process must get the lock (a second open file description would conflict with one still held).
+  run bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/usersettings.sh"
+    export CREWKIT_LOCK_WAIT_SECONDS=1; CK_YES=1
+    ck_user_set k v
+    [[ -z ${CK_LOCK_FD[user-settings]-} ]] || exit 9
+    ck_lock user-settings' _ "$TREE"
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
   chmod 602 "$F"
   run usp ck_user_set k v2
   [ "$status" -eq 78 ]
-  # released after a refusal too
+  # After a refusal the process exits (ck_die), which drops the lock itself: this only shows that
+  # nothing is left holding it.
   CREWKIT_LOCK_WAIT_SECONDS=1 run usp ck_lock user-settings
   [ "$status" -eq 0 ]
   chmod 600 "$F"
@@ -407,7 +416,8 @@ awkshim() {
   PATH="$AWKSHIM:$PATH" run usp ck_user_unset limits.max_sessions
   [ "$status" -ne 0 ]
   cmp "$F" "$BATS_TEST_TMPDIR/before"
-  [ ! -e "$HOME/.local/state/crewkit/locks/user-settings.lock" ]
+  CREWKIT_LOCK_WAIT_SECONDS=1 run usp ck_lock user-settings
+  [ "$status" -eq 0 ]
   [ "$(ls -A "$HOME/.claude")" = crewkit.md ]
 }
 

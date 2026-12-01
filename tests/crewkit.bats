@@ -8,6 +8,8 @@ load helpers
 load crewkit-helpers
 
 setup() { ck_setup; }
+# A failed assertion between lock_holder and the kill must not leave its sleep behind.
+teardown() { lock_release; }
 
 # ---- dispatcher --------------------------------------------------------------------------------
 
@@ -699,6 +701,7 @@ EOS
 }
 
 @test "ck_lock makes the locks directory mode 700 when it creates it, and leaves an existing one alone" {
+  umask 022   # under 077 mkdir -p already gives 700, and the chmod would not be tested
   ck_lib
   local s="$BATS_TEST_TMPDIR/state"
   user_setting "state_dir: $s"
@@ -749,7 +752,8 @@ EOS
     run ck_lock "$n"
     [ "$status" -eq 64 ] || { echo "lock '$n' gave $status"; return 1; }
   done
-  [ ! -e "$BATS_TEST_TMPDIR/x.lock" ]
+  # a refused name creates nothing: no state directory, no locks directory
+  [ ! -e "$BATS_TEST_TMPDIR/state" ] && [ ! -e "$HOME/.local/state/crewkit" ]
 }
 
 @test "ck_name_ok takes codenames only" {

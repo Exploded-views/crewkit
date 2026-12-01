@@ -291,10 +291,15 @@ OTHERS='{"model":"opus","permissions":{"defaultMode":"plan","allow":["Bash(ls:*)
 
 @test "the lock is released after a run" {
   seed '{}'
-  caw ck_claude_allow SendMessage
-  # released: another process takes the lock at once (a held one would wait out the 1 second, then 75)
-  CREWKIT_LOCK_WAIT_SECONDS=1 run cad ck_lock claude-settings
-  [ "$status" -eq 0 ]
+  # Checked inside the caller's own process, which is still alive: a process that exits drops its
+  # flock whether or not ck_unlock ran. The entry must be gone, and a second ck_lock in the same
+  # process must get the lock (a second open file description would conflict with one still held).
+  run bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/claudesettings.sh"
+    export CREWKIT_LOCK_WAIT_SECONDS=1; CK_YES=1
+    ck_claude_allow SendMessage > /dev/null
+    [[ -z ${CK_LOCK_FD[claude-settings]-} ]] || exit 9
+    ck_lock claude-settings' _ "$TREE"
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
 }
 
 # hold_lock: a live process holds the claude-settings lock until lock_release.

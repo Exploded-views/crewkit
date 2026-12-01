@@ -30,6 +30,9 @@ setup() {
   user_setting "nodes.hub.pointer_url: $URL" "nodes.hub.pointer_token: $TOKEN"
 }
 
+# A failed assertion between lock_holder and lock_release must not leave its sleep behind.
+teardown() { lock_release; }
+
 outbox() { ck outbox "$@"; }
 logs() { cat "$HOME"/.local/state/crewkit/outbox/*.log 2>/dev/null; }
 calls() { cat "$PSTUB/curl.count" 2>/dev/null || echo 0; }

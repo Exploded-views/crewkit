@@ -36,8 +36,8 @@
 # whose own EXIT trap removes this run's temp files if the run is interrupted; the caller's EXIT trap
 # is never touched and sees the real exit status. A caller with no TERM trap dies at once on TERM and
 # leaves the subshell running: just before each rename the subshell checks that the caller is alive (not
-# a zombie) and still has the lock's descriptor open, else 75 and nothing more is renamed (no trap of the
-# caller is set or restored). The subshell shares the lock's open file description, so the lock stays
+# a zombie, by kill -0 and ps) and the subshell itself has the lock's descriptor open (so ck_lock ran
+# in this process), else 75 and nothing more is renamed (no trap of the caller is set or restored). The subshell shares the lock's open file description, so the lock stays
 # held while it runs even if the caller died: no other crewkit can take it meanwhile.
 # Limit: the caller's pid reused by another of your processes before the check would pass it.
 # Limit: if the backup path is swapped for a link to a directory between the check and the rename, mv has
@@ -136,8 +136,10 @@ _ck_claude_verify() {
 }
 
 # _ck_claude_held: the write may go on: the process that took the lock ($$, also in the write subshell)
-# is alive and still has the lock's descriptor (CK_LOCK_FD, open as /dev/fd/N). Its caller, killed by a
-# TERM it does not trap, leaves the subshell running; then nothing more is renamed. A killed caller its
+# is alive (kill -0, ps) and this process (the write subshell, whose own descriptor table /dev/fd/N shows)
+# has the lock's descriptor open (CK_LOCK_FD set), so ck_lock ran here. That does not prove the caller
+# lives: caller death is caught by kill -0 and ps. A caller killed by a
+# TERM it does not trap leaves the subshell running; then nothing more is renamed. A killed caller its
 # parent has not reaped yet is a zombie, which kill -0 still finds: ps shows its state starting with Z
 # (BSD and procps alike). Without a working ps, kill -0 alone decides.
 _ck_claude_held() {
