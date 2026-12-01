@@ -377,9 +377,69 @@ lock_holder() {
   return 1
 }
 
-# stand_in_flock_calls: the flock invocations ck_lock uses, run against the flock on PATH, so a runner
-# whose flock is a different implementation (util-linux, or Homebrew's flock 0.4.0) fails here, loudly.
-# Only the short forms both share: -x, -n, -u and -w with whole seconds, on an fd.
+@test "ck_lock without flock on PATH exits 78 naming flock, and creates no lock" {
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state"
+  mkdir "$BATS_TEST_TMPDIR/noflock"
+  PATH="$BATS_TEST_TMPDIR/noflock" run "$BASH" -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock x' _ "$TREE"
+  [ "$status" -eq 78 ]
+  [[ $output == *flock* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks" ]
+}
+
+@test "ck_lock leaves its descriptor open in the caller and in a child, and ck_unlock closes it" {
+  # An `exec 10>>f` inside a redirected group is closed again by bash's own cleanup.
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" fd
+  user_setting "state_dir: $s"
+  ck_lock reg
+  fd=${CK_LOCK_FD[reg]}
+  [[ $fd =~ ^[0-9]+$ ]] && [ "$fd" -ge 10 ]
+  [ -e "/dev/fd/$fd" ]
+  run bash -c '[ -e "/dev/fd/$1" ]' _ "$fd"
+  [ "$status" -eq 0 ]
+  ck_unlock reg
+  [ ! -e "/dev/fd/$fd" ]
+}
+
+@test "ck_lock with lock_wait_seconds 0 does not wait: a held lock is 75 at once" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" t0
+  user_setting "state_dir: $s" "lock_wait_seconds: 0"
+  lock_holder x "$BATS_TEST_TMPDIR/ready"
+  t0=$SECONDS
+  run --separate-stderr ck_lock x
+  kill "$HOLDER"
+  wait "$HOLDER" 2>/dev/null || true
+  [ "$status" -eq 75 ]
+  ((SECONDS - t0 <= 2))
+  [[ $stderr == *"waited 0s"* ]]
+}
+
+@test "ck_unlock of another name leaves our lock held; a second lock never reuses the first's descriptor" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  ck_lock a
+  ck_unlock b
+  run lock_lib ck_lock a
+  [ "$status" -eq 75 ]
+  ck_lock b
+  [ "${CK_LOCK_FD[a]}" != "${CK_LOCK_FD[b]}" ]
+  run lock_lib ck_lock a
+  [ "$status" -eq 75 ]
+  run lock_lib ck_lock b
+  [ "$status" -eq 75 ]
+  ck_unlock b
+  run lock_lib ck_lock a
+  [ "$status" -eq 75 ]
+  ck_unlock a
+  run lock_lib ck_lock a
+  [ "$status" -eq 0 ]
+}
+
+# The flock invocations ck_lock uses, run against the flock on PATH, so a runner whose flock is a
+# different implementation (util-linux, or Homebrew's flock 0.4.0) fails here, loudly. Only the
+# short forms both share: -x, -n, -u and -w with whole seconds, on an fd.
 @test "the flock on PATH takes, times out and releases with the exact invocations ck_lock uses" {
   command -v flock >/dev/null || { echo "flock is not on PATH"; return 1; }
   local f="$BATS_TEST_TMPDIR/flockfile" t0
@@ -439,9 +499,23 @@ lock_holder() {
   ck_lib
   local s="$BATS_TEST_TMPDIR/state" kid
   user_setting "state_dir: $s" "lock_wait_seconds: 2"
-  run lock_lib bash -c 'ck_lock x; sleep 30 >/dev/null 2>&1 3>&- & echo $! > "$1"; ck_unlock x' _ "$BATS_TEST_TMPDIR/kid"
-  [ "$status" -eq 0 ]
+  # The holder takes the lock, starts a child that checks it inherited the descriptor (it says so in
+  # a file) and sleeps, waits for that, then unlocks.
+  cat > "$BATS_TEST_TMPDIR/inherit.sh" <<'EOS'
+source "$1/lib/settings.sh"
+source "$1/libexec/ck/common.sh"
+ck_lock x || exit 1
+fd=${CK_LOCK_FD[x]}
+bash -c 'if [ -e "/dev/fd/$1" ]; then : > "$2"; fi; exec sleep 30' _ "$fd" "$2" >/dev/null 2>&1 3>&- &
+echo $! > "$3"
+for i in $(seq 100); do [ -e "$2" ] && break; sleep 0.1; done
+[ -e "$2" ] || exit 2
+ck_unlock x
+EOS
+  run bash "$BATS_TEST_TMPDIR/inherit.sh" "$TREE" "$BATS_TEST_TMPDIR/child-has-fd" "$BATS_TEST_TMPDIR/kid"
   kid=$(cat "$BATS_TEST_TMPDIR/kid")
+  [ "$status" -eq 0 ] || { kill "$kid" 2>/dev/null; return 1; }
+  [ -e "$BATS_TEST_TMPDIR/child-has-fd" ]
   run lock_lib ck_lock x
   kill "$kid" 2>/dev/null || true
   [ "$status" -eq 0 ]
@@ -558,13 +632,12 @@ EOS
   race_rounds 8 6
 }
 
-@test "ck_lock under a race with a slow rm (the window the reap mutex closes)" {
+@test "ck_lock under a race with a slow flock (a delay before every lock and unlock call)" {
   user_setting "state_dir: $BATS_TEST_TMPDIR/state" "lock_wait_seconds: 60"
-  mkdir "$BATS_TEST_TMPDIR/slowrm"
-  printf '#!/bin/sh\nsleep 0.15\nexec /bin/rm "$@"\n' > "$BATS_TEST_TMPDIR/slowrm/rm"
-  chmod +x "$BATS_TEST_TMPDIR/slowrm/rm"
-  # Four rounds: the mutex mutant fails in round 1 or 2 (task 3's second re-review), in half the time.
-  PATH="$BATS_TEST_TMPDIR/slowrm:$PATH" race_rounds 12 4
+  mkdir "$BATS_TEST_TMPDIR/slowflock"
+  printf '#!/bin/sh\nsleep 0.15\nexec "%s" "$@"\n' "$(command -v flock)" > "$BATS_TEST_TMPDIR/slowflock/flock"
+  chmod +x "$BATS_TEST_TMPDIR/slowflock/flock"
+  PATH="$BATS_TEST_TMPDIR/slowflock:$PATH" race_rounds 12 4
 }
 
 @test "ck_state_dir stops when the state_dir read fails, and creates nothing under the default state dir" {

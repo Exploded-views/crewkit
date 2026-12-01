@@ -17,24 +17,44 @@
       "new": "if [[ ${CK_YES:-0} != 0 ]]; then"
     },
     {
-      "name": "dead-lock takeover removed",
-      "old": "    if [[ -n $pid && -L $lock ]] && ! ck_pid_alive \"$pid\"; then",
-      "new": "    if false; then"
+      "name": "ck_lock without flock is not refused (78)",
+      "old": "  command -v flock >/dev/null 2>&1 || ck_die 78 \"flock is required (util-linux flock, or brew install flock)\"",
+      "new": "  :"
     },
     {
-      "name": "ck_lock reaps a lock whose first read was empty",
-      "old": "    if [[ -n $pid && -L $lock ]] && ! ck_pid_alive \"$pid\"; then",
-      "new": "    if [[ -L $lock ]] && ! ck_pid_alive \"$pid\"; then"
+      "name": "the wait uses -n: a held lock is never waited for",
+      "old": "    flock -x -w \"$wait\" \"$fd\" 2>/dev/null ||",
+      "new": "    flock -x -n \"$fd\" 2>/dev/null ||"
     },
     {
-      "name": "lock timeout is not 75",
-      "old": "ck_die 75 \"lock",
-      "new": "ck_die 1 \"lock"
+      "name": "a timeout with a wait is not 75",
+      "old": "    flock -x -w \"$wait\" \"$fd\" 2>/dev/null || { exec {fd}>&-; ck_die 75",
+      "new": "    flock -x -w \"$wait\" \"$fd\" 2>/dev/null || { exec {fd}>&-; ck_die 1"
     },
     {
-      "name": "ck_unlock removes another holder's lock",
-      "old": "  if [[ -L $lock && $(readlink \"$lock\" 2>/dev/null || true) == \"$$\" ]]; then rm -f \"$lock\"; fi",
-      "new": "  rm -f \"$lock\""
+      "name": "a timeout with no wait is not 75",
+      "old": "    flock -x -n \"$fd\" 2>/dev/null || { exec {fd}>&-; ck_die 75",
+      "new": "    flock -x -n \"$fd\" 2>/dev/null || { exec {fd}>&-; ck_die 1"
+    },
+    {
+      "name": "ck_unlock does not flock -u before closing (a child's copy keeps the lock)",
+      "old": "  flock -u \"$fd\" 2>/dev/null || true",
+      "new": "  :"
+    },
+    {
+      "name": "ck_unlock acts on another name's descriptor",
+      "old": "  fd=${CK_LOCK_FD[$1]-}",
+      "new": "  fd=${CK_LOCK_FD[@]:0:1}"
+    },
+    {
+      "name": "a directory or symlink at the lock file path accepted",
+      "old": "  if [[ -L $lock || -d $lock ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "the open runs inside a redirected group (bash closes the descriptor again)",
+      "old": "  exec {fd}>>\"$lock\" || ck_die 1 \"cannot open the lock file $lock\"",
+      "new": "  { exec {fd}>>\"$lock\"; } 2>/dev/null || ck_die 1 \"cannot open the lock file $lock\""
     },
     {
       "name": "bash check skipped",
@@ -57,11 +77,6 @@
       "new": "chmod 755 \"$d\""
     },
     {
-      "name": "reap re-check removed",
-      "old": "        if [[ $(readlink \"$lock\" 2>/dev/null || true) == \"$pid\" ]]; then rm -f \"$lock\"; fi",
-      "new": "        rm -f \"$lock\""
-    },
-    {
       "name": "CK_YES inherited from the environment",
       "old": "\nCK_YES=0\n",
       "new": "\nCK_YES=${CK_YES:-0}\n"
@@ -75,31 +90,6 @@
       "name": "state_dir failure ignored by ck_lock",
       "old": "  dir=$(ck_state_dir) || exit $?",
       "new": "  dir=$(ck_state_dir) || true"
-    },
-    {
-      "name": "stale reap mutex never cleared",
-      "old": "-mmin +1 -exec rmdir {} \\; 2>/dev/null || true",
-      "new": "-mmin +99999999 -exec rmdir {} \\; 2>/dev/null || true"
-    },
-    {
-      "name": "reap mutex skipped",
-      "old": "      if mkdir \"$reap\" 2>/dev/null; then",
-      "new": "      if true; then"
-    },
-    {
-      "name": "a directory at the lock path accepted",
-      "old": "    [[ -d $lock && ! -L $lock ]] && ck_die 78",
-      "new": "    false && ck_die 78"
-    },
-    {
-      "name": "pid 0 counts as alive",
-      "old": "[[ ${1-} =~ ^[1-9][0-9]*$ ]] || return 1",
-      "new": "[[ ${1-} =~ ^[0-9]+$ ]] || return 1"
-    },
-    {
-      "name": "a symlink to a directory is followed",
-      "old": "    ln -sn \"$$\" \"$lock\" 2>/dev/null && return 0",
-      "new": "    ln -s \"$$\" \"$lock\" 2>/dev/null && return 0"
     },
     {
       "name": "ck_state_dir carries on with the default when the state_dir read fails",

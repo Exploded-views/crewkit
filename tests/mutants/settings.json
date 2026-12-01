@@ -28,8 +28,8 @@
     },
     {
       "name": "default ignored",
-      "old": "  if (($# > 1)); then printf '%s\\n' \"$2\"; fi",
-      "new": "  :"
+      "old": "  if (($# > 1)); then printf '%s\\n' \"$2\"; fi\n  return 0\n}",
+      "new": "  :\n  return 0\n}"
     },
     {
       "name": "require accepts unset",

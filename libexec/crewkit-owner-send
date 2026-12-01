@@ -131,9 +131,10 @@ word_ok() {
 # setting_word KEY DEFAULT: the setting, which must be a plain word.
 setting_word() {
   local v
-  # A failed read prints the default and one warning (status 1): go on with the default, so the
+  # A failed read prints the default and one warning (status 1). setting_word only runs inside
+  # $(...), where bash clears errexit, so the status is not fatal here and the default is used: the
   # adapter's own checks (jq first) still decide the exit.
-  v=$(crew_setting "$1" "$2") || true   # settings-keys: owner_send.levels.passive owner_send.levels.active owner_send.levels.time_sensitive owner_send.levels.ntfy owner_send.channels.bark owner_send.channels.ntfy
+  v=$(crew_setting "$1" "$2")   # settings-keys: owner_send.levels.passive owner_send.levels.active owner_send.levels.time_sensitive owner_send.levels.ntfy owner_send.channels.bark owner_send.channels.ntfy
   word_ok "$v" || ck_die 78 "$1 must be a plain name (letters, digits, _ and -)"
   printf '%s\n' "$v"
 }
