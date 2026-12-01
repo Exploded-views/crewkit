@@ -384,7 +384,7 @@
     {
       "name": "a space allowed in a review name",
       "old": "[A-Za-z0-9._-]*$ ]]",
-      "new": "[A-Za-z0-9._ -]*$ ]]"
+      "new": "[A-Za-z0-9._\\ -]*$ ]]"
     },
     {
       "name": "the verdict word matched case-sensitively in a review name",
