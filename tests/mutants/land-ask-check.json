@@ -1,0 +1,370 @@
+{
+  "target": "tools/gate/land-ask-check.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/land-ask-check.bats"
+  ],
+  "mutants": [
+    {
+      "name": "bash guard threshold lowered to 3",
+      "old": "if ((lac_major < 4)); then",
+      "new": "if ((lac_major < 3)); then"
+    },
+    {
+      "name": "bash override compared the wrong way round",
+      "old": "((10#${LAND_ASK_BASH_MAJOR} < lac_major))",
+      "new": "((10#${LAND_ASK_BASH_MAJOR} > lac_major))"
+    },
+    {
+      "name": "bare review name looked up with no variable check",
+      "old": "if [[ -z ${LAND_ASK_REVIEWS_DIR-} ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "bare review name not looked up under the directory",
+      "old": "f=$LAND_ASK_REVIEWS_DIR/$r",
+      "new": "f=$r"
+    },
+    {
+      "name": "an existing review file looked up under the directory anyway",
+      "old": "if [[ ! -f $f ]]; then\n    # Not a file as given",
+      "new": "if true; then\n    # Not a file as given"
+    },
+    {
+      "name": "bare review names never looked up",
+      "old": "if [[ ! -f $f ]]; then\n    # Not a file as given",
+      "new": "if false; then\n    # Not a file as given"
+    },
+    {
+      "name": "missing review file not reported",
+      "old": "if [[ ! -f $f ]]; then echo \"FAIL: $r: no such review file\" >&2; fail=1; continue; fi",
+      "new": "if false; then echo \"FAIL: $r: no such review file\" >&2; fail=1; continue; fi"
+    },
+    {
+      "name": "review not required to name the sha",
+      "old": "if ! grep -qF \"$sha\" \"$f\"; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "verdict word matched case-sensitively",
+      "old": "[Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*:(.*) ]] || continue",
+      "new": "[Vv]erdict[[:space:]]*:(.*) ]] || continue"
+    },
+    {
+      "name": "no space allowed before the colon",
+      "old": "grep -iE 'verdict[[:space:]]*:'",
+      "new": "grep -iE 'verdict:'"
+    },
+    {
+      "name": "stars not stripped from the review",
+      "old": "tr -d '*\\r' < \"$f\"",
+      "new": "tr -d '\\r' < \"$f\""
+    },
+    {
+      "name": "verdict text not trimmed",
+      "old": "[[ $t =~ ^[[:space:]_]*(.*[^[:space:]_])?[[:space:]_]*$ ]] && t=${BASH_REMATCH[1]}",
+      "new": ":"
+    },
+    {
+      "name": "strict approving tail not enforced",
+      "old": "[[ ${t^^} =~ $tail ]] || bad=1",
+      "new": "[[ ${t^^} =~ $tail ]] || :"
+    },
+    {
+      "name": "WITH NITS needs a space or hyphen",
+      "old": "([ -]WITH[ -]NITS)?",
+      "new": "( WITH NITS)?"
+    },
+    {
+      "name": "exclamation mark not allowed after the verdict",
+      "old": "[.!]?$'",
+      "new": "[.]?$'"
+    },
+    {
+      "name": "SAFE is not an approving word",
+      "old": "|SAFE|MERGE)([ -]WITH",
+      "new": "|MERGE)([ -]WITH"
+    },
+    {
+      "name": "APPROVE is not an approving word",
+      "old": "^(APPROVED|APPROVE|SAFE",
+      "new": "^(APPROVED|SAFE"
+    },
+    {
+      "name": "a review with no verdict line passes",
+      "old": "if ((${#vt[@]} == 0)) ||",
+      "new": "if false ||"
+    },
+    {
+      "name": "a refusing verdict line passes",
+      "old": "|| ((bad)) ||",
+      "new": "|| false ||"
+    },
+    {
+      "name": "two different verdict texts pass",
+      "old": "wc -l) > 1)",
+      "new": "wc -l) > 2)"
+    },
+    {
+      "name": "5-digit count accepted in the header",
+      "old": "\\ count=([0-9]{1,4})$ ]]",
+      "new": "\\ count=([0-9]+)$ ]]"
+    },
+    {
+      "name": "8-digit slice accepted in the header",
+      "old": "slice=(all|[0-9]{1,4}/[0-9]{1,4})",
+      "new": "slice=(all|[0-9]+/[0-9]+)"
+    },
+    {
+      "name": "missing log not reported",
+      "old": "[[ -f $lg ]] || { mbad \"no such log\"; continue; }",
+      "new": "true || { mbad \"no such log\"; continue; }"
+    },
+    {
+      "name": "duplicate slice allowed",
+      "old": "if [[ -n ${seen[$hslice]-} ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "log for another head accepted",
+      "old": "[[ $hhead == \"$sha\" ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "log for another spec accepted",
+      "old": "[[ $hspec == \"$mspec\" ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "logs with different counts accepted",
+      "old": "elif ((hcount != first_count)); then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "a nonzero run status accepted",
+      "old": "((lrc == 0)) ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a log with no final status line accepted",
+      "old": "if ((nl < 3)) || ! [[ ${ml[nl - 1]} =~ ^mutants\\ rc=([0-9]+)$ ]]; then",
+      "new": "if ((nl < 3)); then"
+    },
+    {
+      "name": "two start lines accepted",
+      "old": "if ((nst != 1)) ||",
+      "new": "if false ||"
+    },
+    {
+      "name": "bitc lines before the start line not skipped",
+      "old": "while ((si < nl)) && [[ ${ml[si]} == \"bitc: \"* ]]; do",
+      "new": "while false; do"
+    },
+    {
+      "name": "two end lines accepted",
+      "old": "if ((nen != 1)) ||",
+      "new": "if false ||"
+    },
+    {
+      "name": "an end before the start accepted",
+      "old": "if ((te < tn)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "run_secs not checked against end minus start",
+      "old": "if ((trs != te - tn)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "summary M accepted with any number of digits",
+      "old": "want_re='^ *all ([0-9]{1,6}) mutants killed$'",
+      "new": "want_re='^ *all ([0-9]+) mutants killed$'"
+    },
+    {
+      "name": "lines after the summary not checked",
+      "old": "for ((i = sj + 1; i < nl - 2; i++)); do",
+      "new": "for ((i = sj + 1; i < sj; i++)); do"
+    },
+    {
+      "name": "any line after the summary allowed",
+      "old": "[[ ${ml[i]} == \"bitc: \"* ]] || { mbad \"text after the summary: ${ml[i]}\"; break; }",
+      "new": "true || { mbad \"text after the summary: ${ml[i]}\"; break; }"
+    },
+    {
+      "name": "killed lines not counted against the summary",
+      "old": "((kc == mm)) ||",
+      "new": "true ||"
+    },
+    {
+      "name": "zero killed mutants accepted",
+      "old": "((mm > 0)) ||",
+      "new": "true ||"
+    },
+    {
+      "name": "SURVIVED status not a bad line",
+      "old": "bad_re='^  (SURVIVED|",
+      "new": "bad_re='^  (SURVIVEX|"
+    },
+    {
+      "name": "TIMEOUT status not a bad line",
+      "old": "|TIMEOUT|INVALID|NOT) |^",
+      "new": "|TIMEOUX|INVALID|NOT) |^"
+    },
+    {
+      "name": "INVALID status not a bad line",
+      "old": "|INVALID|NOT) |^",
+      "new": "|INVALIX|NOT) |^"
+    },
+    {
+      "name": "NOT APPLIED status not a bad line",
+      "old": "|NOT) |^",
+      "new": "|NOX) |^"
+    },
+    {
+      "name": "mutate's failure summary not a bad line",
+      "old": "|^  (slice [0-9]+/[0-9]+: )?a mutant survived'",
+      "new": "'"
+    },
+    {
+      "name": "mutate's failure summary with a slice tag not a bad line",
+      "old": "^  (slice [0-9]+/[0-9]+: )?a mutant survived'",
+      "new": "^  a mutant survived'"
+    },
+    {
+      "name": "all and slice logs may be mixed",
+      "old": "if ((nall > 0 && nslice > 0)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "slice logs may differ in N",
+      "old": "[[ $x == \"${nsarr[0]}\" ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "missing slices allowed",
+      "old": "[[ -n ${seen[$k/${nsarr[0]}]-} ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "killed total not compared to the count",
+      "old": "if ((sum != first_count)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "control characters allowed in a no-mutants reason",
+      "old": "if [[ $nomut_reason == *[[:cntrl:]]* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "no-mutants reason length unbounded",
+      "old": "elif ((${#nomut_reason} > 300)); then",
+      "new": "elif ((${#nomut_reason} > 3000)); then"
+    },
+    {
+      "name": "no-mutants reason needs no ruling id",
+      "old": "elif [[ $nomut_reason =~ (^|[^A-Za-z0-9])ev-[0-9]+@[0-9]+ ]]; then",
+      "new": "elif true; then"
+    },
+    {
+      "name": "mutants-only accepts option words as SPEC or LOG",
+      "old": "for a in \"$@\"; do [[ $a == --no-mutants || $a == --mutants || $a == --mutants-only ]] && usage; done",
+      "new": "for a in \"$@\"; do :; done"
+    },
+    {
+      "name": "mutants-only accepted without a SPEC and a LOG",
+      "old": "(($# >= 2)) || usage\n  havemut=1",
+      "new": "true || usage\n  havemut=1"
+    },
+    {
+      "name": "mutants-only accepted after the SHA",
+      "old": "--mutants-only) usage ;;",
+      "new": "--mutants-only) reviews+=(\"$1\"); shift ;;"
+    },
+    {
+      "name": "a bad sha is not usage",
+      "old": "[[ $sha =~ ^[0-9a-f]{40}$ ]] || usage",
+      "new": "true || usage"
+    },
+    {
+      "name": "control characters allowed in a spec or log path",
+      "old": "if [[ $p == *[[:cntrl:]]* ]] || hasc1 \"$p\"; then",
+      "new": "if hasc1 \"$p\"; then"
+    },
+    {
+      "name": "C1 bytes allowed in a spec or log path",
+      "old": "if [[ $p == *[[:cntrl:]]* ]] || hasc1 \"$p\"; then",
+      "new": "if [[ $p == *[[:cntrl:]]* ]]; then"
+    },
+    {
+      "name": "C1 range starts at 0x81",
+      "old": "lo=$'\\x80'",
+      "new": "lo=$'\\x81'"
+    },
+    {
+      "name": "C1 range ends at 0x9e",
+      "old": "hi=$'\\x9f'",
+      "new": "hi=$'\\x9e'"
+    },
+    {
+      "name": "verdict in a path matched case-sensitively",
+      "old": "pl=${p,,};",
+      "new": "pl=$p;"
+    },
+    {
+      "name": "stars inside verdict in a path not removed",
+      "old": "pl=${p,,}; pl=${pl//\\*/}",
+      "new": "pl=${p,,}"
+    },
+    {
+      "name": "verdict in a spec or log path allowed",
+      "old": "if [[ $pl == *verdict* ]]; then echo",
+      "new": "if false; then echo"
+    },
+    {
+      "name": "mutants-only evidence line wears the normal prefix",
+      "old": "\"mutants-only:${mev#mutants:}\"",
+      "new": "\"mutants:${mev#mutants:}\""
+    },
+    {
+      "name": "mutants-only exits 0 on a failure",
+      "old": "  ((fail)) && exit 1\n  # Line 1",
+      "new": "  true\n  # Line 1"
+    },
+    {
+      "name": "a bad spec or log path does not fail the run",
+      "old": "((pathbad)) && fail=1",
+      "new": ":"
+    },
+    {
+      "name": "a failed mutation check does not fail the run",
+      "old": "((mfail)) && fail=1",
+      "new": ":"
+    },
+    {
+      "name": "a run with no review file is not usage",
+      "old": "((monly || ${#reviews[@]})) || usage",
+      "new": "true || usage"
+    },
+    {
+      "name": "no-mutants accepted with no reason or with extra operands",
+      "old": "(($# == 1)) || usage",
+      "new": "true || usage"
+    },
+    {
+      "name": "mutants accepted with a SPEC and no LOG",
+      "old": "(($# >= 2)) || usage\n      mspec=$1",
+      "new": "true || usage\n      mspec=$1"
+    },
+    {
+      "name": "an option word among the mutants logs is taken as a log",
+      "old": "while (($#)); do [[ $1 == --no-mutants || $1 == --mutants ]] && usage;",
+      "new": "while (($#)); do :;"
+    },
+    {
+      "name": "a failed review still exits 0",
+      "old": "((fail)) && exit 1\nprintf 'review: %s\\n'",
+      "new": "true\nprintf 'review: %s\\n'"
+    }
+  ]
+}
