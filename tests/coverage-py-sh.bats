@@ -251,6 +251,30 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
   [ ! -e "$R/.cache/coverage-py/shard-1/done" ]
 }
 
+@test "a shard is planned by the coverage times table, not by the plain bats times" {
+  setup_shards a b c d
+  printf '{"a.bats": 1, "b.bats": 1, "c.bats": 1, "d.bats": 1}\n' > "$R/tests/bats-times.json"
+  printf '{"a.bats": 1, "b.bats": 100, "c.bats": 1, "d.bats": 1}\n' > "$R/tests/coverage-times.json"
+  commit_all "coverage times"
+  shard --shard 1/2
+  [ "$status" -eq 0 ]
+  [ "$(cat "$R/.cache/coverage-py/shard-1/bats.args")" = "b.bats" ]
+  shard --shard 2/2
+  [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$R/.cache/coverage-py/shard-2/bats.args")" = "a.bats c.bats d.bats " ]
+}
+
+@test "a shard with a bad coverage times table stops with exit 1 and runs nothing" {
+  setup_shards a b
+  printf '{"a.bats": 0}\n' > "$R/tests/coverage-times.json"
+  commit_all "bad coverage times"
+  shard --shard 1/2
+  [ "$status" -eq 1 ]
+  [[ $output == *coverage-times.json* ]]
+  [ ! -e "$R/.cache/coverage-py/shard-1/bats.args" ]
+  [ ! -e "$R/.cache/coverage-py/shard-1/done" ]
+}
+
 @test "the Python unit tests run in shard 1 only" {
   setup_shards a b c
   local k

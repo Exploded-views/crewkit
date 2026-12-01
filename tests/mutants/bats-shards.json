@@ -43,6 +43,14 @@
     {"name": "a missing extra table is an error", "old": "    except FileNotFoundError:\n        return {}, []", "new": "    except FileNotFoundError:\n        return {}, [f\"{EXTRA_FILE}: missing\"]"},
     {"name": "extra prints the seconds before the shard", "old": "print(f\"{k}={plain_seconds(secs)}\")", "new": "print(f\"{plain_seconds(secs)}={k}\")"},
     {"name": "extra accepts any mode", "old": "if len(rest) != 1 or rest[0] not in MODES:", "new": "if len(rest) != 1:"},
-    {"name": "extra reports a bad table and still exits 0", "old": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 1", "new": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 0"}
+    {"name": "extra reports a bad table and still exits 0", "old": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 1", "new": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 0"},
+    {"name": "the coverage table is never used", "old": "        if table is not None:\n            return table\n", "new": ""},
+    {"name": "a bad coverage table is planned past", "old": "raise SystemExit(\"bats-shards: \" + \"\\nbats-shards: \".join(problems))", "new": "pass"},
+    {"name": "the plain split reads the coverage table too", "old": "    if coverage:\n        table, problems = load_coverage(root)", "new": "    if True:\n        table, problems = load_coverage(root)"},
+    {"name": "coverage seconds are not checked", "old": "for name, secs in table.items() if not good_seconds(secs)]", "new": "for name, secs in table.items() if False]"},
+    {"name": "an empty coverage table is accepted", "old": "if not (isinstance(table, dict) and table):", "new": "if not isinstance(table, dict):"},
+    {"name": "check skips the coverage table's values", "old": "        problems += bad\n", "new": ""},
+    {"name": "check accepts a stale coverage entry", "old": "sorted(set(covered or ()) - files)]", "new": "sorted(set())]"},
+    {"name": "--coverage-times is accepted with any verb", "old": "if coverage and verb not in (\"files\", \"totals\"):", "new": "if False:"}
   ]
 }

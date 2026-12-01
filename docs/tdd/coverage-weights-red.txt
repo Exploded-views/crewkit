@@ -1,0 +1,10 @@
+RED record: planning the coverage.py shards by each file's time under coverage. 11 tests were added (9 in
+tests/bats-shards.bats, 2 in tests/coverage-py-sh.bats) and run before the tools changed: 9 failed. The
+two that passed at once cover behaviour already right: without --coverage-times a coverage table changes
+nothing, and the new option before another verb was a usage error because it was an unknown verb.
+
+During the change one earlier test failed once (the coverage extra), from a space lost in the planner call;
+fixed in tools/coverage-py.sh. Two earlier mutants' `old` strings had stopped matching exactly once (that
+space, and a repeated line in tools/bats-shards.py); the new code was changed so that every earlier mutant
+applies exactly once again. No earlier mutant and no earlier test was edited. After the change the two
+suites and tests/docs.bats pass (96 tests). The mutant specs were not run locally.

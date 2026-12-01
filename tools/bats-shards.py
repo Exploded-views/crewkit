@@ -13,11 +13,18 @@ heaviest file of the mean. A bats file with no entry still runs, with the median
 for a file that is gone is ignored by `files` and `totals` and reported by `check`. The result
 depends only on the file names and the table, so every machine computes the same shards.
 
+--coverage-times, before `files` or `totals`, weighs the files by tests/coverage-times.json instead:
+each file's seconds under coverage.py, which slows some files far more than others (the numbers
+tools/coverage-py.sh prints). That table may miss files: one with no entry gets the median of the
+entries it has. With no such table the plain bats times are used. `check` reports an entry for a
+file that is gone and a bad value. tools/coverage-py.sh plans its shards this way.
+
 --extra K=SECONDS is time that shard K spends on other work (the Python unit tests, say) before
 any bats file: the shard starts with it, so each shard's total, extra included, comes out as even
 as the method allows. `totals` prints that total. tests/shard-extra.json holds the rows for each
-job, {"tests": {"1": 150}, "coverage-py": {"1": 650}} (MODE is one of those names; no file or no
-row means no extra); the scripts that run a shard read their job's row with `extra MODE`.
+job, {"tests": {"1": 150}, "coverage-py": {"1": 265}} (MODE is one of those names; no file or no
+row means no extra); the scripts that run a shard read their job's row with `extra MODE`. A job's
+extra is in the same seconds as the table that job is planned by.
 
 Exit 0 = ok, 1 = a table is missing or bad, or `check` found a difference, 64 = usage.
 """
@@ -31,6 +38,7 @@ from pathlib import Path
 MAX_SHARDS = 16
 MODES = ("tests", "coverage-py")
 EXTRA_FILE = "tests/shard-extra.json"
+COVERAGE_FILE = "tests/coverage-times.json"
 
 
 def usage():
@@ -134,6 +142,32 @@ def load_extra(root):
     return table, problems
 
 
+def load_coverage(root):
+    """(tests/coverage-times.json or None when there is no such file, [problems])."""
+    try:
+        table = json.loads((root / COVERAGE_FILE).read_text())
+    except FileNotFoundError:
+        return None, []
+    except (OSError, ValueError) as e:
+        return None, [f"{COVERAGE_FILE}: cannot read it ({e.__class__.__name__})"]
+    if not (isinstance(table, dict) and table):
+        return None, [f"{COVERAGE_FILE}: must be a non-empty object of file: seconds"]
+    problems = [f"{COVERAGE_FILE}: {name}: seconds must be a positive number"
+                for name, secs in table.items() if not good_seconds(secs)]
+    return (None, problems) if problems else (table, [])
+
+
+def planning_table(root, coverage):
+    """The times to split by: the coverage table when asked for and there, else the plain bats times."""
+    if coverage:
+        table, problems = load_coverage(root)
+        if problems:
+            raise SystemExit("bats-shards: " + "\nbats-shards: ".join(problems))
+        if table is not None:
+            return table
+    return load_table(root)
+
+
 def split(weight, n, extra=None):
     """[(files, seconds)] for n shards: heaviest first, each into the lightest shard so far.
     A shard starts with its extra seconds (the work it does besides bats files)."""
@@ -158,9 +192,14 @@ def main(argv):
         if len(args) < 2:
             return usage()
         root, args = Path(args[1]), args[2:]
+    coverage = args[:1] == ["--coverage-times"]
+    if coverage:
+        args = args[1:]
     if not args:
         return usage()
     verb, rest = args[0], args[1:]
+    if coverage and verb not in ("files", "totals"):
+        return usage()
     if verb == "check":
         if rest:
             return usage()
@@ -169,6 +208,9 @@ def main(argv):
         problems = [f"{f}: no entry in tests/bats-times.json" for f in sorted(files - set(table))]
         problems += [f"{f}: no such file in tests/ (stale entry in tests/bats-times.json)" for f in sorted(set(table) - files)]
         problems += load_extra(root)[1]
+        covered, bad = load_coverage(root)
+        problems += bad
+        problems += [f"{f}: no such file in tests/ (stale entry in {COVERAGE_FILE})" for f in sorted(set(covered or ()) - files)]
         if problems:
             print("\n".join(problems))
         return 1 if problems else 0
@@ -194,14 +236,14 @@ def main(argv):
         k, n = shard_count(k_text), shard_count(n_text)
         if k is None or n is None or k > n or max(extra, default=0) > n:
             return usage()
-        shards = split(weights(root, load_table(root)), n, extra)
+        shards = split(weights(root, planning_table(root, coverage)), n, extra)
         print("\n".join(shards[k - 1][0]))
         return 0
     if verb == "totals":
         n = shard_count(rest[0]) if len(rest) == 1 else None
         if n is None or max(extra, default=0) > n:
             return usage()
-        shards = split(weights(root, load_table(root)), n, extra)
+        shards = split(weights(root, planning_table(root, coverage)), n, extra)
         for i, (files, secs) in enumerate(shards, 1):
             print(f"shard {i}/{n}: {secs:g}s ({len(files)} files)")
         print(f"largest: {max(s for _, s in shards):g}s")

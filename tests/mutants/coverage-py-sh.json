@@ -115,6 +115,11 @@
       "name": "a shard's list is not named after the shard",
       "old": "[[ $mode != shard ]] || label=\"shard $shard_k/$shard_n\"",
       "new": "true"
+    },
+    {
+      "name": "coverage shards are planned by the plain bats times",
+      "old": "--coverage-times files",
+      "new": "files"
     }
   ]
 }

@@ -2,6 +2,8 @@
 # tools/bats-shards.py: split tests/*.bats into N groups by measured file time (tests/bats-times.json),
 # for the hosted bats job, the hosted coverage.py shards and tests/run.sh --shard K/N.
 
+bats_require_minimum_version 1.5.0
+
 : "${BATS_TEST_TIMEOUT:=120}"
 export BATS_TEST_TIMEOUT
 
@@ -458,4 +460,94 @@ mk_run_root() {
   [ "$status" -eq 1 ]
   [[ $output == *shard-extra.json* ]]
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}
+
+# --- tests/coverage-times.json: the same files, timed under coverage ---
+
+cov_table() { printf '%s\n' "$1" > "$R/tests/coverage-times.json"; }
+
+cov_plan() { python3 -I "$TOOL" --root "$R" --coverage-times "$@"; }
+
+@test "--coverage-times weighs the files by tests/coverage-times.json (files and totals)" {
+  mk_root a.bats=1 b.bats=1 c.bats=1 d.bats=1
+  cov_table '{"a.bats": 1, "b.bats": 100, "c.bats": 30, "d.bats": 20}'
+  [ "$(cov_plan files 1/2)" = "b.bats" ]
+  [ "$(cov_plan files 2/2 | tr '\n' ' ')" = "a.bats c.bats d.bats " ]
+  [ "$(cov_plan totals 2 | tr '\n' ' ')" = "shard 1/2: 100s (1 files) shard 2/2: 51s (3 files) largest: 100s " ]
+}
+
+@test "without --coverage-times the coverage table changes nothing" {
+  mk_root a.bats=60 b.bats=50 c.bats=40 d.bats=30 e.bats=20
+  local before
+  before=$(python3 -I "$TOOL" --root "$R" totals 2; shard_files 1 2)
+  cov_table '{"e.bats": 500}'
+  [ "$(python3 -I "$TOOL" --root "$R" totals 2; shard_files 1 2)" = "$before" ]
+}
+
+@test "--coverage-times with no coverage table splits by the plain bats times" {
+  mk_root a.bats=60 b.bats=50 c.bats=40 d.bats=30 e.bats=20
+  [ "$(cov_plan totals 2)" = "$(python3 -I "$TOOL" --root "$R" totals 2)" ]
+  [ "$(cov_plan files 1/2)" = "$(shard_files 1 2)" ]
+}
+
+@test "--coverage-times: a file missing from the coverage table still runs, with that table's median" {
+  mk_root a.bats=500 b.bats=500 c.bats=500 d.bats=500
+  cov_table '{"a.bats": 90, "b.bats": 10, "c.bats": 20}'
+  [ "$(cov_plan totals 1 | head -1)" = "shard 1/1: 140s (4 files)" ]
+  [ "$(cov_plan files 1/1 | tr '\n' ' ')" = "a.bats b.bats c.bats d.bats " ]
+}
+
+@test "--coverage-times and --extra add up in the same seconds" {
+  mk_root a.bats=1 b.bats=1 c.bats=1
+  cov_table '{"a.bats": 50, "b.bats": 40, "c.bats": 30}'
+  [ "$(cov_plan totals 2 --extra 1=100 | tr '\n' ' ')" = "shard 1/2: 100s (0 files) shard 2/2: 120s (3 files) largest: 120s " ]
+}
+
+@test "--coverage-times: a bad coverage table stops with exit 1, names it, and prints no files" {
+  mk_root a.bats=1 b.bats=1
+  local bad huge
+  huge=$(printf '9%.0s' $(seq 1 400))
+  for bad in 'not json' '[1]' '{}' '{"a.bats": 0}' '{"a.bats": -1}' '{"a.bats": true}' '{"a.bats": "5"}' \
+    '{"a.bats": Infinity}' "{\"a.bats\": $huge}"; do
+    cov_table "$bad"
+    run --separate-stderr cov_plan files 1/2
+    [ "$status" -eq 1 ] || { echo "table '${bad:0:40}' gave $status"; return 1; }
+    [ -z "$output" ]
+    [[ $stderr == *tests/coverage-times.json* && $stderr != *Traceback* ]]
+  done
+}
+
+@test "--coverage-times is only for files and totals: anything else is a usage error (64)" {
+  mk_root a.bats=1
+  local args
+  for args in "check" "extra tests" "" "--coverage-times files 1/1"; do
+    run cov_plan $args
+    [ "$status" -eq 64 ] || { echo "'$args' gave $status"; return 1; }
+  done
+}
+
+@test "check: a coverage table may miss a file, but not name a gone one or hold a bad value" {
+  mk_root a.bats=1 b.bats=1
+  cov_table '{"a.bats": 5}'
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 0 ]
+  cov_table '{"a.bats": 5, "gone.bats": 5}'
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 1 ]
+  [[ $output == *gone.bats*tests/coverage-times.json* ]]
+  cov_table '{"a.bats": 0}'
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 1 ]
+  [[ $output == *tests/coverage-times.json* ]]
+}
+
+@test "the repository's own coverage table passes check and plans 4 coverage.py shards" {
+  [ -f "$REPO/tests/coverage-times.json" ]
+  run python3 -I "$TOOL" --root "$REPO" check
+  [ "$status" -eq 0 ]
+  local extra
+  extra=$(python3 -I "$TOOL" --root "$REPO" extra coverage-py)
+  run python3 -I "$TOOL" --root "$REPO" --coverage-times totals 4 --extra "$extra"
+  [ "$status" -eq 0 ]
+  [[ $output == *"largest: "* ]]
 }
