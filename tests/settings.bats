@@ -410,30 +410,30 @@ fake_tool() {
   chmod +x "$BATS_TEST_TMPDIR/fake/$1"
 }
 
-@test "crew_setting fails closed when the awk read fails: a message on stderr, no default on stdout" {
+@test "crew_setting fails when the awk read fails: the default on stdout, status 1, one warning on stderr" {
   file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
   fake_tool awk 'exit 1'
   run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'"
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
+  [ "$status" -eq 1 ]
+  [ "$output" = dflt ]
   grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
 }
 
-@test "crew_setting fails closed when the awk read is killed by a signal" {
+@test "crew_setting fails when the awk read is killed by a signal: the default, status 1" {
   file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
   fake_tool awk 'kill -9 $$'
   run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'"
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
+  [ "$status" -eq 1 ]
+  [ "$output" = dflt ]
   grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
 }
 
-@test "crew_setting fails closed when the permission check of the settings files fails" {
+@test "crew_setting fails when the permission check of the settings files fails: the default, status 1" {
   file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
   fake_tool find 'exit 1'
   run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'"
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
+  [ "$status" -eq 1 ]
+  [ "$output" = dflt ]
   grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
 }
 

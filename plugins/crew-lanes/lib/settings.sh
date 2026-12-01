@@ -181,20 +181,29 @@ _CREW_AWK='
 # crew_setting KEY [DEFAULT]: the environment only for keys in CREW_ENV_OK, then the files; a
 # key in CREW_USER_ONLY only from the user file.
 crew_setting() {
-  local key=$1 hit fo=1 files
+  local key=$1 hit='' fo=1 files err=''
   _crew_env_ok "$key" && fo=0
-  # In this shell, so the cache survives between lookups. A read that fails is an error, never the
-  # default: a caller would carry on with a value nobody set.
-  _crew_find_files || { echo "crewkit: cannot read settings (${_CREW_ERR:-the settings files})" >&2; return 1; }
-  files=(${_CREW_FILES[@]+"${_CREW_FILES[@]}"})
-  if _crew_user_only "$key"; then   # the environment still per CREW_ENV_OK (never, per the lint)
-    files=()
-    # The user file comes last in _CREW_FILES when it exists and passed the ownership checks.
-    [[ ${#_CREW_FILES[@]} -gt 0 && ${_CREW_FILES[${#_CREW_FILES[@]} - 1]} == "$HOME/.claude/crewkit.md" ]] &&
-      files=("$HOME/.claude/crewkit.md")
+  # In this shell, so the cache survives between lookups. A read that fails prints the default
+  # (so an unguarded $(crew_setting ...) still gets a value), one warning naming the key, and
+  # returns 1: a caller that checks the status stops, one that does not carries on knowingly.
+  if ! _crew_find_files; then
+    err=${_CREW_ERR:-the settings files}
+  else
+    files=(${_CREW_FILES[@]+"${_CREW_FILES[@]}"})
+    if _crew_user_only "$key"; then   # the environment still per CREW_ENV_OK (never, per the lint)
+      files=()
+      # The user file comes last in _CREW_FILES when it exists and passed the ownership checks.
+      [[ ${#_CREW_FILES[@]} -gt 0 && ${_CREW_FILES[${#_CREW_FILES[@]} - 1]} == "$HOME/.claude/crewkit.md" ]] &&
+        files=("$HOME/.claude/crewkit.md")
+    fi
+    hit=$(awk -v k="$key" -v fo="$fo" "$_CREW_AWK" ${files[@]+"${files[@]}"} </dev/null) ||
+      err="the lookup of $key failed"
   fi
-  hit=$(awk -v k="$key" -v fo="$fo" "$_CREW_AWK" ${files[@]+"${files[@]}"} </dev/null) ||
-    { echo "crewkit: cannot read settings (the lookup of $key failed)" >&2; return 1; }
+  if [[ -n $err ]]; then
+    echo "crewkit: cannot read settings ($err); using the default for $key" >&2
+    if (($# > 1)); then printf '%s\n' "$2"; fi
+    return 1
+  fi
   case $hit in
     E=*) printf '%s\n' "${hit#E=}"; return 0 ;;   # environment values are taken as they are
     F=*) _crew_clean "${hit#F=}"; printf '\n'; return 0 ;;
