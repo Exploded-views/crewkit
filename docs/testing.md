@@ -227,7 +227,7 @@ printf %s "$v" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; un
 
 Actions minutes are billed on a private repo (macOS at 10x) and free on a public one. A job
 whose own `if:` is exactly `${{ !github.event.repository.private }}` is skipped while the repo
-is private: today `macos` and the `mutants` matrix (run the mutation checks locally, see below).
+is private: today `macos`, `lock-race-macos` and the `mutants` matrix (run the mutation checks locally, see below).
 `ci-ok` accepts `skipped` from such a job only when `github.event.repository.private` is true;
 it reads the guarded jobs from `ci.yml` itself, so a skip of any other job, or of a guarded job
 on a public repo, still fails. `tools/check-workflows.py` fails a macOS job without the guard.
@@ -348,9 +348,10 @@ image (`macos-26`) and `ubuntu-latest` to Ubuntu 26.04, so those are the two pin
 is not on 24.04.
 
 The local Linux gate (`tools/linux-gate.sh`, `docker/crewkit-ubuntu.Dockerfile`) stays on Ubuntu
-24.04 and so differs from CI, as it did before the pin; bumping it to match is a follow-up. The
-`macos-26` job runs `install.sh` alone, so the bats suites and the shipped scripts run under the
-`jq` of the Ubuntu image: moving the pin is what moves that `jq`.
+24.04 and so differs from CI, as it did before the pin; bumping it to match is a follow-up.
+On `macos-26`, the `macos` job runs `install.sh` alone and `lock-race-macos` runs only the two
+ck_lock tests (no `jq`), so the bats suites and the shipped scripts run under the `jq` of the
+Ubuntu image: moving the pin is what moves that `jq`.
 
 ## Waiter lint
 
