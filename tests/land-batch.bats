@@ -13,6 +13,19 @@ verdict() { # verdict PR SHA [AUTHOR]: an independent verdict comment on PR nami
     > "$STUB/pr/$1/comments.json"
 }
 
+@test "a failed campaign_dir or lock_wait_seconds read stops the lander (1), not a config error or a default" {
+  mkpr 11
+  local k
+  for k in campaign_dir lock_wait_seconds; do
+    fail_awk "$k"
+    PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/land-batch" --yes 11
+    [ "$status" -eq 1 ] || { echo "$k: status $status: $output"; return 1; }
+    [[ $output == *"cannot read"* ]] || { echo "$k: $output"; return 1; }
+    [ ! -e "$HOME/.local/state/crewkit" ] || return 1
+    [ ! -e "$ORCH_STATE_DIR/locks" ] || return 1
+  done
+}
+
 @test "a failed state_dir read stops the lander (1) before any state or lock is made" {
   mkpr 11
   fail_awk state_dir
