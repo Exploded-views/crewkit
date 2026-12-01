@@ -4,13 +4,43 @@
   "mutants": [
     {
       "name": "the base copy is replaced by the checkout's copy",
-      "old": "            python3 -I \"$RUNNER_TEMP/ci-scope.py\"",
-      "new": "            python3 -I tools/ci-scope.py"
+      "old": "python3 -I \"$RUNNER_TEMP/ci-scope.py\"; then",
+      "new": "python3 -I tools/ci-scope.py; then"
     },
     {
       "name": "the base copy runs without -I",
-      "old": "            python3 -I \"$RUNNER_TEMP/ci-scope.py\"",
-      "new": "            python3 \"$RUNNER_TEMP/ci-scope.py\""
+      "old": "python3 -I \"$RUNNER_TEMP/ci-scope.py\"; then",
+      "new": "python3 \"$RUNNER_TEMP/ci-scope.py\"; then"
+    },
+    {
+      "name": "a base copy that fails fails the step instead of falling back",
+      "old": "              full \"the base commit's copy of the scope tool failed\"",
+      "new": "              exit 1"
+    },
+    {
+      "name": "the exit code of the base copy is not checked",
+      "old": "            if ! GITHUB_OUTPUT=\"$scope_out\" python3 -I \"$RUNNER_TEMP/ci-scope.py\"; then",
+      "new": "            GITHUB_OUTPUT=\"$scope_out\" python3 -I \"$RUNNER_TEMP/ci-scope.py\" || true\n            if false; then"
+    },
+    {
+      "name": "the output of the base copy is not validated",
+      "old": "[ \"$(grep -c '' \"$scope_out\")\" = 2 ] \\\n                && [ \"$(grep -Ecx 'scope=(draft|full)' \"$scope_out\")\" = 1 ] \\\n                && [ \"$(grep -Ecx 'install=(true|false)' \"$scope_out\")\" = 1 ]",
+      "new": "true"
+    },
+    {
+      "name": "the line count of the base copy's output is not checked",
+      "old": "[ \"$(grep -c '' \"$scope_out\")\" = 2 ] \\\n                && ",
+      "new": ""
+    },
+    {
+      "name": "any scope value is accepted from the base copy",
+      "old": "'scope=(draft|full)'",
+      "new": "'scope=.*'"
+    },
+    {
+      "name": "any install value is accepted from the base copy",
+      "old": "'install=(true|false)'",
+      "new": "'install=.*'"
     },
     {
       "name": "the head's copy is shown instead of the base's",

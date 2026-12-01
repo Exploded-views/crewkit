@@ -56,7 +56,20 @@ jobs:
           elif ! git show "$BASE:tools/ci-scope.py" > "$RUNNER_TEMP/ci-scope.py"; then
             full "git show $BASE:tools/ci-scope.py failed (the base commit has no such file)"
           else
-            python3 -I "$RUNNER_TEMP/ci-scope.py"
+            # The base copy writes to a temp file, not to $GITHUB_OUTPUT: a copy that fails (a syntax
+            # error, an import error, a crash) or writes nonsense must not fail this job, or the pull
+            # request that fixes it could never run. Its file is taken only after exit 0 and exactly
+            # one scope line (draft or full) and one install line (true or false).
+            scope_out="$RUNNER_TEMP/scope.out"
+            if ! GITHUB_OUTPUT="$scope_out" python3 -I "$RUNNER_TEMP/ci-scope.py"; then
+              full "the base commit's copy of the scope tool failed"
+            elif [ "$(grep -c '' "$scope_out")" = 2 ] \
+                && [ "$(grep -Ecx 'scope=(draft|full)' "$scope_out")" = 1 ] \
+                && [ "$(grep -Ecx 'install=(true|false)' "$scope_out")" = 1 ]; then
+              cat "$scope_out" >> "$GITHUB_OUTPUT"
+            else
+              full "the base commit's copy of the scope tool wrote no valid scope and install"
+            fi
           fi
 
   scrub:
