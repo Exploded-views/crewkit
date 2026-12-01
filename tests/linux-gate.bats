@@ -346,6 +346,66 @@ b32_fails() {
   done
 }
 
+# topic_commit FUNC: run FUNC with the source checkout on topic, commit what it made there, go back to main.
+topic_commit() {
+  git -C "$SRC" checkout -q topic
+  "$@"
+  git -C "$SRC" add -A
+  git -C "$SRC" commit -qm "topic change"
+  git -C "$SRC" checkout -q main
+}
+# outside_file: a file outside every tree the gate makes, old and with known content ($OUTSIDE/target).
+outside_file() {
+  OUTSIDE="$BATS_TEST_TMPDIR/outside"
+  mkdir -p "$OUTSIDE"
+  echo keep > "$OUTSIDE/target"
+  touch -t 200001010000 "$OUTSIDE/target"
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stamp"
+}
+# outside_untouched: nothing was written outside: same content, nothing newer than the stamp, no new file.
+outside_untouched() {
+  [[ $(cat "$OUTSIDE/target") == keep ]] || { echo "target changed" >&2; return 1; }
+  [[ -z $(find "$OUTSIDE" -newer "$BATS_TEST_TMPDIR/stamp") ]] || { echo "something outside is newer" >&2; return 1; }
+  [[ $(find "$OUTSIDE" -type f | wc -l) -eq 1 ]] || { echo "a file appeared outside" >&2; return 1; }
+}
+
+@test "bash32: a branch whose pins is a symlink to a directory outside the tree fails bash32, and nothing outside is written" {
+  outside_file
+  mk() { ln -s "$OUTSIDE" "$SRC/pins"; }
+  topic_commit mk
+  gate topic "$OUT"
+  b32_fails
+  outside_untouched
+  grep -q 'pins' "$OUT/bash32.log"   # the reason names the path
+  [[ $(cat "$OUT/bash32.log" "$OUT/summary.txt") != *"$OUTSIDE"* ]]   # never its target
+}
+
+@test "bash32: a branch whose pins/memsync.env is a symlink to a file outside the tree fails bash32, and the file is untouched" {
+  outside_file
+  mk() { mkdir -p "$SRC/pins"; ln -s "$OUTSIDE/target" "$SRC/pins/memsync.env"; }
+  topic_commit mk
+  gate topic "$OUT"
+  b32_fails
+  outside_untouched
+  grep -q 'pins/memsync.env' "$OUT/bash32.log"
+}
+
+@test "bash32: a pins/memsync.env that comes back as a link after its removal is not written through (noclobber)" {
+  outside_file
+  gate_with RACE_LINK="$OUTSIDE/target"
+  b32_fails
+  outside_untouched
+}
+
+@test "bash32: a .gitattributes export-ignore on a tracked file does not drop it from the memsync copy" {
+  mk() { printf 'tools/scrub.sh export-ignore\n.gitignore export-subst\n' > "$SRC/.gitattributes"; }
+  topic_commit mk
+  gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  grep -qx './tools/scrub.sh' "$CALLS.tree"
+  grep -qx './.gitignore' "$CALLS.tree"
+}
+
 @test "bash32: it runs after the native checks and before the gate's container, in a plain, a FULL and a mutants-only run" {
   order_ok() {
     local g first last c
@@ -1010,7 +1070,7 @@ STUB
   grep -q '^gitleaks ' "$CALLS"   # the hung step was reached
   grep -qE '^timeout +gitleaks ' "$OUT/summary.txt"
   [[ ${lines[-1]} == "linux-gate: failed: timeout(gitleaks) "* ]]
-  for s in gitleaks kcov python install-mutants coverage-py floors; do [[ ${lines[-1]} == *" $s(missing)"* ]]; done
+  for s in gitleaks kcov python install-mutants coverage-py floors bash32; do [[ ${lines[-1]} == *" $s(missing)"* ]]; done
   ! grep -q '^docker run' "$CALLS"
   ! grep -q '^coverage.sh' "$CALLS"
 }
@@ -1084,6 +1144,11 @@ STUB
   [[ ${lines[-1]} == "linux-gate: failed: timeout(bash32) "* ]]
   [[ ${lines[-1]} == *" bash32(missing)"* ]]
   if grep -q '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS"; then echo "the container started after the timeout" >&2; return 1; fi
+  # and no host work either: no git copy of the tree and no tar after the hang (the stubs record the calls)
+  grep -qx 'bash32 hang' "$CALLS.host"
+  after=$(sed -n '/^bash32 hang$/,$p' "$CALLS.host")
+  if grep -qE '^(tar|git .*(archive|ls-files))' <<< "$after"; then echo "host work after the timeout: $after" >&2; return 1; fi
+  [ ! -e "$CALLS.tree" ]
 }
 
 @test "a slow step before the hung one still leaves the hung step reached, timed out and killed (covshard-4, r4)" {

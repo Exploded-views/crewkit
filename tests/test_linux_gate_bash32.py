@@ -112,10 +112,18 @@ class Bash32Parity(unittest.TestCase):
         self.assertIn("printf 'a%.0s' $(seq 64)", body)
         self.assertIn("pins/memsync.env", body)
 
-    def test_the_copy_is_a_git_archive_not_gnu_cp(self):
+    def test_the_copy_is_ls_files_not_git_archive_not_gnu_cp(self):
         body = need_step(self)
-        self.assertRegex(body, r"git -C \"\$work/repo\" archive")
+        self.assertRegex(body, r"git ls-files -z \| tar --null -T - -cf -")
+        self.assertNotIn(" archive ", body)
         self.assertNotIn("--parents", body)
+        self.assertNotRegex(body, r"tar -\w*h|cp -\w*L")  # symlinks stay links
+
+    def test_pins_is_checked_and_written_with_noclobber(self):
+        body = need_step(self)
+        self.assertRegex(body, r"-L \$tree/pins\b")
+        self.assertRegex(body, r"-L \$tree/pins/memsync\.env")
+        self.assertIn("set -C", body)
 
     def test_each_run_is_named_pinned_offline_and_read_only(self):
         body = need_step(self)

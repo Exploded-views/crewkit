@@ -53,7 +53,7 @@ if [[ $1 == run && " $* " == *"-bash32 "* ]]; then
     cp "$tree/pins/memsync.env" "$CALLS.pins" 2>/dev/null
     (cd "$tree" && find . -type f | sort) > "$CALLS.tree"
   fi
-  [[ -n ${BASH32_SLEEP:-} ]] && exec sleep "$BASH32_SLEEP" >/dev/null 2>&1
+  [[ -n ${BASH32_SLEEP:-} ]] && { echo "bash32 hang" >> "$CALLS.host"; exec sleep "$BASH32_SLEEP" >/dev/null 2>&1; }
   o=BASH32_OUT_$k r=BASH32_RC_$k
   if [[ -n ${!o+x} ]]; then printf '%b' "${!o}"
   elif [[ $k == 1 ]]; then printf 'GNU bash, version 3.2\nthe cli step needs bash 4.4 or newer\nbitc: plan\ngitleaks: plan\nmemsync: plan\nherdr: plan\nrtk: plan\nplugins: plan\n'
@@ -140,6 +140,18 @@ exit 0
 GL
   chmod +x "$G"
   if command -v sha256sum >/dev/null; then sha256sum "$G" | cut -d' ' -f1 > "$G.sha256"; else shasum -a 256 "$G" | cut -d' ' -f1 > "$G.sha256"; fi
+  # git and tar record each call in $CALLS.host (the host-side work of the gate) and run the real tool.
+  for t in git tar; do
+    printf '#!/usr/bin/env bash\nprintf "%s" >> "$CALLS.host"; printf " %%q" "$@" >> "$CALLS.host"; echo >> "$CALLS.host"\nPATH=${PATH#"${0%%/*}:"}\nexec %s "$@"\n' "$t" "$t" > "$BATS_TEST_TMPDIR/bin/$t"
+  done
+  # rm: with RACE_LINK set, a removed pins/memsync.env comes back at once as a link to RACE_LINK (a race).
+  cat > "$BATS_TEST_TMPDIR/bin/rm" <<'STUB'
+#!/usr/bin/env bash
+PATH=${PATH#"${0%/*}:"}
+rm "$@"; rc=$?
+[[ -n ${RACE_LINK:-} && ${*: -1} == */pins/memsync.env ]] && ln -s "$RACE_LINK" "${*: -1}"
+exit "$rc"
+STUB
   chmod +x "$BATS_TEST_TMPDIR/bin"/*
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   # Every test here runs under the test override; the default-dir and setting logic is in

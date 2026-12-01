@@ -43,3 +43,20 @@ Existing tests whose expectations changed because of the new step (not run here;
   `docker image inspect` of the bash image by BASH32_INSPECT_RC (IMAGE_INSPECT_RC stays the kcov image's)
 - "TERM to a running gate ...": waits for the gate's own container run, and expects the bash32 container killed too
 - "a timed-out container is killed by the timeout path itself ...": the bash32 container is killed once, by the exit trap
+
+Addendum, review round (RED, on the bash32 step as first landed): a branch steers the gate's host writes (pins symlinks),
+the copy follows the branch's .gitattributes, and a timeout still lets the host copy run.
+Run: python3 -m unittest -v tests.test_linux_gate_bash32
+test_the_copy_is_ls_files_not_git_archive_not_gnu_cp ... FAIL   (renamed from ..._is_a_git_archive_...; the copy is git ls-files | tar)
+test_pins_is_checked_and_written_with_noclobber ... FAIL
+(the other 17 of the 19 ok; tests.test_bash32_contract: 7 ok)
+Run: .cache/bats-v1.14.0/bin/bats --filter 'bash32' tests/linux-gate.bats   (15 tests, 5 failing)
+not ok 3 bash32: a branch whose pins is a symlink to a directory outside the tree fails bash32, and nothing outside is written
+not ok 4 bash32: a branch whose pins/memsync.env is a symlink to a file outside the tree fails bash32, and the file is untouched
+not ok 5 bash32: a pins/memsync.env that comes back as a link after its removal is not written through (noclobber)
+not ok 6 bash32: a .gitattributes export-ignore on a tracked file does not drop it from the memsync copy
+not ok 15 bash32: a hung check's container is killed by its name (by the timeout path too), a timeout line, nothing after it starts
+  (3-5: the step ends "status 0 ... every step passed"; 15: git archive and tar ran after the hang)
+Test-side changes: the helpers' docker stub records "bash32 hang" in $CALLS.host; git and tar stubs record their calls
+there and run the real tool; an rm stub recreates pins/memsync.env as a link when RACE_LINK is set. The hung-gitleaks
+test also expects bash32(missing).
