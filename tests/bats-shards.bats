@@ -264,3 +264,198 @@ shard_files() { python3 -I "$TOOL" --root "${3:-$R}" files "$1/$2"; }
   [[ $output == *bats-times.json* ]]
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
 }
+
+# --- the fixed extra seconds of a shard (issue 7): work that runs on shard K besides its bats files ---
+
+# five files of 200 seconds in all; without an extra, 2 shards are a,d,e (110s) and b,c (90s)
+mk_five() { mk_root a.bats=60 b.bats=50 c.bats=40 d.bats=30 e.bats=20; }
+
+@test "--extra 1=60 moves files off shard 1 and evens the totals (files and totals)" {
+  mk_five
+  run python3 -I "$TOOL" --root "$R" files 1/2 --extra 1=60
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'b.bats\ne.bats')" ]
+  run python3 -I "$TOOL" --root "$R" files 2/2 --extra 1=60
+  [ "$output" = "$(printf 'a.bats\nc.bats\nd.bats')" ]
+  run python3 -I "$TOOL" --root "$R" totals 2 --extra 1=60
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "shard 1/2: 130s (2 files)" ]
+  [ "${lines[1]}" = "shard 2/2: 130s (3 files)" ]
+  [ "${lines[2]}" = "largest: 130s" ]
+}
+
+@test "--extra can sit before the shard argument, and may name a later shard" {
+  mk_five
+  run python3 -I "$TOOL" --root "$R" files --extra 2=60 2/2
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'c.bats\nd.bats')" ]
+  run python3 -I "$TOOL" --root "$R" totals --extra 1=30 --extra 2=30 2
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "shard 1/2: 140s (3 files)" ]
+  [ "${lines[1]}" = "shard 2/2: 120s (2 files)" ]
+  [ "${lines[2]}" = "largest: 140s" ]
+}
+
+@test "without --extra the output is exactly what it was" {
+  mk_five
+  run python3 -I "$TOOL" --root "$R" files 1/2
+  [ "$output" = "$(printf 'a.bats\nd.bats\ne.bats')" ]
+  run python3 -I "$TOOL" --root "$R" files 2/2
+  [ "$output" = "$(printf 'b.bats\nc.bats')" ]
+  run python3 -I "$TOOL" --root "$R" totals 2
+  [ "$output" = "$(printf 'shard 1/2: 110s (3 files)\nshard 2/2: 90s (2 files)\nlargest: 110s')" ]
+}
+
+@test "a bad --extra is a usage error (64): no value, bad shard, bad seconds, a shard beyond N, a repeated shard" {
+  mk_five
+  # the good forms first, so the refusals below are not just an unknown flag
+  run python3 -I "$TOOL" --root "$R" files 1/2 --extra 1=5 --extra 2=0.5
+  [ "$status" -eq 0 ]
+  local bad
+  for bad in 1 =5 x=5 0=5 17=5 3=5 1=0 1=-5 1=abc 1= 1=nan 1=inf 1=1e400 01x=5 "1=5 --extra 1=6"; do
+    # shellcheck disable=SC2086
+    run python3 -I "$TOOL" --root "$R" files 1/2 --extra $bad
+    [ "$status" -eq 64 ] || { echo "--extra '$bad' gave $status"; return 1; }
+  done
+  run python3 -I "$TOOL" --root "$R" files 1/2 --extra "1=$(printf '9%.0s' $(seq 1 400))"
+  [ "$status" -eq 64 ]
+  run python3 -I "$TOOL" --root "$R" files 1/2 --extra
+  [ "$status" -eq 64 ]
+  run python3 -I "$TOOL" --root "$R" totals 2 --extra 3=5
+  [ "$status" -eq 64 ]
+  run python3 -I "$TOOL" --root "$R" check --extra 1=5
+  [ "$status" -eq 64 ]
+}
+
+@test "extra MODE prints the table's entries for that mode as K=SECONDS, and nothing for a mode without any" {
+  mk_five
+  printf '{"tests": {"1": 330, "2": 1.5}, "coverage-py": {"1": 650}}\n' > "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" extra tests
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '1=330\n2=1.5')" ]
+  run python3 -I "$TOOL" --root "$R" extra coverage-py
+  [ "$output" = "1=650" ]
+  printf '{"tests": {"1": 5}}\n' > "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" extra coverage-py
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  rm "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" extra tests
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run python3 -I "$TOOL" --root "$R" extra nonsense
+  [ "$status" -eq 64 ]
+  run python3 -I "$TOOL" --root "$R" extra
+  [ "$status" -eq 64 ]
+}
+
+@test "check: a good extra table passes; a bad one fails with exit 1 and names tests/shard-extra.json" {
+  mk_five
+  printf '{"tests": {"1": 330}, "coverage-py": {"1": 650, "4": 2.5}}\n' > "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 0 ]
+  local bad
+  for bad in 'not json' '[1]' '{"tests": []}' '{"tests": {"0": 5}}' '{"tests": {"17": 5}}' '{"tests": {"x": 5}}' \
+    '{"tests": {"1": 0}}' '{"tests": {"1": -3}}' '{"tests": {"1": "x"}}' '{"tests": {"1": true}}' '{"bogus": {"1": 5}}'; do
+    printf '%s\n' "$bad" > "$R/tests/shard-extra.json"
+    run python3 -I "$TOOL" --root "$R" check
+    [ "$status" -eq 1 ] || { echo "table '$bad' gave $status"; return 1; }
+    [[ $output == *tests/shard-extra.json* ]]
+    run python3 -I "$TOOL" --root "$R" extra tests
+    [ "$status" -eq 1 ]
+  done
+}
+
+@test "extra MODE prints plain decimals, never an exponent, so every line is accepted by --extra" {
+  mk_five
+  printf '{"tests": {"1": 1e-05, "2": 1e20, "3": 2.50}}\n' > "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 0 ]
+  run python3 -I "$TOOL" --root "$R" extra tests
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '1=0.00001\n2=100000000000000000000\n3=2.5')" ]
+  run python3 -I "$TOOL" --root "$R" files 1/3 --extra "${lines[0]}" --extra "${lines[1]}" --extra "${lines[2]}"
+  [ "$status" -eq 0 ]
+}
+
+@test "check: an absurdly large integer in the extra table is refused by name, without a crash" {
+  mk_five
+  printf '{"tests": {"1": 1%s}}\n' "$(printf '0%.0s' $(seq 1 400))" > "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 1 ]
+  [[ $output == *tests/shard-extra.json* ]]
+  [[ $output != *Traceback* ]]
+  run python3 -I "$TOOL" --root "$R" extra tests
+  [ "$status" -eq 1 ]
+  [[ $output != *Traceback* ]]
+}
+
+@test "the repository's own extra table has a shard 1 entry for the tests job and for coverage.py" {
+  run python3 -I "$TOOL" --root "$REPO" extra tests
+  [ "$status" -eq 0 ]
+  [[ $output =~ ^1=[0-9.]+$ ]]
+  run python3 -I "$TOOL" --root "$REPO" extra coverage-py
+  [ "$status" -eq 0 ]
+  [[ $output =~ ^1=[0-9.]+$ ]]
+}
+
+# mk_run_root: a scratch git root with tests/run.sh, the planner, a stub bats and five files (mk_five)
+mk_run_root() {
+  git init -q "$R"
+  mkdir -p "$R/tools"
+  mk_five
+  cp "$REPO/tests/run.sh" "$R/tests/"
+  cp "$TOOL" "$R/tools/"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/ran"\n' "$BATS_TEST_TMPDIR" > "$R/fake-bats"
+  chmod +x "$R/fake-bats"
+  printf '#!/bin/sh\necho "%s/fake-bats"\n' "$R" > "$R/tools/get-bats.sh"
+  chmod +x "$R/tools/get-bats.sh"
+}
+
+@test "run.sh --shard passes the table's extra for the tests job, and not the coverage.py one" {
+  mk_run_root
+  printf '{"tests": {"1": 60}, "coverage-py": {"2": 500}}\n' > "$R/tests/shard-extra.json"
+  cd "$R"
+  run tests/run.sh --shard 1/2
+  [ "$status" -eq 0 ]
+  [ "$(grep '\.bats$' "$BATS_TEST_TMPDIR/ran" | sed 's|.*/||' | sort | tr '\n' ' ')" = "b.bats e.bats " ]
+  run tests/run.sh --shard 2/2
+  [ "$status" -eq 0 ]
+  [ "$(grep '\.bats$' "$BATS_TEST_TMPDIR/ran" | sed 's|.*/||' | sort | tr '\n' ' ')" = "a.bats c.bats d.bats " ]
+}
+
+@test "run.sh --shard: a shard whose extra work fills it gets no bats files, passes and runs nothing" {
+  mk_run_root
+  # 500s of extra work on shard 1 against 200s of bats files: the files all go to shard 2
+  printf '{"tests": {"1": 500}}\n' > "$R/tests/shard-extra.json"
+  cd "$R"
+  run tests/run.sh --shard 1/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"no bats files"* ]]
+  [[ $output == *"skipped"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  run tests/run.sh --shard 2/2
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '\.bats$' "$BATS_TEST_TMPDIR/ran")" -eq 5 ]
+  # a shard with no files and no extra of its own is still refused
+  run tests/run.sh --shard 7/7
+  [ "$status" -eq 64 ]
+}
+
+@test "run.sh --shard with no extra table splits as before" {
+  mk_run_root
+  cd "$R"
+  run tests/run.sh --shard 1/2
+  [ "$status" -eq 0 ]
+  [ "$(grep '\.bats$' "$BATS_TEST_TMPDIR/ran" | sed 's|.*/||' | sort | tr '\n' ' ')" = "a.bats d.bats e.bats " ]
+}
+
+@test "run.sh --shard with a bad extra table stops with exit 1 and runs nothing" {
+  mk_run_root
+  printf '{"tests": {"1": -5}}\n' > "$R/tests/shard-extra.json"
+  cd "$R"
+  run tests/run.sh --shard 1/2
+  [ "$status" -eq 1 ]
+  [[ $output == *shard-extra.json* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}
