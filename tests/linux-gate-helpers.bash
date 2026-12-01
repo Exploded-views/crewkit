@@ -31,7 +31,36 @@ lg_setup() {
   cat > "$BATS_TEST_TMPDIR/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker' >> "$CALLS"; printf ' %q' "$@" >> "$CALLS"; echo >> "$CALLS"
-[[ $1 == image ]] && exit "${IMAGE_INSPECT_RC:-0}"   # docker image inspect: IMAGE_INSPECT_RC=1, no such image
+# docker image inspect: IMAGE_INSPECT_RC=1, no such image (BASH32_INSPECT_RC for the bash 3.2 image)
+if [[ $1 == image ]]; then
+  [[ $3 == bash:* ]] && exit "${BASH32_INSPECT_RC:-0}"
+  exit "${IMAGE_INSPECT_RC:-0}"
+fi
+# The bash 3.2 runs (the container is named ...-bash32): which of the four checks it is comes from its
+# command (no --only: the full dry run; one --only: memsync pinned; bin/crewkit: the version; else the
+# --only list). BASH32_RC_N and BASH32_OUT_N (printf %b) set check N's status and output; BASH32_SLEEP
+# hangs it. The memsync run's tree (its files and pins) is copied now, as the work dir is gone later.
+if [[ $1 == run && " $* " == *"-bash32 "* ]]; then
+  n=0 k='' tree=''
+  for a; do
+    [[ $a == --only ]] && n=$((n + 1))
+    [[ $a == bin/crewkit ]] && k=3
+    [[ $a == *:/w:ro ]] && tree=${a%:/w:ro}
+  done
+  [[ -n $k ]] || case $n in 0) k=1 ;; 1) k=4 ;; *) k=2 ;; esac
+  echo "bash32 check $k" >> "$CALLS"
+  if [[ $k == 4 ]]; then
+    cp "$tree/pins/memsync.env" "$CALLS.pins" 2>/dev/null
+    (cd "$tree" && find . -type f | sort) > "$CALLS.tree"
+  fi
+  [[ -n ${BASH32_SLEEP:-} ]] && exec sleep "$BASH32_SLEEP" >/dev/null 2>&1
+  o=BASH32_OUT_$k r=BASH32_RC_$k
+  if [[ -n ${!o+x} ]]; then printf '%b' "${!o}"
+  elif [[ $k == 1 ]]; then printf 'GNU bash, version 3.2\nthe cli step needs bash 4.4 or newer\nbitc: plan\ngitleaks: plan\nmemsync: plan\nherdr: plan\nrtk: plan\nplugins: plan\n'
+  else echo "check $k ok"; fi
+  d=0; case $k in 1) d=1 ;; 3) d=78 ;; esac
+  exit "${!r:-$d}"
+fi
 out='' clone='' specs=() after=0 full=0 mo=0
 for a; do
   # The passwd file the run mounts, copied now (the work dir is gone after the run): .passwd.ubuntu or .passwd.amd64.
@@ -148,7 +177,10 @@ PY
   git -C "$SRC" add -A && git -C "$SRC" commit -qm full && git -C "$SRC" branch -f topic main
   git -C "$SRC" update-ref refs/remotes/origin/main "$(git -C "$SRC" rev-parse main)"
 }
-first_run() { grep -m1 '^docker run' "$CALLS"; }
+# The gate's own container run (the bash 3.2 runs come before it, and are not what these tests mean).
+first_run() { grep -m1 '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS"; }
+# ci_image: the bash 3.2 image reference as the repository's own ci.yml pins it (the one place).
+ci_image() { awk '$1 == "BASH32:" { print $2; exit }' "$REPO/.github/workflows/ci.yml"; }
 
 # base_run [ARGS...]: a plain gate run of topic into $BASE (no specs, unless given), its summary the base claim.
 base_run() { BASE="$BATS_TEST_TMPDIR/base"; run flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$BASE" "$@"; [ "$status" -eq 0 ]; : > "$CALLS"; }
