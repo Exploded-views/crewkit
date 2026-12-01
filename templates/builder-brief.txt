@@ -4,6 +4,9 @@
 # Keep each required phrase in HARD RULES whole, on one line.
 
 == HARD RULES ==
+# The agent type this brief is dispatched as: crew-builder or crew-reviewer. Another type also needs
+# a line here, "test-runner exception: " followed by why, for a command the crew types don't allow.
+- dispatch-type: crew-builder
 - Edit and Write only for repo files. A shell heredoc, redirect, tee or sed -i that writes a repo file is a breach.
 - Use no rm and no pkill, and no process listing.
 - Read files with the Read tool; search with the Read/Grep tools. If this brief quotes the owner's "grep-glob", read-only ls, find (without -exec or -delete) and grep -rn inside your own worktree are also allowed. No other Bash beyond the test commands.

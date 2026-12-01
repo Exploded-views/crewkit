@@ -51,6 +51,7 @@ class CheckBrief(unittest.TestCase):
             cd_lines = [f'cd "{self.work}" && python3 -I -m unittest tests.test_x']
         out = ["# synthetic brief", "== TASK ==", "Do a thing.", "", "== HARD RULES =="]
         out += HARD_RULES
+        out += ["dispatch-type: crew-builder"]
         out += ["", "== STOP CONDITIONS ==", "Stop when done.", "", "== TEST COMMANDS =="]
         out += cd_lines
         return out
@@ -814,6 +815,127 @@ class CheckBrief(unittest.TestCase):
         self.assertEqual((res.returncode, res.stdout), (0, ""), res.stderr)
         pathlib.Path(path).write_bytes(b"#" + at_cap)
         self.assert_refused_file(path)
+
+    # dispatch type
+    def with_types(self, *declarations, extra=()):
+        """The good brief with its dispatch-type line replaced by DECLARATIONS, then EXTRA."""
+        lines = self.lines()
+        i = lines.index("dispatch-type: crew-builder")
+        lines[i : i + 1] = [*declarations, *extra]
+        return lines, i + 1, lines.index("== HARD RULES ==") + 1
+
+    def assert_findings(self, lines, *expected):
+        res = self.check(lines)
+        want = list(expected)
+        if want:
+            want.append(f"{len(want)} finding(s)")
+        self.assertEqual(
+            (res.returncode, res.stdout.splitlines()),
+            (1 if expected else 0, want),
+            res.stderr,
+        )
+
+    # 55
+    def test_each_crew_dispatch_type_is_accepted(self):
+        for line in (
+            "dispatch-type: crew-builder",
+            "dispatch-type: crew-reviewer",
+            "- dispatch-type: crew-reviewer",
+            "dispatch-type: crew-orchestrator:crew-builder",
+        ):
+            with self.subTest(line=line):
+                lines, _, _ = self.with_types(line)
+                self.assert_findings(lines)
+
+    # 56
+    def test_a_brief_naming_no_dispatch_type_is_reported(self):
+        for declaration in ((), ("# dispatch-type: crew-builder",), ("dispatch type crew-builder",)):
+            with self.subTest(declaration=declaration):
+                lines, _, header = self.with_types(*declaration)
+                self.assert_findings(lines, f"{header}: [dispatch-type-missing]")
+
+    # 57
+    def test_a_dispatch_type_outside_hard_rules_does_not_count(self):
+        lines, _, header = self.with_types()
+        lines.insert(lines.index("Do a thing."), "dispatch-type: crew-builder")
+        self.assert_findings(lines, f"{header + 1}: [dispatch-type-missing]")
+
+    # 58
+    def test_any_other_dispatch_type_is_refused(self):
+        for name in (
+            "general-purpose",
+            "claude",
+            "fork",
+            "feature-dev:code-reviewer",
+            "crew-builder-2",
+            "my-crew-builder",
+            "Crew-Builder",
+            "other-plugin:crew-builder",
+            "crew-builder general-purpose",
+            "",
+        ):
+            with self.subTest(name=name):
+                lines, number, _ = self.with_types(f"dispatch-type: {name}")
+                self.assert_findings(lines, f"{number}: [dispatch-type-not-allowed]")
+
+    # 59
+    def test_a_second_dispatch_type_is_reported_wherever_it_stands(self):
+        lines, number, _ = self.with_types(
+            "dispatch-type: crew-builder", "dispatch-type: crew-reviewer"
+        )
+        self.assert_findings(lines, f"{number + 1}: [dispatch-type-repeated]")
+        lines, _, _ = self.with_types("dispatch-type: crew-builder")
+        lines.insert(lines.index("Stop when done."), "dispatch-type: general-purpose")
+        at = lines.index("dispatch-type: general-purpose") + 1
+        self.assert_findings(
+            lines, f"{at}: [dispatch-type-not-allowed]", f"{at}: [dispatch-type-repeated]"
+        )
+
+    # 60
+    def test_a_test_runner_exception_with_a_reason_allows_another_type(self):
+        for reason in (
+            "test-runner exception: the suite needs a shell the guard list does not allow",
+            "- test-runner exception: runs a container test",
+        ):
+            with self.subTest(reason=reason):
+                lines, _, _ = self.with_types("dispatch-type: general-purpose", extra=(reason,))
+                self.assert_findings(lines)
+
+    # 61
+    def test_an_exception_without_a_real_reason_allows_nothing(self):
+        for line in (
+            "test-runner exception:",
+            "test-runner exception:   ",
+            "test-runner exception: <why>",
+            "# test-runner exception: commented out",
+            "there is no test-runner exception: here",
+        ):
+            with self.subTest(line=line):
+                lines, number, _ = self.with_types(
+                    "dispatch-type: general-purpose", extra=(line,)
+                )
+                self.assert_findings(lines, f"{number}: [dispatch-type-not-allowed]")
+
+    # 62
+    def test_an_exception_outside_hard_rules_allows_nothing(self):
+        lines, _, _ = self.with_types("dispatch-type: general-purpose")
+        lines.insert(lines.index("Do a thing."), "test-runner exception: a reason")
+        number = lines.index("dispatch-type: general-purpose") + 1
+        self.assert_findings(lines, f"{number}: [dispatch-type-not-allowed]")
+
+    # 63
+    def test_an_exception_does_not_replace_the_dispatch_type(self):
+        lines, _, header = self.with_types(extra=("test-runner exception: a reason",))
+        self.assert_findings(lines, f"{header}: [dispatch-type-missing]")
+
+    # 64
+    def test_an_exception_does_not_excuse_an_empty_name_or_two_names(self):
+        for name in ("", "general-purpose crew-builder"):
+            with self.subTest(name=name):
+                lines, number, _ = self.with_types(
+                    f"dispatch-type: {name}", extra=("test-runner exception: a reason",)
+                )
+                self.assert_findings(lines, f"{number}: [dispatch-type-not-allowed]")
 
 
 if __name__ == "__main__":

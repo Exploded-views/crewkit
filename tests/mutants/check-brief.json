@@ -465,6 +465,56 @@
       "name": "brief text printed with a finding",
       "old": "print(f\"{number}: [{rule_id}]\")",
       "new": "print(f\"{number}: [{rule_id}] {text.splitlines()[number - 1] if number else ''}\")"
+    },
+    {
+      "name": "missing dispatch type accepted",
+      "old": "if not in_rules:",
+      "new": "if False:"
+    },
+    {
+      "name": "dispatch type outside HARD RULES counts",
+      "old": "in_rules = in_rules or name == \"HARD RULES\"",
+      "new": "in_rules = True"
+    },
+    {
+      "name": "any dispatch type accepted",
+      "old": "excepted or kind.removeprefix(CREW_PLUGIN) in CREW_TYPES",
+      "new": "True"
+    },
+    {
+      "name": "empty or several dispatch type names accepted with an exception",
+      "old": "len(kind.split()) != 1 or not (",
+      "new": "not ("
+    },
+    {
+      "name": "test-runner exception ignored",
+      "old": "excepted or kind.removeprefix",
+      "new": "kind.removeprefix"
+    },
+    {
+      "name": "exception without a real reason accepted",
+      "old": "test-runner exception:\\s*[^\\s<].*",
+      "new": "test-runner exception:.*"
+    },
+    {
+      "name": "second dispatch type accepted",
+      "old": "for number in declared[1:]]",
+      "new": "for number in declared[:0]]"
+    },
+    {
+      "name": "any plugin prefix accepted",
+      "old": "kind.removeprefix(CREW_PLUGIN)",
+      "new": "kind.split(\":\")[-1]"
+    },
+    {
+      "name": "exception outside HARD RULES counts",
+      "old": "any(EXCEPTION.fullmatch(line) for line in body)",
+      "new": "any(EXCEPTION.fullmatch(line) for _, _, rows in sections for _, line in rows)"
+    },
+    {
+      "name": "crew reviewer type refused",
+      "old": "CREW_TYPES = (\"crew-builder\", \"crew-reviewer\")",
+      "new": "CREW_TYPES = (\"crew-builder\",)"
     }
   ]
 }

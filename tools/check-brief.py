@@ -12,6 +12,11 @@ After the first recognised header, a line outside TEST COMMANDS that starts with
 (spaces may come first) and has a later `&&` is reported. Lines before the first header
 are NOT checked, and neither is such a line with anything else in front of the `cd`, such
 as a list mark or a backtick.
+HARD RULES must declare one dispatch type on a line `dispatch-type: NAME` (a leading `- ` is
+allowed), and no section may declare a second. NAME is crew-builder or crew-reviewer (bare, or
+after `crew-orchestrator:`). Another single name passes only if HARD RULES also has a line
+`test-runner exception: REASON`. This checks the brief's words only: it does not see the type
+the agent is really dispatched with, or the tools that type has.
 The part of a test command after `cd PATH && ` must be one plain command. This is a lint,
 not a sandbox. It rejects shell control characters; the common directory-change words; a
 short-flag group with C; --directory, --chdir, --work-tree, --git-dir, --cwd and --prefix,
@@ -48,6 +53,12 @@ REQUIRED_RULES = (
     ("hard-rule-missing", "a classifier/permission refusal means STOP and report"),
 )
 KNOWN_SECTIONS = REQUIRED_SECTIONS + ("TASK",)
+# The crew agent types, whose tool lists are fixed in their definitions; a plugin may name them.
+CREW_TYPES = ("crew-builder", "crew-reviewer")
+CREW_PLUGIN = "crew-orchestrator:"
+DISPATCH = re.compile(r"\s*(?:- )?dispatch-type:(?P<name>.*)")
+# A reason is required; a template placeholder such as <why> is not one.
+EXCEPTION = re.compile(r"\s*(?:- )?test-runner exception:\s*[^\s<].*")
 PLACEHOLDER = "<worktree>"
 COMMAND_PLACEHOLDER = "<test command>"
 HEADER = re.compile(r"== ([A-Z]+(?: [A-Z]+)*) ==")
@@ -169,6 +180,30 @@ def command_rule(line, template):
     return path_rule(match.group("quoted") or match.group("bare"), template)
 
 
+def dispatch_findings(sections, where, excepted):
+    """The brief declares one dispatch type, in HARD RULES: a crew type, unless EXCEPTED."""
+    findings = []
+    declared = []
+    in_rules = False
+    for name, _, lines in sections:
+        for number, line in lines:
+            match = DISPATCH.fullmatch(line)
+            if not match:
+                continue
+            declared.append(number)
+            in_rules = in_rules or name == "HARD RULES"
+            kind = match.group("name").strip()
+            # A type is one word, so an exception can't excuse an empty name or a list.
+            if len(kind.split()) != 1 or not (
+                excepted or kind.removeprefix(CREW_PLUGIN) in CREW_TYPES
+            ):
+                findings.append((number, "dispatch-type-not-allowed"))
+    findings += [(number, "dispatch-type-repeated") for number in declared[1:]]
+    if not in_rules:
+        findings.append((where, "dispatch-type-missing"))
+    return findings
+
+
 def check(text, template):
     """[(line number, rule id)] in line order."""
     sections, line_findings = parse(text)
@@ -182,6 +217,9 @@ def check(text, template):
     for rule_id, wanted in REQUIRED_RULES:
         if not any(wanted in line for line in body):
             findings.append((where, rule_id))
+    findings += dispatch_findings(
+        sections, where, any(EXCEPTION.fullmatch(line) for line in body)
+    )
 
     for name, header, lines in sections:
         if name != "TEST COMMANDS":

@@ -25,3 +25,10 @@ N4 20 (after a header 12, under an unknown heading 8), N5 14. The N6 test (longe
 flag) and the test for other lines that mention cd cover behaviour that was already right, so they passed before
 the fix. N6 was a missing test and mutant only. As ruled, the N4 check starts at the first recognised header.
 After the fix: "Ran 54 tests", "OK". The mutants spec was updated but not run in this session.
+
+The dispatch type rule: 9 tests (55-63) were added, with the dispatch-type line added to the good brief the
+other tests build, and run before the tool changed with `python3 tests/test_check_brief.py`: "Ran 63 tests",
+"FAILED (failures=22)" (counts subtests). The test that each crew type is accepted and the test that a reason
+allows another type passed at once, as the tool then read no such line. After the rule and the template line:
+"Ran 63 tests", "OK". Test 64 (an exception excuses neither an empty name nor two names) was added after and
+passed at once; a mutant holds it. The mutants spec was updated but not run locally.
