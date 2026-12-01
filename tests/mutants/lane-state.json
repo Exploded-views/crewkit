@@ -75,6 +75,11 @@
       "name": "short SHAs accepted",
       "old": "    \"headSha\": (\"a full 40-hex SHA or null\", nullable_sha),",
       "new": "    \"headSha\": (\"a full 40-hex SHA or null\", nullable_str),"
+    },
+    {
+      "name": "a failed settings read gives the default",
+      "old": "    if out.returncode != 0:",
+      "new": "    if False:"
     }
   ]
 }

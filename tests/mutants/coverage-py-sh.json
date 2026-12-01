@@ -8,8 +8,23 @@
   "mutants": [
     {
       "name": "the planner is asked for shard 1 whatever K is",
-      "old": "files \"$shard_k/$shard_n\")",
-      "new": "files \"1/$shard_n\")"
+      "old": "files \"$shard_k/$shard_n\" ${extra_args[@]+\"${extra_args[@]}\"})",
+      "new": "files \"1/$shard_n\" ${extra_args[@]+\"${extra_args[@]}\"})"
+    },
+    {
+      "name": "the extra is ignored",
+      "old": "extra_args+=(--extra \"$e\")",
+      "new": ": \"$e\""
+    },
+    {
+      "name": "the extra of the tests job is used",
+      "old": "--root \"$root\" extra coverage-py 2>&1)",
+      "new": "--root \"$root\" extra tests 2>&1)"
+    },
+    {
+      "name": "a bad extra table is ignored",
+      "old": "die \"cannot read the shard extra table (tools/bats-shards.py): $extra\"",
+      "new": "true"
     },
     {
       "name": "unit tests in every shard",

@@ -36,8 +36,10 @@
 # whose own EXIT trap removes this run's temp files if the run is interrupted; the caller's EXIT trap
 # is never touched and sees the real exit status. A caller with no TERM trap dies at once on TERM and
 # leaves the subshell running: just before each rename the subshell checks that the caller is alive (not
-# a zombie) and the lock still names it, else 75 and nothing more is renamed (no trap of the caller is set
-# or restored).
+# a zombie, by kill -0 and ps) and the subshell itself has the lock's descriptor open (so ck_lock ran
+# in this process), else 75 and nothing more is renamed (no trap of the caller is set or restored).
+# The subshell shares the lock's open file description, so the lock stays held while it runs even if
+# the caller died: no other crewkit can take it meanwhile.
 # Limit: the caller's pid reused by another of your processes before the check would pass it.
 # Limit: if the backup path is swapped for a link to a directory between the check and the rename, mv has
 # put the snapshot (a copy of the settings, mode 600, yours) in that directory before the run fails (1);
@@ -135,16 +137,17 @@ _ck_claude_verify() {
 }
 
 # _ck_claude_held: the write may go on: the process that took the lock ($$, also in the write subshell)
-# is alive and the lock still names it. Its caller, killed by a TERM it does not trap, leaves the
-# subshell running without the lock; then nothing more is renamed. A killed caller its parent has not
-# reaped yet is a zombie, which kill -0 (and so the lock's own liveness test) still finds: ps shows its
-# state starting with Z (BSD and procps alike). Without a working ps, kill -0 alone decides.
+# is alive (kill -0, ps) and this process (the write subshell, whose own descriptor table /dev/fd/N
+# shows) has the lock's descriptor open (CK_LOCK_FD set), so ck_lock ran here. That does not prove the
+# caller lives: caller death is caught by kill -0 and ps. A caller killed by a TERM it does not trap
+# leaves the subshell running; then nothing more is renamed. A killed caller its parent has not reaped
+# yet is a zombie, which kill -0 still finds: ps shows its state starting with Z (BSD and procps
+# alike). Without a working ps, kill -0 alone decides.
 _ck_claude_held() {
-  local dir
+  local fd=${CK_LOCK_FD[claude-settings]-}
   kill -0 "$$" 2>/dev/null || return 1
   [[ $(ps -o stat= -p "$$" 2>/dev/null) =~ ^[[:space:]]*Z ]] && return 1
-  dir=$(ck_state_dir 2>/dev/null) || return 1
-  [[ $(readlink "$dir/locks/claude-settings.lock" 2>/dev/null) == "$$" ]]
+  [[ $fd =~ ^[0-9]+$ && -e /dev/fd/$fd ]]
 }
 
 # This run's temp files, removed by _ck_claude_cleanup. The write runs in a subshell with its own EXIT
@@ -228,8 +231,9 @@ ck_claude_allow() {
     return 0
   fi
   ck_lock claude-settings
-  # $$ in the subshell is still this process, so the lock is ours. The subshell prints the refusal and
-  # exits with its code; its EXIT trap removes the temp files, also when a signal ends it.
+  # The subshell inherits the lock's descriptor, so the lock is ours there too ($$ is still this
+  # process). It prints the refusal and exits with its code; its EXIT trap removes the temp files, also
+  # when a signal ends it.
   (
     trap _ck_claude_cleanup EXIT
     rc=0

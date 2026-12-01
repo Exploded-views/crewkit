@@ -17,6 +17,7 @@ setup() {
 # The zombie test's holder (a sleep this test started), if a failure left it running.
 teardown() {
   if [[ -n ${holder-} ]]; then kill "$holder" 2>/dev/null || true; fi
+  lock_release
 }
 
 caw() {
@@ -51,6 +52,20 @@ OTHERS='{"model":"opus","permissions":{"defaultMode":"plan","allow":["Bash(ls:*)
   [ "$(cat "$F")" = "$(printf '{\n  "permissions": {\n    "allow": [\n      "SendMessage"\n    ]\n  }\n}')" ]
   [ -z "$(tail -c1 "$F")" ]
   [ ! -e "$BAK" ]
+}
+
+@test "the call crewkit init and join make (ck_claude_allow SendMessage --yes) writes under the flock lock and ends 0, on a new file and on an existing one" {
+  # B1 of the flock round: the held check read the old symlink lock, so every write ended 75.
+  run caw ck_claude_allow SendMessage
+  [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
+  [ -e "$HOME/.local/state/crewkit/locks/claude-settings.flock" ]
+  jq -e '.permissions.allow == ["SendMessage"]' "$F"
+  rm "$F"
+  seed "$OTHERS"
+  run caw ck_claude_allow SendMessage
+  [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
+  jq -e '.permissions.allow | index("SendMessage")' "$F"
+  [ -f "$BAK" ]
 }
 
 @test "an existing ~/.claude keeps its mode" {
@@ -276,22 +291,26 @@ OTHERS='{"model":"opus","permissions":{"defaultMode":"plan","allow":["Bash(ls:*)
 
 @test "the lock is released after a run" {
   seed '{}'
-  caw ck_claude_allow SendMessage
-  [ ! -e "$HOME/.local/state/crewkit/locks/claude-settings.lock" ]
-  [ ! -L "$HOME/.local/state/crewkit/locks/claude-settings.lock" ]
+  # Checked inside the caller's own process, which is still alive: a process that exits drops its
+  # flock whether or not ck_unlock ran. The entry must be gone, and a second ck_lock in the same
+  # process must get the lock (a second open file description would conflict with one still held).
+  run bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/claudesettings.sh"
+    export CREWKIT_LOCK_WAIT_SECONDS=1; CK_YES=1
+    ck_claude_allow SendMessage > /dev/null
+    [[ -z ${CK_LOCK_FD[claude-settings]-} ]] || exit 9
+    ck_lock claude-settings' _ "$TREE"
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
 }
 
-# hold_lock: take the claude-settings lock as this (live) test process.
-hold_lock() {
-  mkdir -p "$HOME/.local/state/crewkit/locks"
-  ln -s "$$" "$HOME/.local/state/crewkit/locks/claude-settings.lock"
-}
+# hold_lock: a live process holds the claude-settings lock until lock_release.
+hold_lock() { lock_holder claude-settings "$BATS_TEST_TMPDIR/held"; }
 
 @test "a held lock makes the write wait and then give up (75), the file unchanged" {
   seed "$OTHERS"
   before=$(cat "$F")
   hold_lock
   CREWKIT_LOCK_WAIT_SECONDS=1 run caw ck_claude_allow SendMessage
+  lock_release
   [ "$status" -eq 75 ]
   [ "$(cat "$F")" = "$before" ]
   [ ! -e "$BAK" ]
@@ -303,7 +322,7 @@ hold_lock() {
   caw ck_claude_allow SendMessage > "$BATS_TEST_TMPDIR/out" 2>&1 & pid=$!
   sleep 1
   seed '{"permissions":{"allow":["SendMessage"]}}'
-  rm "$HOME/.local/state/crewkit/locks/claude-settings.lock"
+  lock_release
   wait "$pid"
   [ "$(jq -c '.permissions.allow' "$F")" = '["SendMessage"]' ]
   [ "$(cat "$BATS_TEST_TMPDIR/out")" = "already allowed: SendMessage" ]
@@ -573,26 +592,23 @@ zombie() { [[ $(ps -o stat= -p "$1" 2>/dev/null) =~ ^[[:space:]]*Z ]]; }
   [ "$(ls -A "$HOME/.claude")" = settings.json ]
 }
 
-@test "a lock taken over mid-edit (the caller still alive) is refused (75), settings.json unchanged" {
-  seed "$OTHERS"
-  keep
-  pausewrap jq '*".allow = "*'
-  bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/claudesettings.sh"; CK_YES=1; ck_claude_allow SendMessage' _ "$TREE" 2> "$BATS_TEST_TMPDIR/err" &
-  pid=$!
-  waitfor test -s "$BATS_TEST_TMPDIR/subpid"
-  lock=$HOME/.local/state/crewkit/locks/claude-settings.lock
-  [ "$(readlink "$lock")" = "$pid" ]
-  # Another live process (this test) now holds it, as after a wrongful takeover.
-  ln -sfn "$$" "$lock"
-  touch "$BATS_TEST_TMPDIR/go"
-  rc=0
-  wait "$pid" || rc=$?
-  [ "$rc" -eq 75 ] || { echo "rc $rc: $(cat "$BATS_TEST_TMPDIR/err")"; return 1; }
-  grep -q "lost its lock" "$BATS_TEST_TMPDIR/err"
-  same
-  [ ! -e "$BAK" ]
-  [ "$(ls -A "$HOME/.claude")" = settings.json ]
-  [ "$(readlink "$lock")" = "$$" ]
+@test "_ck_claude_held is true only while this process has the lock's descriptor open" {
+  # With flock a takeover while the caller lives cannot happen (the write subshell shares the open
+  # file description), so the check is: the caller is alive, CK_LOCK_FD is set, /dev/fd/N is open.
+  run bash -c '
+    source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/claudesettings.sh"
+    ! _ck_claude_held || exit 11                       # never taken
+    ck_lock claude-settings
+    _ck_claude_held || exit 12                         # taken
+    ( _ck_claude_held ) || exit 13                     # in the write subshell too
+    ck_unlock claude-settings
+    ! _ck_claude_held || exit 14                       # released
+    ck_lock claude-settings
+    fd=${CK_LOCK_FD[claude-settings]}
+    exec {fd}>&-
+    ! _ck_claude_held || exit 15                       # the descriptor is gone: the lock is not ours
+    exit 0' _ "$TREE"
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
 }
 
 # gidstub: an id first on PATH whose -g says a group the directory is not in, with the names pinned

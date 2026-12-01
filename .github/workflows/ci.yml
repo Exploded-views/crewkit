@@ -253,7 +253,8 @@ jobs:
     # tools/bats-shards.py), so each group fits its limit. ci-ok needs this job: every shard.
     name: bats suites and performance budgets (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Shard 1 also runs the ck_lock race loop (up to 11 minutes).
+    timeout-minutes: ${{ matrix.shard == 1 && 25 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -266,12 +267,69 @@ jobs:
         run: python3 tools/bats-shards.py check
       - name: bats suite, this shard (pinned bats-core)
         run: tests/run.sh --shard "${{ matrix.shard }}/4" --timing
+      - name: ck_lock race tests, looped on Linux (25 iterations or 9 minutes)
+        if: ${{ matrix.shard == 1 }}
+        timeout-minutes: 11
+        run: |
+          # Only the two "ck_lock under a race" tests, again and again: a lock that lets two holders in
+          # fails in a few hundred rounds. Each iteration takes about half a minute, so the loop stops
+          # cleanly after 9 minutes; timeout 600 bounds a hung iteration (exit 124 fails the step).
+          # The filter must select exactly the two tests: a rename would otherwise loop over nothing.
+          n=$(tests/run.sh tests/crewkit.bats --filter "ck_lock under a race" --count)
+          if [ "$n" != 2 ]; then echo "the filter selects $n tests, not 2"; exit 1; fi
+          timeout 600 bash -c '
+            end=$((SECONDS + 540))
+            for i in $(seq 25); do
+              echo "iteration $i"
+              tests/run.sh tests/crewkit.bats --filter "ck_lock under a race" || exit 1
+              if ((SECONDS >= end)); then echo "stopping after $i iterations (time budget)"; break; fi
+            done
+          '
       - name: coverage-floors unit tests
         if: ${{ matrix.shard == 1 }}
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: performance budgets (perf-budgets.json; CI headroom applies)
         if: ${{ matrix.shard == 1 }}
         run: python3 tools/perf.py
+
+  lock-race:
+    # ck_lock's exclusivity test with a mkdir and ln that succeed on an existing target (as uutils
+    # mkdir did under a race), and the flock invocations ck_lock uses, on a runner's own flock.
+    name: ck_lock regression (ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: ck_lock exclusivity and the flock invocations
+        run: |
+          filter="ck_lock exclusivity|the flock on PATH takes"
+          n=$(tests/run.sh tests/crewkit.bats --filter "$filter" --count)
+          if [ "$n" != 2 ]; then echo "the filter selects $n tests, not 2"; exit 1; fi
+          tests/run.sh tests/crewkit.bats --filter "$filter"
+
+  lock-race-macos:
+    name: ck_lock regression (macOS, Homebrew flock)
+    # Off while the repo is private (macOS minutes bill at 10x), like the macos job.
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: flock and a bash 4.4 or newer (the runner image may lack either)
+        run: |
+          command -v flock || brew install flock
+          if [ "$(bash -c 'echo ${BASH_VERSINFO[0]}')" -lt 4 ]; then brew install bash; fi
+          bash --version | head -n 1
+      - name: ck_lock exclusivity and the flock invocations
+        run: |
+          filter="ck_lock exclusivity|the flock on PATH takes"
+          n=$(tests/run.sh tests/crewkit.bats --filter "$filter" --count)
+          if [ "$n" != 2 ]; then echo "the filter selects $n tests, not 2"; exit 1; fi
+          tests/run.sh tests/crewkit.bats --filter "$filter"
 
   kcov-image:
     # Builds the kcov image once for the shards (or finds it in the Actions cache): on a cache miss four shards
@@ -558,7 +616,7 @@ jobs:
     # tools/lint-skills.py fails if a job is missing from needs, so a new job can't skip it.
     name: ci-ok
     if: always()
-    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, kcov-image, kcov, coverage-py, coverage, bash32, macos]
+    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, lock-race, lock-race-macos, kcov-image, kcov, coverage-py, coverage, bash32, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

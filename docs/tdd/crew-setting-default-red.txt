@@ -1,0 +1,4 @@
+not ok an unguarded read with a failing awk gets the default, status 1 and one warning naming the key
+not ok an unguarded read with a failing find gets the default, status 1 and one warning naming the key
+not ok the adapter's own exit 70, with no line, is only for an internal error before yo-human is called (no jq)
+3 failing (2 in tests/settings.bats, 1 in tests/crewkit-owner-send.bats). The owner-send test was already red on the previous head: its PATH has no awk, the failed read printed nothing, setting_word got "" and died with 78 before its own exit 70.

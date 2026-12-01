@@ -131,6 +131,9 @@ word_ok() {
 # setting_word KEY DEFAULT: the setting, which must be a plain word.
 setting_word() {
   local v
+  # A failed read prints the default and one warning (status 1). setting_word only runs inside
+  # $(...), where bash clears errexit, so the status is not fatal here and the default is used: the
+  # adapter's own checks (jq first) still decide the exit.
   v=$(crew_setting "$1" "$2")   # settings-keys: owner_send.levels.passive owner_send.levels.active owner_send.levels.time_sensitive owner_send.levels.ntfy owner_send.channels.bark owner_send.channels.ntfy
   word_ok "$v" || ck_die 78 "$1 must be a plain name (letters, digits, _ and -)"
   printf '%s\n' "$v"
@@ -143,7 +146,7 @@ if [[ $form == bark ]]; then
   esac
   read_channel=$(setting_word owner_send.channels.bark iphone)
   title="$ref $rule"
-  ask=$(crew_setting owner_send.ask 'Open <id>@<rev> on the board')
+  ask=$(crew_setting owner_send.ask 'Open <id>@<rev> on the board') || true
   ask=${ask//'<id>@<rev>'/$ref}
   [[ $ask != *$'\n'* ]] || ck_die 78 "owner_send.ask must be one line"
   [[ -n $ask ]] || ck_die 78 "owner_send.ask is empty"
@@ -157,7 +160,7 @@ else
   read_channel=$(setting_word owner_send.channels.ntfy phone)
   title="$ref"
 fi
-yh=$(crew_setting owner_send.yo_human yo-human)
+yh=$(crew_setting owner_send.yo_human yo-human) || true
 (
   LC_ALL=C
   [[ $yh =~ ^/[^[:cntrl:]]+$ || $yh =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]
