@@ -11,7 +11,10 @@ A spec names the target, the suite that guards it, and the mutants:
    "mutants": [{"name": "...", "old": "exact text, may span lines", "new": "replacement"}]}
 
 The tracked tree is copied to a temp directory and every run happens there, so the real tree
-is never changed. The unmutated suite must pass first. Each `old` must occur exactly once in
+is never changed. The unmutated suite must pass first; when it fails, the run prints the spec's
+suite command, the exit code and the last 60 lines of its output (stdout and stderr together),
+each line behind `  | ` with escape sequences, control characters and `##[` made harmless and cut
+at 500 characters. Each `old` must occur exactly once in
 the target, and the mutated file must still parse (bash -n for shell, compile() for Python),
 or the mutant is reported instead of counted. A mutant is killed when the suite fails; where the
 output allows it (bats TAP, unittest) the line names the first failing test: `killed  <name>  [by: <test>]`.
@@ -72,6 +75,7 @@ import math
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -224,6 +228,40 @@ def run_suite(cmd, cwd, env, timeout=None):
         raise
 
 
+TAIL_LINES = 60
+TAIL_LINE_CAP = 500
+
+
+def hidden(char):
+    """True for a character a printed line must not carry: any control, format, surrogate,
+    private-use or unassigned one, and the line and paragraph separators."""
+    kind = unicodedata.category(char)
+    return kind.startswith("C") or kind in ("Zl", "Zp")
+
+
+def shown_line(line):
+    """One line of a suite's output, made safe for a CI log and a terminal: no escape sequences or
+    control characters but the tab, no `##[` (a workflow command anywhere in a line), and cut at
+    TAIL_LINE_CAP. The caller puts text in front of it, so a leading `::` commands nothing."""
+    line = _ANSI.sub("", line)
+    line = "".join(c for c in line if c == "\t" or not hidden(c))
+    return line.replace("##[", "## [")[:TAIL_LINE_CAP]
+
+
+def failure_report(suite, rc, output):
+    """What a failing unmutated suite did and said, as lines to print. Without them the run says only
+    that it fails, and telling a flaky suite from a broken one takes another run."""
+    lines = output.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    report = [f"  suite: {shown_line(shlex.join(suite))}", f"  exit code: {rc}"]
+    if not lines:
+        return report + ["  the suite printed nothing"]
+    tail = lines[-TAIL_LINES:]
+    report.append(f"  last {len(tail)} of {len(lines)} lines of its output:")
+    return report + [f"  | {shown_line(line)}" for line in tail]
+
+
 def parses(path, text):
     if path.suffix == ".py" or text.startswith("#!/usr/bin/env python"):
         try:
@@ -353,9 +391,13 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False):
         original = target.read_text()
         cmd = suite_cmd(root, spec["suite"])
 
+        said = []  # the last run's output, for the report of a failing baseline
+
         def suite(timeout=None):
             env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)
-            return run_suite(cmd, tree, env, timeout)
+            result = run_suite(cmd, tree, env, timeout)
+            said[:] = [result[1]]
+            return result
 
         say(f"{spec['target']}:")
         started = time.monotonic()
@@ -365,6 +407,8 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False):
             return 1
         if rc != 0:
             say("  the unmutated suite fails; fix it first")
+            for line in failure_report(spec["suite"], rc, said[0]):
+                say(line)
             return 1
         limit = spec.get("mutant_timeout") or default_mutant_timeout(time.monotonic() - started, test_timeout)
         bad = 0
