@@ -61,9 +61,9 @@ for _n in ${_ign[@]+"${_ign[@]}"}; do
   _n=${_n#"${_n%%[![:space:]]*}"}; _n=${_n%"${_n##*[![:space:]]}"}
   [[ $_n != "$required" ]] || { echo "lane-land: ignored_checks names the required check '$required'; remove it from ignored_checks" >&2; exit 78; }
 done
-state_dir=$(crew_setting state_dir "$HOME/.local/state/crewkit")
+state_dir=$(crew_setting state_dir "$HOME/.local/state/crewkit") || exit 1
 state_dir=${state_dir/#\~/$HOME}
-wait_s=$(crew_setting lock_wait_seconds 3600)
+wait_s=$(crew_setting lock_wait_seconds 3600) || exit 1
 
 mkdir -p "$state_dir/locks" "$campaign"
 exec 9>"$state_dir/locks/land.lock"

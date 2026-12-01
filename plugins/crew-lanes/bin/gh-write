@@ -32,7 +32,7 @@ case $kind in
 esac
 
 repo=$(crew_require repo) || exit 78
-state=$(crew_setting state_dir "$HOME/.local/state/crewkit")
+state=$(crew_setting state_dir "$HOME/.local/state/crewkit") || exit 1
 state=${state/#\~/$HOME}
 campaign=$(crew_setting campaign_dir "$HOME/.local/state/crewkit/campaign")
 campaign=${campaign/#\~/$HOME}
@@ -40,7 +40,7 @@ gap_ms=$(crew_setting gh_write.min_gap_ms 1500)
 retries=$(crew_setting gh_write.retries 4)
 backoff=$(crew_setting gh_write.backoff_seconds 15)
 cap=$(crew_setting gh_write.max_body_bytes 1800)
-wait_s=$(crew_setting lock_wait_seconds 900)
+wait_s=$(crew_setting lock_wait_seconds 900) || exit 1
 
 mkdir -p "$state/locks" "$campaign"
 exec 9>"$state/locks/gh-write.lock"

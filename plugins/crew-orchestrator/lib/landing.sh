@@ -45,7 +45,8 @@ crew_land_init() {
   DNM=$(crew_setting labels.do_not_merge do-not-merge)
   AWAIT=$(crew_setting labels.awaiting_approval awaiting-approval)
   BPFX=$(crew_setting branch_prefix.batch batch/)
-  STATE=$(crew_land_home "$(crew_setting state_dir "$HOME/.local/state/crewkit")")
+  v=$(crew_setting state_dir "$HOME/.local/state/crewkit") || exit 1
+  STATE=$(crew_land_home "$v")
   CAMPAIGN=$(crew_land_home "$(crew_setting campaign_dir "$STATE/campaign")")/state.json
   POLL=$(crew_setting poll_seconds 60)
   MAXPOLLS=$(crew_setting poll_max 90)

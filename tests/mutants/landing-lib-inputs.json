@@ -26,6 +26,11 @@
       "name": "an App author isn't mapped to its [bot] login",
       "old": "    [[ $author != app/* ]] || author=\"${author#app/}[bot]\"\n",
       "new": ""
+    },
+    {
+      "name": "a failed state_dir read goes on with an empty state directory",
+      "old": "  v=$(crew_setting state_dir \"$HOME/.local/state/crewkit\") || exit 1",
+      "new": "  v=$(crew_setting state_dir \"$HOME/.local/state/crewkit\")"
     }
   ]
 }

@@ -227,6 +227,11 @@
       "new": "  # default: a caller would carry on with a value nobody set.\n  _crew_find_files"
     },
     {
+      "name": "sourcing exits when the permission check fails at source time (under set -e)",
+      "old": "\n_crew_find_files || true   # a failure is not cached: crew_setting tries again and reports it\n",
+      "new": "\n_crew_find_files   # a failure is not cached: crew_setting tries again and reports it\n"
+    },
+    {
       "name": "crew_keys lists nothing without saying the settings files cannot be checked",
       "old": "crew_settings_files() {\n  _crew_find_files || { echo \"crewkit: cannot read settings (${_CREW_ERR:-the settings files})\" >&2; return 1; }",
       "new": "crew_settings_files() {\n  _crew_find_files"
