@@ -51,7 +51,9 @@
 #   pane report-metadata P --source S --token K=V ... [--clear-token K]
 #                           at most 16 tokens a request and 32 a pane, values at most 80 characters
 #   workspace create --label L --cwd D --no-focus
-#   agent start NAME --kind K --pane P [-- ARGS]    agent focus T
+#   agent start NAME --kind K --pane P [-- ARGS]    agent focus T    agent get T (the same agent_info as focus)
+# The global `--machine LABEL` may also stand anywhere in argv: LABEL then names the host whose state
+# answers (a saved machine profile is a host of its own), and the call is logged under that host.
 #   integration install claude | integration status
 # Shapes checked against herdr 0.9.5 (field names and types, read-only): status --json, session
 # list --json, agent list and pane list. The replies to report-metadata, workspace create, agent
@@ -62,7 +64,9 @@ if [ -d "$PSTUB/herdr" ]; then
   session=""
   args=()
   while [ $# -gt 0 ]; do
-    if [ "$1" = --session ]; then session=${2:-}; shift 2 || shift; else args+=("$1"); shift; fi
+    if [ "$1" = --session ]; then session=${2:-}; shift 2 || shift
+    elif [ "$1" = --machine ]; then host=${2:-}; shift 2 || shift   # a machine profile is a host of its own here
+    else args+=("$1"); shift; fi
   done
   set -- ${args[@]+"${args[@]}"}
   hroot=$PSTUB/herdr/$host
@@ -152,7 +156,7 @@ if [ -d "$PSTUB/herdr" ]; then
           printf '{"id":"cli:agent","result":{"type":"agent_info","agent":%s}}\n' \
             "$(panes | jq -c --arg p "$pane" "first(.[] | select(.pane_id == \$p)) | $INFO")"
           ;;
-        focus)
+        focus | get)
           one=$(panes | jq -c --arg t "${3:-}" "first(.[] | select(.agent != null and (.pane_id == \$t or .name == \$t))) | $INFO")
           [ -n "$one" ] || herr agent_not_found
           printf '{"id":"cli:agent","result":{"type":"agent_info","agent":%s}}\n' "$one"

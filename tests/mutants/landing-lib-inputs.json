@@ -26,6 +26,26 @@
       "name": "an App author isn't mapped to its [bot] login",
       "old": "    [[ $author != app/* ]] || author=\"${author#app/}[bot]\"\n",
       "new": ""
+    },
+    {
+      "name": "a failed campaign_dir read goes on with an empty campaign path",
+      "old": "  v=$(crew_setting campaign_dir \"$STATE/campaign\") || exit 1",
+      "new": "  v=$(crew_setting campaign_dir \"$STATE/campaign\")"
+    },
+    {
+      "name": "a failed lock_wait_seconds read goes on with an empty wait",
+      "old": "  [[ -n $LOCK_WAIT ]] || LOCK_WAIT=$(crew_setting lock_wait_seconds 3600) || exit 1",
+      "new": "  [[ -n $LOCK_WAIT ]] || LOCK_WAIT=$(crew_setting lock_wait_seconds 3600)"
+    },
+    {
+      "name": "a failed state_dir read goes on with an empty state directory",
+      "old": "  v=$(crew_setting state_dir \"$HOME/.local/state/crewkit\") || exit 1",
+      "new": "  v=$(crew_setting state_dir \"$HOME/.local/state/crewkit\")"
+    },
+    {
+      "name": "a failed review.verdict_dir read goes on with an empty verdict directory",
+      "old": "  v=$(crew_setting review.verdict_dir \"$STATE/verdicts\") || exit 1",
+      "new": "  v=$(crew_setting review.verdict_dir \"$STATE/verdicts\")"
     }
   ]
 }

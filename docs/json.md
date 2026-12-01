@@ -8,7 +8,9 @@ version, never in `/v1`. This page is the field-by-field reference; the design i
 
 The schemas, their validator, one valid fixture per schema (`tests/fixtures/json/`) and the library
 that prints plans and results (`libexec/ck/json.sh`, below) are in place. The `--json` flag on the
-verbs lands with the verbs that print these documents.
+verbs lands with the verbs that print these documents. `crewkit status --json` prints
+`crewkit.status/v1` ([crewkit.md](crewkit.md#status) lists the fields it leaves `null` or empty
+until a later phase fills them).
 
 ## Rules for every document
 

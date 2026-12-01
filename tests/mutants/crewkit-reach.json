@@ -1,0 +1,95 @@
+{
+  "target": "libexec/ck/reach.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-reach.bats"
+  ],
+  "mutants": [
+    {
+      "name": "IdentitiesOnly dropped",
+      "old": "-o IdentitiesOnly=yes ",
+      "new": ""
+    },
+    {
+      "name": "BatchMode dropped",
+      "old": "-o BatchMode=yes ",
+      "new": ""
+    },
+    {
+      "name": "ConnectTimeout fixed instead of the setting",
+      "old": "-o \"ConnectTimeout=$((10#$t))\"",
+      "new": "-o ConnectTimeout=10"
+    },
+    {
+      "name": "-T dropped",
+      "old": " -T -- \"$host\"",
+      "new": " -- \"$host\""
+    },
+    {
+      "name": "-- dropped",
+      "old": " -T -- \"$host\"",
+      "new": " -T \"$host\""
+    },
+    {
+      "name": "timeout not checked",
+      "old": "if [[ ! $t =~ ^[0-9]{1,4}$ ]] || ((10#$t < 1 || 10#$t > 3600)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "timeout lower bound dropped",
+      "old": "10#$t < 1 || ",
+      "new": ""
+    },
+    {
+      "name": "timeout upper bound dropped",
+      "old": " || 10#$t > 3600",
+      "new": ""
+    },
+    {
+      "name": "-i key dropped",
+      "old": "ssh -i \"$key\" ",
+      "new": "ssh "
+    },
+    {
+      "name": "key-missing check skipped",
+      "old": "[[ -f $key ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "host-missing check skipped",
+      "old": "[[ -n $host ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "node_id not validated",
+      "old": "[[ $id =~ ^n-[a-z2-7]{10}$ ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "node name not validated",
+      "old": "ck_name_ok \"$name\" ||",
+      "new": "true ||"
+    },
+    {
+      "name": "JSON check skipped",
+      "old": "printf '%s' \"$out\" | jq -se 'length == 1 and (.[0] | type == \"object\")' >/dev/null 2>&1",
+      "new": "true"
+    },
+    {
+      "name": "one-object rule relaxed to any JSON",
+      "old": "jq -se 'length == 1 and (.[0] | type == \"object\")'",
+      "new": "jq -e ."
+    },
+    {
+      "name": "bad output echoed on failure",
+      "old": "from $name was invalid (not one JSON object)\"",
+      "new": "from $name was invalid: $out\""
+    },
+    {
+      "name": "ssh stderr passed through",
+      "old": "report 2>/dev/null </dev/null",
+      "new": "report </dev/null"
+    }
+  ]
+}

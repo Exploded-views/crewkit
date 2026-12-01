@@ -2,10 +2,15 @@
   "target": "tests/run.sh",
   "suite": ["bats", "--abort", "tests/bats-shards.bats"],
   "mutants": [
-    {"name": "an empty shard runs the whole suite", "old": "((${#shard_files[@]})) || { echo \"run.sh: shard $shard has no bats files\" >&2; exit 64; }", "new": ": "},
+    {"name": "an empty shard runs the whole suite", "old": "if ((${#shard_files[@]} == 0)); then", "new": "if false; then"},
     {"name": "the shard argument is passed on to bats", "old": "    shard=$2\n    shift 2", "new": "    shard=$2\n    args+=(\"$1\" \"$2\")\n    shift 2"},
-    {"name": "the planner is asked for shard 1", "old": "files \"$shard\")", "new": "files \"1/${shard#*/}\")"},
-    {"name": "a planner failure is ignored", "old": "files \"$shard\") || exit $?", "new": "files \"$shard\") || true"},
-    {"name": "the shard's files are not run alone", "old": "if ((${#shard_files[@]})); then\n  exec", "new": "if false; then\n  exec"}
+    {"name": "the planner is asked for shard 1", "old": "files \"$shard\" ${extra_args[@]+\"${extra_args[@]}\"})", "new": "files \"1/${shard#*/}\" ${extra_args[@]+\"${extra_args[@]}\"})"},
+    {"name": "a planner failure is ignored", "old": "files \"$shard\" ${extra_args[@]+\"${extra_args[@]}\"}) || exit $?", "new": "files \"$shard\" ${extra_args[@]+\"${extra_args[@]}\"}) || true"},
+    {"name": "the shard's files are not run alone", "old": "if ((${#shard_files[@]})); then\n  exec", "new": "if false; then\n  exec"},
+    {"name": "the extra is ignored", "old": "extra_args+=(--extra \"$e\")", "new": ": \"$e\""},
+    {"name": "the extra of the coverage.py run is used", "old": "--root \"$root\" extra tests)", "new": "--root \"$root\" extra coverage-py)"},
+    {"name": "a bad extra table is ignored", "old": "extra tests) || exit $?", "new": "extra tests) || true"},
+    {"name": "an empty shard with no extra passes", "old": "[[ $'\\n'$extra == *$'\\n'\"$((10#${shard%%/*}))=\"* ]] ||", "new": "true ||"},
+    {"name": "an empty shard with an extra is refused", "old": "[[ $'\\n'$extra == *$'\\n'\"$((10#${shard%%/*}))=\"* ]] ||", "new": "false ||"}
   ]
 }

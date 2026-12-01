@@ -36,6 +36,10 @@ Use the `none` helper from `tests/helpers.bash` to assert that something did **n
 (`none -q '^curl' "$CALLS"`). A bare `! grep …` only counts on a test's last line: bats
 ignores a negated command anywhere else, so it would assert nothing.
 
+In a `$'…'` string, spell non-ASCII bytes as hex escapes, for example `$'\xe2\x80\xae'`, never as
+`\u` or `\U` escapes, which can stay literal backslash text in a Linux container with no UTF-8
+locale (`tests/docs.bats` fails on them).
+
 ## How the install.sh tests work
 
 Each test copies a small installer tree into a temp directory, with `install.sh` linked in,
@@ -461,6 +465,50 @@ carries them because the job passes `--timing`); a Mac's times differ a lot. Tim
 `time tests/run.sh tests/NEW.bats` on a Linux runner or the Linux gate. `python3 tools/bats-shards.py
 totals 4` shows each shard's seconds.
 
+Shard 1 also does work that is not a bats file: in the `tests` job the Python unit tests and
+`tools/perf.py`, in the coverage.py run the Python unit tests under coverage. `tests/shard-extra.json` holds
+that time, in seconds, for each job (`{"tests": {"1": 150}, "coverage-py": {"1": 650}}`), and
+`tests/run.sh --shard` and `tools/coverage-py.sh --shard` start that shard with it (`--extra K=SECONDS` of
+`tools/bats-shards.py`), so the bats files go to the other shards until the totals are even. When the extra is
+longer than an even share, the shard gets no bats files and only does its extra work (the coverage.py
+shard 1 today: its 650 is above an even share, so `tools/coverage-py.sh --shard 1/4` runs no bats files). For
+`tests/run.sh --shard`, an empty shard passes, runs nothing and says so only when that shard has a row in the
+table; any other empty shard is exit 64. A shard that other jobs use without extra work (the kcov shards)
+passes none.
+
+To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
+bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
+whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The table's seconds are not
+hosted seconds: on the hosted runners one table second of bats takes a rate r of hosted seconds. Measure r from
+shards 2 to 4 as the mean of (D minus the setup that every shard pays) over that shard's bats seconds (the setup
+is the job's steps before the bats step), or take the observed 1.3 to 1.4 instead, then:
+
+```text
+overhead = mean(D2 - r*bats2, D3 - r*bats3, D4 - r*bats4)
+extra    = (D1 - overhead - r*bats1) / r      (table seconds)
+```
+
+With r left at 1 the formula gives hosted seconds, which only equal table seconds if the runners match the table;
+they did not, and the split does not change that. Worked from the first run, before the extra existed (`tests`
+job; bats seconds 210, 209, 209, 209; durations 10.1, 4.2, 4.2 and 5.5 minutes, which is 606, 252, 252 and 330 s),
+with r taken as 1 because no rate had been measured: overhead = mean(43, 43, 121) = 69, extra = 606 - 69 - 210 =
+327, first set as 330. Worked from the run of the pull request that added the extra, with 330 in the table:
+the shards took 4.0, 7.0, 7.1 and 6.9 minutes, which is 240, 420, 426 and 414 s, for bats seconds 0, 279, 279 and
+279. The rate was about 1.35 (shards 2 to 4 gave 1.35, 1.37 and 1.33 against the first run's 43 s of setup), so
+overhead = mean(420 - 377, 426 - 377, 414 - 377) = 43 and extra = (240 - 43 - 0) / 1.35 = about 146, which is why
+150 was chosen. (With r left at 1 the formula would have given 240 - 141 = 99, the wrong way.) Refresh it again
+from the next run with the formula above.
+
+The `coverage-py` value is in seconds of the coverage run, but the planner adds it to the table's plain bats
+seconds, and under coverage the bats files run slower (about 1.7 times in the first run: the other three shards
+took a mean of 7.0 minutes, of which about a minute was setup, for 209 table seconds each). To use the formula
+for coverage.py, take the bats part of D1 to be `ratio * bats1`, and divide the result by that ratio to get table
+seconds. This does not matter while the value, in table seconds (650 / 1.7 is about 380), is above the even
+share (the table's total plus the extra, over 4: about 300): shard 1 then gets no bats files whichever way it is
+counted, and the extra only needs to stay above that. Convert it before refreshing if the unit tests become
+fast enough that this stops being true. `python3 tools/bats-shards.py check` validates the file, and `totals 4
+--extra 1=SECONDS` shows the split.
+
 The kcov shards need the derived image (git, jq, procps, openssh-client), built from a dated Debian
 snapshot, which has timed out and stalled. So the recipe gives apt retries and timeouts, the hosted job
 tries the build three times with a limit of its own, and keeps the built image in the Actions cache (keyed by
@@ -497,6 +545,8 @@ network.
 | `crewkit.bats` | The dispatcher: `--version`, usage (64), the verb and group-word rules. |
 | `crewkit-registry.bats`, `crewkit-herdr.bats` | The registry store and its git sync; herdr discovery, sanitizing and tagging. |
 | `crewkit-node-report.bats` | `crewkit node report`: the read-only report a node prints. |
+| `crewkit-reach.bats` | `ck_reach_report`: the hub's pull of a node's report over the node's own key, with the stub `ssh`. |
+| `crewkit-status.bats` | `crewkit status`: the table and the `crewkit.status/v1` document, on a hub and on a spoke. `join_homebox` and `as_spoke` (tests/crewkit-helpers.bash) build the joined state directly; the stub `ssh` has a `stall` toggle (a pull that never answers) and the per-session stub `herdr` answers `agent get` and `--machine`. |
 | `crewkit-doctor.bats` | `crewkit doctor`: one line per check, with stub tools at the versions the pins name. |
 | `crewkit-holder.bats`, `crewkit-pointer.bats`, `crewkit-spend.bats` | The registry holder, the outbox pointers and the spend cap. |
 | `crewkit-json.bats` | The `--json` layer: the schemas are pinned, `libexec/ck/json.sh` and the step catalog are driven through a stand-in verb (`tests/fixtures/json-verb`), and every plan and result it prints is validated against `schemas/`. |

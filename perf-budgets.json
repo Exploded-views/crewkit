@@ -45,6 +45,10 @@
     "crewkit-node-report": {
       "p95_ms": 200,
       "note": "crewkit node report with the stub herdr, three agents and a node state. Budget is the owner's 200 ms hot-path target, not a fit to the measurement: measured p95 181.8 ms at load1 6.67 (2026-10-29), when four other scenarios also ran 1.2-2x over theirs"
+    },
+    "crewkit-status-3-nodes": {
+      "p95_ms": 1360,
+      "note": "crewkit status on a hub with three nodes (its own, read directly, and two spokes over the stub ssh), the registry pulled from a local bare repo. Budget is the first measured p95 (902.4 ms, best of 3 trials of 20 runs) x 1.5, rounded up to 10 ms. It is a git pull, a lock, three reports and many jq, awk and git forks, so it is slow for a hot path: a fit to the first measurement, to be tightened"
     }
   }
 }

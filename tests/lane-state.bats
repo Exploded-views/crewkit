@@ -10,6 +10,23 @@ setup() {
   python3 "$REPO/tests/fixtures/campaign-state.py" > "$FIXTURE"
 }
 
+@test "lane-state stops (1) when the campaign_dir read fails, and writes nothing under the default dir" {
+  fail_awk campaign_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/lane-state" set mergePaused true
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+}
+
+@test "lane-state stops (1) when the lock_wait_seconds read fails, and takes no lock" {
+  fail_awk lock_wait_seconds
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/lane-state" set mergePaused true
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$CREWKIT_CAMPAIGN_DIR/state.lock" ]
+  [ ! -e "$STATE" ]
+}
+
 @test "the shared fixture is valid against the schema" {
   run "$BIN/lane-state" validate "$FIXTURE"
   [ "$status" -eq 0 ]
