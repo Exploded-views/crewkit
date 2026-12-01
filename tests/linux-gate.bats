@@ -365,8 +365,8 @@ outside_file() {
 # outside_untouched: nothing was written outside: same content, nothing newer than the stamp, no new file.
 outside_untouched() {
   [[ $(cat "$OUTSIDE/target") == keep ]] || { echo "target changed" >&2; return 1; }
-  [[ -z $(find "$OUTSIDE" -type f -newer "$BATS_TEST_TMPDIR/stamp") ]] || { echo "something outside is newer" >&2; return 1; }
-  [[ $(find "$OUTSIDE" -type f) == "$OUTSIDE/target" ]] || { echo "a file appeared outside" >&2; return 1; }
+  [[ -z $(find "$OUTSIDE" -mindepth 1 -newer "$BATS_TEST_TMPDIR/stamp") ]] || { echo "something outside is newer" >&2; return 1; }
+  [[ $(find "$OUTSIDE" -mindepth 1) == "$OUTSIDE/target" ]] || { echo "a file appeared outside" >&2; return 1; }
 }
 
 @test "bash32: a branch whose pins is a symlink to a directory outside the tree fails bash32, and nothing outside is written" {
@@ -395,6 +395,24 @@ outside_untouched() {
   gate_with RACE_LINK="$OUTSIDE/target"
   b32_fails
   outside_untouched
+}
+
+@test "bash32: tracked names that look like tar options are copied as plain files, and nothing they say runs" {
+  mk() {
+    : > "$SRC/-C"
+    : > "$SRC/--checkpoint=1"
+    : > "$SRC/--checkpoint-action=exec=touch EVIL"
+  }
+  topic_commit mk
+  gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  grep -qxF './-C' "$CALLS.tree"
+  grep -qxF './--checkpoint=1' "$CALLS.tree"
+  grep -qxF './--checkpoint-action=exec=touch EVIL' "$CALLS.tree"
+  [[ -z $(find "$BATS_TEST_TMPDIR" -name EVIL) ]] || { echo "an EVIL file was made" >&2; return 1; }
+  # every name tar is given starts with ./, so none can be read as an option (GNU tar or bsdtar)
+  [ -s "$CALLS.tlist" ]
+  while IFS= read -r -d '' n; do [[ $n == ./* ]] || { echo "tar was given: $n" >&2; return 1; }; done < "$CALLS.tlist"
 }
 
 @test "bash32: a .gitattributes export-ignore on a tracked file does not drop it from the memsync copy" {

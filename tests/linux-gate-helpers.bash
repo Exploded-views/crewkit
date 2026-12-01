@@ -144,6 +144,13 @@ GL
   for t in git tar; do
     printf '#!/usr/bin/env bash\nprintf "%s" >> "$CALLS.host"; printf " %%q" "$@" >> "$CALLS.host"; echo >> "$CALLS.host"\nPATH=${PATH#"${0%%/*}:"}\nexec %s "$@"\n' "$t" "$t" > "$BATS_TEST_TMPDIR/bin/$t"
   done
+  # tar: also keeps the name list it reads with -T - in $CALLS.tlist (NUL separated), for the tests.
+  cat > "$BATS_TEST_TMPDIR/bin/tar" <<'STUB'
+#!/usr/bin/env bash
+printf 'tar' >> "$CALLS.host"; printf ' %q' "$@" >> "$CALLS.host"; echo >> "$CALLS.host"
+PATH=${PATH#"${0%/*}:"}
+if [[ " $* " == *" -T - "* ]]; then tee "$CALLS.tlist" | tar "$@"; else exec tar "$@"; fi
+STUB
   # rm: with RACE_LINK set, a removed pins/memsync.env comes back at once as a link to RACE_LINK (a race).
   cat > "$BATS_TEST_TMPDIR/bin/rm" <<'STUB'
 #!/usr/bin/env bash

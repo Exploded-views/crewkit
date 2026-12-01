@@ -114,7 +114,7 @@ class Bash32Parity(unittest.TestCase):
 
     def test_the_copy_is_ls_files_not_git_archive_not_gnu_cp(self):
         body = need_step(self)
-        self.assertRegex(body, r"git ls-files -z \| tar --null -T - -cf -")
+        self.assertRegex(body, r"git ls-files -z \| .*printf '\./%s\\0'.* \| tar --null -T - -cf -")
         self.assertNotIn(" archive ", body)
         self.assertNotIn("--parents", body)
         self.assertNotRegex(body, r"tar -\w*h|cp -\w*L")  # symlinks stay links
