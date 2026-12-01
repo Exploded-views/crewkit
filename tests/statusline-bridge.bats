@@ -91,7 +91,7 @@ payload() {
 }
 
 @test "the first sighting appends one line with exactly the hand, account, two windows and a timestamp" {
-  export CREWKIT_HAND_ID=crewkit-b CREWKIT_ACCOUNT=acct-1
+  export CREWKIT_HAND_ID=hand-1 CREWKIT_ACCOUNT=acct-1
   run "$BRIDGE" <<<"$(payload 12.5 1793800000 40 1794200000)"
   [ "$status" -eq 0 ]
   [ "$(wc -l < "$LOG" | tr -d ' ')" -eq 1 ]
@@ -99,7 +99,7 @@ payload() {
 import json, sys
 d = json.loads(open(sys.argv[1]).read())
 assert sorted(d) == ["account", "five_hour", "hand", "seven_day", "ts"], sorted(d)
-assert d["hand"] == "crewkit-b" and d["account"] == "acct-1"
+assert d["hand"] == "hand-1" and d["account"] == "acct-1"
 assert d["ts"] == "2026-11-04T10:00:00Z", d["ts"]
 assert d["five_hour"] == {"used_percentage": 12.5, "resets_at": 1793800000}, d["five_hour"]
 assert d["seven_day"] == {"used_percentage": 40, "resets_at": 1794200000}, d["seven_day"]

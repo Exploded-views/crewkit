@@ -24,7 +24,7 @@ Environment (all optional):
   CREWKIT_STATUSLINE_CHAIN_TIMEOUT  seconds the chained command may take before it is stopped (default 10)
   CREWKIT_STATUSLINE_NOW    the timestamp to log, for tests (default the UTC clock)
 
-It never opens a network connection. The log directory is made private (0700), the log is 0600 and is
+It never opens a network connection. A log directory it creates is private (0700; one already there keeps its mode), the log is 0600 and is
 never written through a symbolic link, and any failure to log is silent: a statusline must never
 break. Exit 0 always, except 64 for a usage error. The log is never rotated or capped: it grows by one line per
 change of a reading, so rotate or truncate it from outside when it matters.

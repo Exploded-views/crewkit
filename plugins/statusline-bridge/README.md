@@ -10,7 +10,7 @@ Claude Code passes it a JSON object on stdin, and when it has them, a `rate_limi
    reading:
 
    ```json
-   {"ts": "2026-11-04T10:00:00Z", "hand": "crewkit-b", "account": "acct-1",
+   {"ts": "2026-11-04T10:00:00Z", "hand": "hand-1", "account": "acct-1",
     "five_hour": {"used_percentage": 12.5, "resets_at": 1793800000},
     "seven_day": {"used_percentage": 40, "resets_at": 1794200000}}
    ```
