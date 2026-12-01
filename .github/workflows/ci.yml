@@ -321,6 +321,20 @@ jobs:
             done
           '
 
+  mkdir-race-repro:
+    # Diagnostic (this branch never lands): no crewkit code, only mkdir on one path from 12 concurrent callers.
+    name: mkdir race repro
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mkdir race, base /tmp/mkrepro
+        run: tools/mkdir-race-repro.sh --base /tmp/mkrepro --rounds 600
+      - name: mkdir race, base RUNNER_TEMP
+        run: tools/mkdir-race-repro.sh --base "$RUNNER_TEMP/mkrepro" --rounds 600
+
   kcov-image:
     # Builds the kcov image once for the shards (or finds it in the Actions cache): on a cache miss four shards
     # building at once would be four times the load on the Debian snapshot mirror, which has stalled and timed out.
@@ -606,7 +620,7 @@ jobs:
     # tools/lint-skills.py fails if a job is missing from needs, so a new job can't skip it.
     name: ci-ok
     if: always()
-    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, ck-lock-trace, kcov-image, kcov, coverage-py, coverage, bash32, macos]
+    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, ck-lock-trace, mkdir-race-repro, kcov-image, kcov, coverage-py, coverage, bash32, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
