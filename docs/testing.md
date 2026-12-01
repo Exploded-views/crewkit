@@ -47,8 +47,14 @@ https only. Nothing touches the network or your real home directory.
 
 `ci-ok` is the one check meant to be required: a job that needs every other job, runs
 `if: always()`, and passes only when every needed job's result is `success`
-(`tools/ci-ok.py`), or `skipped` for a job that is off while the repo is private (see
-Jobs that are off while the repo is private). `tools/lint-skills.py` fails if a job is
+(`tools/ci-ok.py`), or `skipped` for a job that is off while the repo is private or by the
+scope job's output (see Jobs that are off while the repo is private and Trimming the hosted
+CI). It reads `toJSON(needs)`, never a plain list: the `scope` job must be in it with result
+`success` and a `scope` output of `draft` or `full`, or ci-ok fails (there is no `docs` scope: it
+is an unknown scope and fails). `draft` always fails (`ci-ok: draft: the full CI has not run
+(mark the PR ready)`). Under `full` only an install-guarded job may be skipped, when the
+`install` output is `false`, and a private-guarded job while the repo is private. The pass line
+names the scope and the skipped jobs. `tools/lint-skills.py` fails if a job is
 missing from its `needs`, so a new job can't skip the required check.
 
 The ruleset that requires it, "main-ci", is currently disabled. Today main requires a pull
@@ -222,7 +228,8 @@ printf %s "$v" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; un
 ## Jobs that are off while the repo is private
 
 Actions minutes are billed on a private repo (macOS at 10x) and free on a public one. A job
-whose own `if:` is exactly `${{ !github.event.repository.private }}` is skipped while the repo
+whose own `if:` is `${{ !github.event.repository.private }}`, alone or with
+`&& needs.scope.outputs.scope == 'full'`, is skipped while the repo
 is private: today `macos` and the `mutants` matrix (run the mutation checks locally, see below).
 `ci-ok` accepts `skipped` from such a job only when `github.event.repository.private` is true;
 it reads the guarded jobs from `ci.yml` itself, so a skip of any other job, or of a guarded job
@@ -230,6 +237,50 @@ on a public repo, still fails. `tools/check-workflows.py` fails a macOS job with
 For `mutants`, the local gate is the land evidence: the mutation specs run there under the
 shared heavy slot. For `macos`, the `bash32` job covers bash 3.2 on every PR; nothing runs on
 macOS itself until the repo is public. A land ask says so.
+
+## Trimming the hosted CI
+
+The hosted bill is mostly the coverage shards, the `install.sh` mutation check (about 27 minutes a
+run) and the bats suites, so the first job, `scope`, decides what the rest need
+(`tools/ci-scope.py`, inputs by environment only). On a pull request the scope job runs the BASE
+commit's copy of that script (`git show "$BASE:tools/ci-scope.py"` into `$RUNNER_TEMP`, then
+`python3 -I` on that file), never the pull request's own, so a pull request can't pick its own
+scope; `tools/check-workflows.py` fails a scope job that runs the checkout's copy. When the base
+has no copy, or `BASE` is empty or not a full SHA, or `git show` fails, the job writes `full` with
+`install` itself and says why; on a push it writes them without running any script. The base copy
+writes to a temp file, and the step takes that file only when the copy exits 0 and the file holds
+exactly one `scope` line (`draft` or `full`) and one `install` line (`true` or `false`); a broken
+copy (it crashes, exits non-zero, writes nothing or nonsense) gets the same `full` fallback and
+the step still passes, so the pull request that fixes the script is never locked out. Nothing is
+filtered at the workflow level:
+`ci-ok` is required and must report on every pull request and push, so `tools/check-workflows.py`
+fails a `pull_request` trigger with `paths`, `paths-ignore` or `branches-ignore`, or whose `types`
+omit `ready_for_review` (a draft marked ready is a new run). Each job carries one exact `if:`
+guard instead.
+
+- `draft`: a draft pull request. Only `scope`, `scrub`, `secrets`, `lint` and `shell` (shellcheck
+  and the install dry run) run; `ci-ok` fails until the PR is marked ready.
+- `full`: every other pull request, and every push to main. There is no docs-only scope: a test or
+  a tool can read any page, so a change that touches only `docs/` is `full` too.
+- `install`: true on a push, and when a full-scope change touches `install.sh`, `pins/`,
+  `tools/mutate.sh`, what it reads or runs, what `tests/install.bats` loads (`MUTATE_READS` and
+  `BATS_LOADS`, each held by a test), or `.github/workflows/ci.yml` (it defines the
+  `install-mutants` job).
+- Any error in the script (git failure, a short, uppercase or non-hex SHA, an unknown draft flag)
+  fails closed: `full` with `install`.
+
+| Job | draft | full, no install paths | full, install paths | push to main |
+|---|---|---|---|---|
+| `scope`, `scrub`, `secrets`, `lint`, `shell` | runs | runs | runs | runs |
+| `tests`, `kcov-image`, `kcov`, `coverage-py`, `coverage`, `bash32` | skipped | runs | runs | runs |
+| `install-mutants` | skipped | skipped | runs | runs |
+| `mutants`, `macos` (public repo only) | skipped | runs | runs | runs |
+| `ci-ok` | fails | passes | passes | passes |
+
+The script's tests build temporary repositories (`python3 -m unittest tests.test_ci_scope`), and
+`tests/mutants/ci-scope.json` is its mutation check. The scope step of `ci.yml` itself (the base
+copy, the fallbacks) is run by the `ScopeStep` tests, and `tests/mutants/ci-scope-step.json` is its
+mutation check.
 
 ## Mutation check
 
