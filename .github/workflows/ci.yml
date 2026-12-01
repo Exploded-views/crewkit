@@ -89,6 +89,7 @@ jobs:
         spec:
           - check-watcher-settings.json
           - checks.json
+          - check-brief.json
           - bats-shards.json
           - ci-ok.json
           - coverage-py-sh.json
