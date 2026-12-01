@@ -34,7 +34,7 @@ esac
 repo=$(crew_require repo) || exit 78
 state=$(crew_setting state_dir "$HOME/.local/state/crewkit") || exit 1
 state=${state/#\~/$HOME}
-campaign=$(crew_setting campaign_dir "$HOME/.local/state/crewkit/campaign")
+campaign=$(crew_setting campaign_dir "$HOME/.local/state/crewkit/campaign") || exit 1
 campaign=${campaign/#\~/$HOME}
 gap_ms=$(crew_setting gh_write.min_gap_ms 1500)
 retries=$(crew_setting gh_write.retries 4)

@@ -41,6 +41,11 @@
       "name": "a failed state_dir read goes on with an empty state directory",
       "old": "  v=$(crew_setting state_dir \"$HOME/.local/state/crewkit\") || exit 1",
       "new": "  v=$(crew_setting state_dir \"$HOME/.local/state/crewkit\")"
+    },
+    {
+      "name": "a failed review.verdict_dir read goes on with an empty verdict directory",
+      "old": "  v=$(crew_setting review.verdict_dir \"$STATE/verdicts\") || exit 1",
+      "new": "  v=$(crew_setting review.verdict_dir \"$STATE/verdicts\")"
     }
   ]
 }

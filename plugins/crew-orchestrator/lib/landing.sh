@@ -64,7 +64,8 @@ crew_land_init() {
   # From settings files only: the environment could weaken it (a token like "claude" matches a
   # sonnet model) or empty it. An empty value in a settings file stops the model check.
   REVIEW_MODEL=$(crew_setting review_model opus)   # file-only (CREW_FILE_ONLY in settings.sh)
-  VDIR=$(crew_land_home "$(crew_setting review.verdict_dir "$STATE/verdicts")")
+  v=$(crew_setting review.verdict_dir "$STATE/verdicts") || exit 1
+  VDIR=$(crew_land_home "$v")
   [[ $SOURCE == comments || $SOURCE == records ]] ||
     crew_land_config_error "setting 'review.source' must be comments or records (got '$SOURCE')"
   for v in MIN_GREEN POLL MAXPOLLS RETRIES LOCK_WAIT; do
