@@ -54,3 +54,14 @@ not ok 39 herdr stub: a broken get_pane_id filter (none) is loud, not an answer 
 not ok 40 herdr stub: a broken get_pane_id filter (replacement) is loud
 (Tests 35, 38 and 41 passed by design: the normal answers.)
 The herdr_loud assertion now needs the message that names the filter ("jq failed in the ") and refuses the exit-code message of jq_test ("jq failed (exit"). It does not turn a test RED against the fix commit: it is there for the mutants. With the token-merge mutant (|| exit 1 to || true) the stub still stops on jq 1.7, but through jq_test's exit-4 message, so the new assertion fails test 18 and the mutant is killed; before it, that mutant survived on jq 1.7.
+
+Third round: hosted CI found ShellCheck 0.9.0 on ubuntu-24.04 (false SC2317 findings) and the mutation tool's temp tree without the workflows. The Ubuntu pin moves to ubuntu-26.04, and the tool copies .github/workflows.
+
+tests.test_check_workflows (46 tests, 2 failed):
+FAIL test_the_real_workflows_run_on_the_pinned_images
+FAIL test_the_suggestion_names_the_repos_pins_not_an_older_image
+
+tests.test_mutate_check_workflows (3 tests, 3 errors, all AttributeError: the tool has no build_tree yet; the temp tree is built inside main(), behind the heavy lock, so the tests need it split out):
+ERROR test_the_tree_carries_the_real_workflows
+ERROR test_the_tree_holds_the_unmutated_lint
+ERROR test_the_unmutated_suite_passes_in_the_tree

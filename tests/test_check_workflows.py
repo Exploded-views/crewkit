@@ -220,7 +220,16 @@ class CheckWorkflows(unittest.TestCase):
     def test_the_suggestion_names_the_repos_pins_not_an_older_image(self):
         r = self.run_on(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-latest", 1))
         self.assertIn("macos-26", r.stdout)
+        self.assertIn("ubuntu-26.04", r.stdout)
         self.assertNotIn("macos-15", r.stdout)
+        self.assertNotIn("ubuntu-24.04", r.stdout)
+
+    def test_the_real_workflows_run_on_the_pinned_images(self):
+        import re
+        root = SCRIPT.parent.parent / ".github" / "workflows"
+        labels = {m.group(1) for f in root.glob("*.yml")
+                  for m in re.finditer(r"^\s*runs-on:\s*(\S+)\s*$", f.read_text(), re.M)}
+        self.assertEqual(labels, {"ubuntu-26.04", "macos-26"})
 
     def test_a_label_that_only_contains_latest_is_not_floating(self):
         r = self.run_on(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-24.04-latestish", 1))
