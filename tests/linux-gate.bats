@@ -298,7 +298,7 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
 # --- the bash32 step: install.sh under bash 3.2, as ci.yml's bash32 job runs it ---
 
 # bash32_run N: the Nth docker run of the bash 3.2 container (1 to 4, in the order ci.yml runs the checks).
-bash32_run() { grep '^docker run .* --name [^ ]*-bash32 ' "$CALLS" | sed -n "${1}p"; }
+bash32_run() { grep '^docker run .*--name [^ ]*-bash32' "$CALLS" | sed -n "${1}p"; }
 # gate_with ENV...: a gate run of topic with those variables set, its status and output as bats' run.
 gate_with() { run env "$@" flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$OUT"; }
 # b32_fails: the run just made failed at the bash32 step, and the summary says so.
@@ -316,7 +316,7 @@ b32_fails() {
   img=$(ci_image)
   [[ $img =~ ^bash:3\.2@sha256:[0-9a-f]{64}$ ]]
   grep -qx "docker image inspect $img" "$CALLS"
-  [ "$(grep -c '^docker run .* --name [^ ]*-bash32 ' "$CALLS")" -eq 4 ]
+  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 4 ]
   for n in 1 2 3 4; do
     l=$(bash32_run "$n")
     [[ $l == *" --pull never "* ]] || { echo "run $n: $l" >&2; return 1; }
@@ -350,8 +350,8 @@ b32_fails() {
   order_ok() {
     local g first last c
     g=$(grep -n '^gitleaks git ' "$CALLS" | head -1 | cut -d: -f1)
-    first=$(grep -n '^docker run .* --name [^ ]*-bash32 ' "$CALLS" | head -1 | cut -d: -f1)
-    last=$(grep -n '^docker run .* --name [^ ]*-bash32 ' "$CALLS" | tail -1 | cut -d: -f1)
+    first=$(grep -n '^docker run .*--name [^ ]*-bash32' "$CALLS" | head -1 | cut -d: -f1)
+    last=$(grep -n '^docker run .*--name [^ ]*-bash32' "$CALLS" | tail -1 | cut -d: -f1)
     c=$(grep -n '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS" | head -1 | cut -d: -f1)
     [ -n "$g" ] && [ -n "$first" ] && [ -n "$c" ] && [ "$g" -lt "$first" ] && [ "$last" -lt "$c" ]
   }
@@ -369,7 +369,7 @@ b32_fails() {
   [ "$status" -eq 0 ]
   order_ok
   grep -qE '^bash32 +rc=0 ' "$OUT/summary.txt"
-  [ "$(grep -c '^docker run .* --name [^ ]*-bash32 ' "$CALLS")" -eq 4 ]
+  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 4 ]
 }
 
 @test "bash32: any one of the four checks failing fails the gate, as bash32 rc=1" {
@@ -1077,7 +1077,7 @@ STUB
   BASH32_SLEEP=$HANG LINUX_GATE_TIMEOUT=$LIMIT gate topic "$OUT"
   [ "$status" -eq 1 ]
   grep -q '^bash32 check 1' "$CALLS"   # the hung step was reached
-  b=$(sed -n 's/^docker run .* --name \([^ ]*-bash32\) .*/\1/p' "$CALLS" | head -1)
+  b=$(sed -n 's/^docker run .*--name \([^ ]*-bash32\) .*/\1/p' "$CALLS" | head -1)
   [[ $b == crewkit-linux-gate-*-bash32 ]]
   [ "$(kills "$b")" -eq 2 ]
   grep -qE '^timeout +bash32 ' "$OUT/summary.txt"

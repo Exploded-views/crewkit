@@ -2,7 +2,7 @@
 # linux-gate.sh: the CI-equivalent run of a branch, on this machine, in a pinned Linux container.
 #
 #   tools/linux-gate.sh BRANCH OUTDIR [SPEC.json...]   gate BRANCH; logs and summary.txt in OUTDIR
-#   tools/linux-gate.sh --build-images                 build the gate's images from docker/
+#   tools/linux-gate.sh --build-images                 build the gate's images from docker/, and pull ci.yml's bash 3.2 image
 #
 # It clones BRANCH fresh from the source checkout (LINUX_GATE_SRC, default the main checkout of
 # the repository this script is in), with origin/main taken from that checkout.
@@ -18,7 +18,9 @@
 # secrets scan covers every ref the clone holds, so a leak on any other local branch of the source
 # checkout fails this gate too. LINUX_GATE_TOOLS (tests only) must be absolute. On INT, TERM or HUP,
 # and whenever it exits, the gate kills its named containers before it removes its work directory.
-# Then crewkit-ubuntu
+# Then install.sh under bash 3.2 (the bash32 step: ci.yml's bash32 job's four checks, in the image
+# pinned there, read from the gate's own ci.yml and never pulled at gate time: `--build-images`
+# pulls it; the clone mounted read-only, no network), and crewkit-ubuntu
 # (docker/crewkit-ubuntu.Dockerfile: ubuntu 24.04 by digest, as GitHub's ubuntu-latest) with no
 # network, as the caller's uid: the image's locale, the Python tests, the skills and workflow
 # lints, the bats suite, the perf budgets, and tools/mutate.py for each SPEC. FULL=1 adds
@@ -162,6 +164,16 @@ read_holds() {
 # step_name SPEC: the container step of a SPEC, `mutants-` and the spec without its .json (before any @KofN).
 step_name() { local n=${1/.json@/@}; echo "mutants-${n%.json}"; }
 
+# bash32_image: the bash 3.2 image reference, from the BASH32 line of the bash32 job in THIS checkout's
+# ci.yml (the gate's own copy, never the clone's): the one place the digest lives. Prints it; fails
+# unless it is bash:3.2 at a sha256 digest.
+bash32_image() {
+  local img
+  img=$(awk '/^  bash32:/ { j = 1; next } j && /^  [^ ]/ { j = 0 } j && $1 == "BASH32:" { print $2; exit }' "$root/.github/workflows/ci.yml" 2>/dev/null) || return 1
+  [[ $img =~ ^bash:3\.2@sha256:[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "$img"
+}
+
 if [[ ${1:-} == --holds ]]; then
   (($# == 2)) || usage
   [[ $2 != -* ]] || usage
@@ -186,7 +198,10 @@ if [[ ${1:-} == --build-images ]]; then
       -f "$root/docker/crewkit-ubuntu-amd64.Dockerfile" "$root/docker" &&
     docker build -t crewkit-kcov --build-arg BASE="$("$root/tools/coverage.sh" --pinned-image)" \
       -f "$root/docker/crewkit-kcov.Dockerfile" "$root/docker" || exit 1
-  echo "linux-gate: built crewkit-ubuntu, crewkit-ubuntu-amd64 and crewkit-kcov"
+  # The bash 3.2 image of ci.yml's bash32 job, pulled here and never at gate time (run_bash32 uses --pull never).
+  b32=$(bash32_image) || { echo "linux-gate: ci.yml has no pinned bash:3.2 image (BASH32 in the bash32 job)" >&2; exit 1; }
+  docker pull "$b32" || exit 1
+  echo "linux-gate: built crewkit-ubuntu, crewkit-ubuntu-amd64 and crewkit-kcov, and pulled $b32"
   exit 0
 fi
 (($# >= 2)) || usage
@@ -241,7 +256,7 @@ cleanup() {
   # running otherwise. A run that never reached docker (a refusal) makes no docker call here.
   local c
   if [[ -n $docker_used ]]; then
-    for c in "$name" "$name-kcov" "$name-covpy"; do timeout 60 docker kill "$c" >/dev/null 2>&1; done
+    for c in "$name" "$name-kcov" "$name-covpy" "$name-bash32"; do timeout 60 docker kill "$c" >/dev/null 2>&1; done
   fi
   rm -rf "$work"
 }
@@ -333,7 +348,7 @@ summary_failed() {
 }
 
 # MUTANTS_ONLY: the base run must be of this head and have passed, before anything runs.
-base_steps=("${full_steps[@]}" shellcheck scrub gitleaks)
+base_steps=("${full_steps[@]}" shellcheck scrub gitleaks bash32)
 if [[ -n $mutants_only ]]; then
   # One read: every check below runs on this copy, so the hash covers exactly the bytes checked.
   cp -- "$base" "$work/base.txt" || exit 1
@@ -462,6 +477,56 @@ run_kcov() {
   printf '%-28s rc=%s %4ss  %s\n' kcov "$rc" "$((SECONDS - t0))" "$(grep -E 'tests passed|failed' "$out/kcov.log" | tail -1)" | tee -a "$out/summary.txt"
 }
 
+# install.sh under bash 3.2, as ci.yml's bash32 job runs it: the same four checks, in the pinned image
+# (read from ci.yml, `bash32_image`) that must be local already (--build-images pulls it; nothing is
+# pulled here), offline and read-only, each container named and killed at the time limit. On the host
+# nothing of the branch runs: the clone is only mounted. rc is 0 only if all four checks pass.
+run_bash32() {
+  local t0=$SECONDS image bad=0 reasons='' dead='' tree=$work/bash32 b32out=$work/b32.out b32_rc=0 h t
+  docker_used=1
+  : > "$out/bash32.log"
+  # b32 WANT TREE CMD...: CMD in the image with TREE at /w; its output is in $b32out, its status in b32_rc.
+  b32() {
+    local want=$1 mount=$2; shift 2
+    limited bash32 docker run --name "$name-bash32" --pull never --rm --network none -v "$mount:/w:ro" -w /w "$image" "$@" > "$b32out" 2>&1 ||
+      { (($? == 1)) && kill_container "$name-bash32"; dead=1; return 0; }
+    b32_rc=$rc
+    cat "$b32out" >> "$out/bash32.log"
+    if ((b32_rc != want)); then bad=1; reasons+="bash32 $*: want exit $want, got $b32_rc"$'\n'; fi
+  }
+  if ! image=$(bash32_image); then
+    printf '%-28s rc=1  ci.yml has no pinned bash:3.2 image (BASH32 in the bash32 job)\n' bash32 | tee -a "$out/summary.txt"
+    return 0
+  fi
+  if ! timeout 60 docker image inspect "$image" > "$out/bash32.log" 2>&1; then
+    printf '%-28s rc=1  no local bash:3.2 image (tools/linux-gate.sh --build-images); not pulled\n' bash32 | tee -a "$out/summary.txt"
+    return 0
+  fi
+  b32 1 "$work/repo" bash ./install.sh
+  grep -qF 'the cli step needs bash 4.4 or newer' "$b32out" || { bad=1; reasons+="bash32: no cli refusal"$'\n'; }
+  for h in bitc gitleaks memsync herdr rtk plugins; do
+    grep -q "^$h:" "$b32out" || { bad=1; reasons+="bash32: no plan for $h"$'\n'; }
+  done
+  b32 0 "$work/repo" bash ./install.sh --only bitc --only gitleaks --only memsync --only herdr --only rtk --only plugins
+  b32 78 "$work/repo" bash bin/crewkit --version
+  # A copy of the head's tracked files (git archive: the host may be macOS) with the memsync pins.
+  rm -rf "$tree"
+  mkdir -p "$tree/pins"
+  git -C "$work/repo" archive --format=tar "$head" | tar -xf - -C "$tree" || { bad=1; reasons+="bash32: can't copy the tree"$'\n'; }
+  {
+    echo "MEMSYNC_URL=https://example.test/o/claude-utils/releases/download"
+    echo "MEMSYNC_TAG=v0.1.0"
+    for t in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+      echo "MEMSYNC_SHA256_$t=$(printf 'a%.0s' $(seq 64))"
+    done
+  } > "$tree/pins/memsync.env"
+  b32 0 "$tree" bash ./install.sh --only memsync
+  # A timeout wrote its own line (limited); no bash32 line then, so the end check names it missing.
+  [[ -z $dead ]] || return 0
+  printf '%s' "$reasons" >> "$out/bash32.log"
+  printf '%-28s rc=%s %4ss  %s\n' bash32 "$bad" "$((SECONDS - t0))" "$(tail -1 "$out/bash32.log")" | tee -a "$out/summary.txt"
+}
+
 run_container() {
   local s
   docker_used=1
@@ -511,6 +576,7 @@ run_floors() {
 cd "$work/repo" || exit 1
 run_native
 [[ ${FULL:-} == 1 ]] && run_kcov
+run_bash32
 run_container
 [[ ${FULL:-} == 1 ]] && { run_coverage_py; run_floors; }
 uptime | tee -a "$out/summary.txt"
@@ -519,7 +585,7 @@ uptime | tee -a "$out/summary.txt"
 # (the container stopped before it), an rc other than 0, or a scrub that isn't clean fails the gate.
 expected=("${cnames[@]}")
 [[ ${FULL:-} == 1 ]] && expected+=(kcov coverage-py floors)
-expected+=(shellcheck scrub gitleaks)
+expected+=(shellcheck scrub gitleaks bash32)
 failed=$(summary_failed "$out/summary.txt" "${expected[@]}")
 if [[ -n $failed ]]; then echo "linux-gate: failed: $failed"; exit 1; fi
 echo "linux-gate: every step passed ($branch $head)"

@@ -3,7 +3,7 @@ Run: python3 -m unittest -v tests.test_linux_gate_bash32
 Run: tests/run.sh tests/linux-gate.bats --filter 'bash32|build-images'
 (test names and results only; assertion texts trimmed)
 
-python3 -m unittest -v tests.test_linux_gate_bash32   (17 tests, 15 failing)
+python3 -m unittest -v tests.test_linux_gate_bash32   (18 tests, 16 failing)
 test_build_images_pulls_that_image ... FAIL
 test_ci_pins_the_image_in_the_bash32_job ... ok          (existing: ci.yml already pins it)
 test_each_run_is_named_pinned_offline_and_read_only ... FAIL
