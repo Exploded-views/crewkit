@@ -13,28 +13,48 @@
     },
     {
       "name": "the first script is not checked",
-      "old": "    for script in sorted(libexec.glob(\"crewkit-*\")):",
-      "new": "    for script in sorted(libexec.glob(\"crewkit-*\"))[1:]:"
+      "old": "    for script in scripts:",
+      "new": "    for script in scripts[1:]:"
     },
     {
       "name": "the last script is not checked",
-      "old": "    for script in sorted(libexec.glob(\"crewkit-*\")):",
-      "new": "    for script in sorted(libexec.glob(\"crewkit-*\"))[:-1]:"
+      "old": "    for script in scripts:",
+      "new": "    for script in scripts[:-1]:"
     },
     {
       "name": "a named script is exempt",
-      "old": "        if not script.is_file():\n            continue\n",
-      "new": "        if not script.is_file() or script.name == \"crewkit-zzz\":\n            continue\n"
+      "old": "glob(\"crewkit-*\") if f.is_file())",
+      "new": "glob(\"crewkit-*\") if f.is_file() and f.name != \"crewkit-zzz\")"
     },
     {
       "name": "a directory counts as a verb",
-      "old": "        if not script.is_file():\n            continue\n",
-      "new": "        if False:\n            continue\n"
+      "old": "glob(\"crewkit-*\") if f.is_file())",
+      "new": "glob(\"crewkit-*\"))"
     },
     {
       "name": "a group verb is named without its space",
-      "old": "if first in VERB_GROUPS and rest else",
-      "new": "if False else"
+      "old": "if first in groups and rest:",
+      "new": "if False:"
+    },
+    {
+      "name": "the groups are a fixed list, not read from bin/crewkit",
+      "old": "    groups = found.group(1).split(\"|\")\n",
+      "new": "    groups = [\"registry\", \"node\", \"holder\", \"owner\"]\n"
+    },
+    {
+      "name": "a dispatcher with no group line passes",
+      "old": "        err(dispatcher, \"no group line (`a|b)` before `script=$script-$2`) to read the verb groups from\")\n        return\n",
+      "new": "        return\n"
+    },
+    {
+      "name": "an unreachable hyphenated script passes as a one-word verb",
+      "old": "        elif rest:\n",
+      "new": "        elif False:\n"
+    },
+    {
+      "name": "a missing verb doc passes",
+      "old": "    if not doc.exists():\n",
+      "new": "    if False:\n"
     },
     {
       "name": "an entry for a longer word counts",

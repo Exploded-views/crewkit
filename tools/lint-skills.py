@@ -786,27 +786,47 @@ def check_conflict_markers():
                 err(path, f"conflict marker at line {n}; resolve the merge")
 
 
-VERB_GROUPS = ("registry", "node", "holder", "owner")   # bin/crewkit: these take a second word
+# bin/crewkit's dispatcher: the `a|b|c)` case that sets `script=$script-$2` is the verbs that take a
+# second word (the groups); every other verb is one word, and a hyphen is never part of a typed verb.
+GROUP_LINE = re.compile(r"^[ \t]+([a-z]+(?:\|[a-z]+)*)\)[ \t]*\n(?:[^\n]*\n)?[ \t]*script=\$script-\$2", re.M)
 
 
 def check_verb_docs():
     """Every libexec/crewkit-* script has an entry in the verb list of docs/crewkit.md (the `## Verbs`
     section): a bullet starting with `crewkit <words>`, where the words are the script's name after
-    `crewkit-` (a group's second word after a space: crewkit-node-report is `node report`). An entry
-    that says "added by a later change" is for a verb with no script yet, so a script with one fails."""
+    `crewkit-` (a group's second word after a space: crewkit-node-report is `node report`). The groups
+    are read from bin/crewkit; a hyphenated script whose first word is not a group can never be
+    reached. An entry that says "added by a later change" is for a verb with no script yet, so a
+    script with one fails."""
     libexec, doc = ROOT / "libexec", ROOT / "docs" / "crewkit.md"
-    if not libexec.is_dir() or not doc.exists():
+    scripts = sorted(f for f in libexec.glob("crewkit-*") if f.is_file()) if libexec.is_dir() else []
+    if not scripts:
         return
+    if not doc.exists():
+        err(doc, "libexec has crewkit-* scripts but docs/crewkit.md is missing")
+        return
+    dispatcher = ROOT / "bin" / "crewkit"
+    found = GROUP_LINE.search(dispatcher.read_text(encoding="utf-8")) if dispatcher.is_file() else None
+    if not found:
+        err(dispatcher, "no group line (`a|b)` before `script=$script-$2`) to read the verb groups from")
+        return
+    groups = found.group(1).split("|")
     section = re.search(r"^## Verbs\n(.*?)(?=^## |\Z)", doc.read_text(encoding="utf-8"), re.S | re.M)
     if not section:
         err(doc, "no `## Verbs` list; every libexec/crewkit-* script needs an entry in it")
         return
     bullets = [line for line in section.group(1).splitlines() if line.startswith("- `crewkit ")]
-    for script in sorted(libexec.glob("crewkit-*")):
-        if not script.is_file():
+    for script in scripts:
+        name = script.name[len("crewkit-"):]
+        first, _, rest = name.partition("-")
+        if first in groups and rest:
+            words = f"{first} {rest}"
+        elif rest:
+            err(doc, f"libexec/{script.name} is unreachable: bin/crewkit takes a second word only after "
+                     f"{', '.join(groups)}, and a verb has no hyphen")
             continue
-        first, _, rest = script.name[len("crewkit-"):].partition("-")
-        words = f"{first} {rest}" if first in VERB_GROUPS and rest else script.name[len("crewkit-"):]
+        else:
+            words = name
         entry = re.compile(r"^- `crewkit " + re.escape(words) + r"(?:[ `]|$)")
         lines = [line for line in bullets if entry.match(line)]
         if not lines:
