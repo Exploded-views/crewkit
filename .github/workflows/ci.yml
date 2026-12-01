@@ -114,7 +114,10 @@ jobs:
           - crewkit-owner-send.json@2of2
           - crewkit-pointer.json
           - crewkit-node-report.json
+          - crewkit-reach.json
           - crewkit-registry.json
+          - crewkit-status.json@1of2
+          - crewkit-status.json@2of2
           - crewkit-usersettings.json
           - crewkit-watchline.json
           - crewkit-watchline-cli.json

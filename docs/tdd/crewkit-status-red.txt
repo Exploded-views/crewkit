@@ -1,0 +1,29 @@
+# crewkit status (libexec/crewkit-status), the table and the crewkit.status/v1 document, before any of that code. RED: the new suite with no libexec/crewkit-status, so bin/crewkit answers "unknown verb" (64) and 23 of the 24 tests fail on their first assertion about the output or the exit status. The fixtures (join_homebox, as_spoke, the ssh stall toggle, herdr agent get and --machine in the per-session stub) already work: every test gets as far as `crewkit status`. The usage test (21) passes at once, because an unknown verb is also 64 with nothing on stdout; it is held by the mutants once the verb exists. The hostile-text test is in this suite only: tests/injection.bats does not exist yet.
+$ bats tests/crewkit-status.bats
+1..24
+not ok 1 shows laptop, homebox and the bridge-only client spoke
+not ok 2 an unreachable node shows its last report, its age and unreachable
+not ok 3 an unreachable sync repo still prints, noting the last sync age
+not ok 4 a failed push keeps the commit and the next status pushes it
+not ok 5 a timestamp-only change is not committed within sync_min_seconds
+not ok 6 a non-holder shows synced state and makes no ssh calls
+not ok 7 the client spoke is probed for its status word only
+not ok 8 a bridge that cannot be probed shows unreachable, and the run still exits 0
+not ok 9 --json validates against crewkit.status/v1, one entry per node and bridge-only row
+not ok 10 reach appears only on the hub (the machine with nodes.* settings), never in the sync repo, a report or a spoke's output
+not ok 11 a client node with nodes.<name>.machine set has reach.herdr_machine null
+not ok 12 a machine that is not a codename is null in reach
+not ok 13 hostile pane titles, agent names and outbox lines never reach --json or the table
+not ok 14 a report from the future shows age 0s
+not ok 15 a report that names another node is unreachable and stores nothing
+not ok 16 a bad registry.report_timeout_seconds is one line and 78, before any pull, with several nodes
+not ok 17 a pull that stalls is stopped after 3 x the timeout, by its own process group, and the node is unreachable
+not ok 18 a reply over 1 MiB is unreachable, report too large; one of exactly 1 MiB is taken
+not ok 19 at most 4 pulls run at once
+not ok 20 NODE shows and pulls that node only
+ok 21 usage: an unknown option, two nodes, a bad name and a node that is not here are 64, with nothing on stdout
+not ok 22 no registry and no nodes.* setting is 78; with --json too
+not ok 23 no registry but nodes.* settings: the table shows the bridge rows; --json is 78
+not ok 24 a holder with remote nodes and no report key says so and pulls nothing
+
+# Note: in the GREEN commit test 17 was renamed "a pull that stalls is stopped after 3 x the timeout, with everything it started, and the node is unreachable" (the job is stopped with its process tree, by exact PIDs from one snapshot of the process table, not by a process group: bash's job control races on macOS and prints a setpgid error), and the tests that name the bridge setting of a registry node, a node with a node_id, a push still pending, and lock_wait_seconds on a spoke were added to tests 1, 4 and 16, each held by a mutant.
