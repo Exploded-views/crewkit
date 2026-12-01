@@ -281,6 +281,10 @@ for line in open(sys.argv[1]):
   run bash -c 'exec "$0" <&-' "$BRIDGE"
   [ "$status" -eq 0 ]
   [ "$output" = "shown" ]
+  # not every system leaves the interpreter without a stdin for a closed descriptor, so say it directly
+  run python3 -c 'import runpy, sys; sys.stdin = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$BRIDGE"
+  [ "$status" -eq 0 ]
+  [ "$output" = "shown" ]
   python3 -c 'print("[" * 200000)' > "$BATS_TEST_TMPDIR/deep"
   run "$BRIDGE" < "$BATS_TEST_TMPDIR/deep"
   [ "$status" -eq 0 ]
