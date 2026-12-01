@@ -1,12 +1,13 @@
 """Tests for tools/ci-scope.py: the scope job's decision (see docs/testing.md, "Trimming the
 hosted CI").
 
-It writes two outputs to $GITHUB_OUTPUT: `scope` (draft, docs or full) and `install` (true or
-false). A push is always full with install; a draft pull request is draft; a pull request whose
-every changed path is a Markdown file under docs/ that no tracked file under tests/, tools/ or
-.github/ names is docs; the rest is full. `install` is true when the change could affect the
-install.sh mutation check. Any error fails closed (full, true, exit 0). The tests build their own
-temporary git repositories; nothing here reads a real path.
+It writes two outputs to $GITHUB_OUTPUT: `scope` (draft or full) and `install` (true or false).
+A push is always full with install; a draft pull request is draft; every other pull request is
+full (there is no docs scope: a change that touches only docs/ is full too). `install` is true
+when the change could affect the install.sh mutation check (including a change to ci.yml, which
+defines that job). Any error fails closed (full, true, exit 0). The scope job runs the BASE
+commit's copy of the script, never the pull request's own (the ScopeStep tests run the real
+ci.yml step). The tests build their own temporary git repositories; nothing here reads a real path.
 """
 import importlib.util
 import os
@@ -131,69 +132,58 @@ class Events(unittest.TestCase):
         self.assertEqual(out["scope"], "full")
 
 
-class Docs(unittest.TestCase):
+class NoDocsScope(unittest.TestCase):
+    """There is no docs scope: what used to be docs-only is full, whatever the pages are named by."""
     BASE = {"docs/a.md": "a\n", "docs/b.md": "b\n", "tests/t.py": "nothing here\n"}
 
-    def test_every_path_a_markdown_file_under_docs_is_docs(self):
-        self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n", "docs/sub/c.md": "c\n"}), ("docs", "false"))
+    def test_a_run_that_would_have_been_docs_only_is_now_full(self):
+        self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n", "docs/sub/c.md": "c\n"}), ("full", "false"))
 
-    def test_a_deleted_docs_file_is_still_docs(self):
-        self.assertEqual(decide(self.BASE, {"docs/a.md": None}), ("docs", "false"))
+    def test_a_deleted_docs_file_is_full(self):
+        self.assertEqual(decide(self.BASE, {"docs/a.md": None}), ("full", "false"))
 
-    def test_one_other_path_makes_it_full(self):
+    def test_one_other_path_is_full_too(self):
         self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n", "README.md": "new\n"}), ("full", "false"))
         self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n", "tools/x.py": "x\n"}), ("full", "false"))
 
     def test_a_docs_path_that_is_not_markdown_is_full(self):
         self.assertEqual(decide(self.BASE, {"docs/a.txt": "t\n"}), ("full", "false"))
-        self.assertEqual(decide(self.BASE, {"docs/a.md.sh": "t\n"}), ("full", "false"))
-
-    def test_a_markdown_path_that_is_not_under_docs_is_full(self):
-        for path in ("README.md", "notdocs/a.md", "docsx/a.md", "docs.md", "sub/docs/a.md"):
-            self.assertEqual(decide(self.BASE, {path: "x\n"}), ("full", "false"), path)
 
     def test_a_docs_path_a_tracked_test_file_names_is_full(self):
-        for where in ("tests/t.py", "tests/sub/x.bats", "tools/x.py", ".github/workflows/ci.yml"):
+        for where in ("tests/t.py", "tools/x.py", ".github/workflows/other.yml"):
             base = {**self.BASE, where: "reads docs/a.md here\n"}
             self.assertEqual(decide(base, {"docs/a.md": "new\n"}), ("full", "false"), where)
 
-    def test_a_file_outside_tests_tools_and_github_naming_it_does_not_count(self):
+    def test_a_docs_path_nothing_names_is_full(self):
         base = {**self.BASE, "README.md": "see docs/a.md\n", "lib/x.sh": "docs/a.md\n"}
-        self.assertEqual(decide(base, {"docs/a.md": "new\n"}), ("docs", "false"))
+        self.assertEqual(decide(base, {"docs/a.md": "new\n"}), ("full", "false"))
 
-    def test_the_naming_is_read_at_head_so_a_file_the_change_adds_counts(self):
-        self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n", "tests/new.py": "docs/a.md\n"}), ("full", "false"))
-
-    def test_naming_only_one_of_several_docs_paths_is_full(self):
-        base = {**self.BASE, "tools/x.py": "docs/b.md\n"}
-        self.assertEqual(decide(base, {"docs/a.md": "new\n", "docs/b.md": "new\n"}), ("full", "false"))
-
-    def test_a_repository_with_no_tests_tools_or_github_directory_still_decides(self):
-        self.assertEqual(decide({"docs/a.md": "a\n"}, {"docs/a.md": "new\n"}), ("docs", "false"))
+    def test_a_repository_with_no_tests_tools_or_github_directory_is_full(self):
+        self.assertEqual(decide({"docs/a.md": "a\n"}, {"docs/a.md": "new\n"}), ("full", "false"))
 
     def test_an_empty_diff_is_full(self):
         root, b, h = make_repo({}, {})
         r, out = run_scope(root, base=h, head=h)
         self.assertEqual((r.returncode, out["scope"], out["install"]), (0, "full", "false"))
 
-    def test_paths_with_spaces_and_non_ascii_names_are_read_whole(self):
-        change = {"docs/my guide.md": "x\n", "docs/café ünïcode.md": "x\n"}
-        self.assertEqual(decide(self.BASE, change), ("docs", "false"))
+    def test_paths_with_spaces_non_ascii_and_newlines_are_read_whole_and_full(self):
+        for change in ({"docs/my guide.md": "x\n", "docs/café ünïcode.md": "x\n"}, {"docs/café.md": "x\n"},
+                       {"docs/two\nlines.md": "x\n"}, {"docs/a.md": "n\n", "café.sh": "x\n"}):
+            self.assertEqual(decide(self.BASE, change), ("full", "false"), change)
 
-    def test_a_non_ascii_name_is_not_read_as_a_quoted_path(self):
-        # With line splitting and quoted paths ("docs/caf\303\251.md") the name would not start with docs/.
-        self.assertEqual(decide(self.BASE, {"docs/café.md": "x\n"}), ("docs", "false"))
-
-    def test_a_non_ascii_non_docs_name_is_full(self):
-        self.assertEqual(decide(self.BASE, {"docs/a.md": "n\n", "café.sh": "x\n"}), ("full", "false"))
-
-    def test_a_docs_name_with_a_newline_is_full(self):
-        self.assertEqual(decide(self.BASE, {"docs/two\nlines.md": "x\n"}), ("full", "false"))
-
-    def test_a_rename_out_of_a_code_file_into_docs_is_full(self):
+    def test_a_rename_between_code_and_docs_is_full(self):
         base = {**self.BASE, "tools/x.py": "code\n"}
-        scope, _ = decide(base, {}, moves=[("tools/x.py", "docs/x.md")])
-        self.assertEqual(scope, "full")
+        self.assertEqual(decide(base, {}, moves=[("tools/x.py", "docs/x.md")])[0], "full")
+
+    def test_a_pull_request_never_gets_a_scope_other_than_draft_or_full(self):
+        for change in ({"docs/a.md": "new\n"}, {"docs/a.md": None}, {"README.md": "x\n"}, {}):
+            for draft in ("false", "true"):
+                self.assertIn(decide(self.BASE, change, draft=draft)[0], ("draft", "full"), (change, draft))
+
+    def test_the_script_has_no_docs_classification_left(self):
+        mod = load()
+        for name in ("is_doc", "is_named", "NAMING_DIRS"):
+            self.assertFalse(hasattr(mod, name), name)
 
 
 class Install(unittest.TestCase):
@@ -204,8 +194,19 @@ class Install(unittest.TestCase):
 
     def test_each_install_path_turns_install_on(self):
         for path in ("install.sh", "pins/gitleaks.env", "pins/new-tool.env", "pins/sub/x", "tools/mutate.sh",
-                     "tools/get-bats.sh", "tools/heavy_lock.py", "tests/install.bats", "tests/helpers.bash"):
+                     "tools/get-bats.sh", "tools/heavy_lock.py", "tests/install.bats", "tests/helpers.bash",
+                     ".github/workflows/ci.yml"):
             self.assertEqual(decide(self.BASE, {path: "changed\n"}), ("full", "true"), path)
+
+    def test_a_change_to_ci_yml_alone_turns_install_on_because_it_defines_the_install_job(self):
+        self.assertEqual(decide(self.BASE, {".github/workflows/ci.yml": "jobs:\n"}), ("full", "true"))
+        self.assertEqual(decide({**self.BASE, ".github/workflows/ci.yml": "a\n"}, {".github/workflows/ci.yml": None}),
+                         ("full", "true"))
+
+    def test_only_ci_yml_among_the_workflows_turns_install_on(self):
+        for path in (".github/workflows/other.yml", ".github/workflows/ci.yaml", ".github/workflows/sub/ci.yml",
+                     "ci.yml", ".github/ci.yml"):
+            self.assertEqual(decide(self.BASE, {path: "changed\n"}), ("full", "false"), path)
 
     def test_every_file_install_bats_loads_is_listed(self):
         mod = load()
@@ -227,8 +228,8 @@ class Install(unittest.TestCase):
                      "pinsx/a.env", "pins.txt", "install.shx"):
             self.assertEqual(decide(self.BASE, {path: "changed\n"}), ("full", "false"), path)
 
-    def test_a_docs_scope_never_turns_install_on(self):
-        self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n"}), ("docs", "false"))
+    def test_a_docs_only_change_leaves_install_off(self):
+        self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n"}), ("full", "false"))
 
     def test_an_install_path_among_docs_paths_is_full_with_install(self):
         self.assertEqual(decide(self.BASE, {"docs/a.md": "new\n", "install.sh": "c\n"}), ("full", "true"))
@@ -321,6 +322,116 @@ class FailClosed(unittest.TestCase):
         r, out = run_scope(root, base=UNKNOWN_SHA, head=h)
         self.assertNotEqual(out.get("scope"), "docs")
         self.assertEqual(out.get("install"), "true")
+
+
+CI_YML = ROOT / ".github" / "workflows" / "ci.yml"
+# The scope job's own tool as it stands at the base commit of a test repository.
+REAL_TOOL = SCRIPT.read_text(encoding="utf-8")
+# A pull request's own copy of the tool that, if it were ever run, would write a different decision.
+PLANTED_TOOL = ("import os\n"
+                "open(os.environ['GITHUB_OUTPUT'], 'a').write('scope=draft\\ninstall=false\\n')\n")
+
+
+def scope_step_script():
+    """The `run: |` block of the scope job's step (id: scope) in ci.yml, dedented."""
+    lines = CI_YML.read_text(encoding="utf-8").splitlines()
+    ids = [i for i, l in enumerate(lines) if l.strip() == "id: scope"]
+    if len(ids) != 1:
+        raise AssertionError("ci.yml has no single step with `id: scope`")
+    run = next((i for i in range(ids[0], len(lines)) if re.match(r"^\s*run:\s*\|\s*$", lines[i])), None)
+    if run is None or run - ids[0] > 12:
+        raise AssertionError("the scope step does not have a `run: |` block")
+    indent = len(lines[run]) - len(lines[run].lstrip())
+    body = []
+    for line in lines[run + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line[indent + 2:] if line.strip() else "")
+    return "\n".join(body) + "\n"
+
+
+def run_step(cwd, event="pull_request", draft="false", base="", head=""):
+    """Run ci.yml's scope step the way a runner does (bash -e). -> (process, outputs, RUNNER_TEMP)."""
+    runner_temp = pathlib.Path(tempfile.mkdtemp())
+    out = pathlib.Path(tempfile.mkdtemp()) / "github-output"
+    out.write_text("")
+    env = {k: v for k, v in os.environ.items() if k not in ("EVENT", "DRAFT", "BASE", "HEAD", "GITHUB_OUTPUT")}
+    env.update(GIT_ENV)
+    env.update(EVENT=event, DRAFT=draft, BASE=base, HEAD=head, RUNNER_TEMP=str(runner_temp), GITHUB_OUTPUT=str(out))
+    r = subprocess.run(["bash", "-e", "-c", scope_step_script()], cwd=cwd, env=env, capture_output=True, text=True)
+    lines = out.read_text().splitlines()
+    return r, lines, runner_temp
+
+
+class ScopeStep(unittest.TestCase):
+    """The scope job runs the BASE commit's copy of tools/ci-scope.py, never the pull request's own,
+    and falls back to full and install when it can't."""
+
+    BASE = {"tools/ci-scope.py": REAL_TOOL, "docs/a.md": "a\n"}
+
+    def assertFallback(self, r, lines, reason=None):
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(lines, ["scope=full", "install=true"], r.stdout)
+        self.assertIn("ci-scope", r.stdout)
+        if reason:
+            self.assertIn(reason, r.stdout)
+
+    def test_a_push_writes_full_and_install_without_running_any_script(self):
+        r, lines, _ = run_step(tempfile.mkdtemp(), event="push")  # no repository, no script
+        self.assertFallback(r, lines)
+
+    def test_any_event_that_is_not_a_pull_request_writes_full_and_install(self):
+        for event in ("workflow_dispatch", "schedule", ""):
+            r, lines, _ = run_step(tempfile.mkdtemp(), event=event, draft="true")
+            self.assertFallback(r, lines)
+
+    def test_a_pull_request_runs_the_base_commits_copy_and_takes_its_decision(self):
+        for change, want in (({"install.sh": "x\n"}, ["scope=full", "install=true"]),
+                             ({"README.md": "x\n"}, ["scope=full", "install=false"]),
+                             ({"docs/a.md": "new\n"}, ["scope=full", "install=false"])):
+            root, b, h = make_repo(self.BASE, change)
+            r, lines, _ = run_step(root, base=b, head=h)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(lines, want, change)
+
+    def test_a_draft_pull_request_is_decided_by_the_base_commits_copy(self):
+        root, b, h = make_repo(self.BASE, {"README.md": "x\n"})
+        r, lines, _ = run_step(root, draft="true", base=b, head=h)
+        self.assertEqual((r.returncode, lines), (0, ["scope=draft", "install=false"]), r.stdout + r.stderr)
+
+    def test_the_base_copy_is_written_under_runner_temp_and_the_checkouts_copy_is_not_run(self):
+        root, b, h = make_repo(self.BASE, {"README.md": "x\n", "tools/ci-scope.py": PLANTED_TOOL})
+        r, lines, runner_temp = run_step(root, base=b, head=h)
+        self.assertEqual((r.returncode, lines), (0, ["scope=full", "install=false"]), r.stdout + r.stderr)
+        self.assertEqual((root / "tools" / "ci-scope.py").read_text(), PLANTED_TOOL)  # head's copy is the planted one
+        kept = [p for p in runner_temp.rglob("*") if p.is_file()]
+        self.assertEqual([p.read_text() for p in kept], [REAL_TOOL])
+
+    def test_a_pull_request_that_rewrites_the_tool_cannot_pick_its_own_scope(self):
+        root, b, h = make_repo(self.BASE, {"tools/ci-scope.py": PLANTED_TOOL, "install.sh": "x\n"})
+        r, lines, _ = run_step(root, base=b, head=h)
+        self.assertEqual(lines, ["scope=full", "install=true"], r.stdout + r.stderr)
+
+    def test_a_base_without_the_script_writes_full_and_install_and_says_why(self):
+        root, b, h = make_repo({"docs/a.md": "a\n"}, {"tools/ci-scope.py": PLANTED_TOOL})
+        r, lines, _ = run_step(root, base=b, head=h)
+        self.assertFallback(r, lines, "tools/ci-scope.py")
+
+    def test_a_missing_or_malformed_base_writes_full_and_install_and_says_why(self):
+        root, b, h = make_repo(self.BASE, {"README.md": "x\n"})
+        for base in ("", "main", b[:12], b.upper(), b + "0", b[:-1] + "g"):
+            r, lines, _ = run_step(root, base=base, head=h)
+            self.assertFallback(r, lines, "BASE")
+
+    def test_a_base_that_names_no_object_writes_full_and_install(self):
+        root, b, h = make_repo(self.BASE, {"README.md": "x\n"})
+        r, lines, _ = run_step(root, base=UNKNOWN_SHA, head=h)
+        self.assertFallback(r, lines)
+
+    def test_the_fallback_writes_each_output_once_and_nothing_else(self):
+        root, b, h = make_repo({"docs/a.md": "a\n"}, {"README.md": "x\n"})
+        r, lines, _ = run_step(root, base=b, head=h)
+        self.assertEqual(sorted(lines), ["install=true", "scope=full"])
 
 
 if __name__ == "__main__":

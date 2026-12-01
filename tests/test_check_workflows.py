@@ -256,7 +256,6 @@ class CheckWorkflows(unittest.TestCase):
 
     SCOPE_GUARDS = {
         "full": "if: ${{ needs.scope.outputs.scope == 'full' }}",
-        "not-docs": "if: ${{ needs.scope.outputs.scope != 'docs' }}",
         "install": "if: ${{ needs.scope.outputs.install == 'true' }}",
         "private-full": "if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}",
         "private": "if: ${{ !github.event.repository.private }}",
@@ -277,9 +276,11 @@ class CheckWorkflows(unittest.TestCase):
         text += "  stepif:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n        " + \
                 self.SCOPE_GUARDS["full"] + "\n"
         text += "  other:\n    if: ${{ needs.scope.outputs.scope == 'docs' }}\n    runs-on: ubuntu-latest\n"
-        text += "  quoted:\n    if: \"${{ needs.scope.outputs.scope != 'docs' }}\"\n    runs-on: ubuntu-latest\n"
+        text += "  quoted:\n    if: \"${{ needs.scope.outputs.scope == 'full' }}\"\n    runs-on: ubuntu-latest\n"
+        # The docs scope is gone: the not-docs form is no guard at all.
+        text += "  notdocs:\n    if: ${{ needs.scope.outputs.scope != 'docs' }}\n    runs-on: ubuntu-latest\n"
         got = self.load().job_guards(text.splitlines())
-        self.assertEqual(got, {f"job-{k}": k for k in self.SCOPE_GUARDS} | {"quoted": "not-docs"})
+        self.assertEqual(got, {f"job-{k}": k for k in self.SCOPE_GUARDS} | {"quoted": "full"})
 
     def test_job_guards_refuses_a_job_key_it_cannot_follow(self):
         with self.assertRaises(ValueError):
@@ -297,9 +298,72 @@ class CheckWorkflows(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_macos_with_only_a_scope_guard_fails(self):
-        for kind in ("full", "not-docs", "install"):
+        for kind in ("full", "install"):
             self.assertFails(self.guard(self.MAC, line="    " + self.SCOPE_GUARDS[kind] + "\n"),
                              "github.event.repository.private")
+
+    # The scope job decides what a pull request runs, so a pull request must not decide it for itself:
+    # the job runs the BASE commit's tools/ci-scope.py (git show into $RUNNER_TEMP, then python3 -I).
+    BASE_RUN = ('git show "$BASE:tools/ci-scope.py" > "$RUNNER_TEMP/ci-scope.py"\n'
+                '          python3 -I "$RUNNER_TEMP/ci-scope.py"\n')
+    BASE_COPY = "base commit's copy"
+
+    def scoped(self, run=BASE_RUN, extra_step=""):
+        job = ("  scope:\n    runs-on: ubuntu-latest\n    steps:\n"
+               f"      - uses: actions/checkout@{SHA}\n"
+               "      - name: scope and install (tools/ci-scope.py)\n"
+               "        id: scope\n"
+               "        # tools/ci-scope.py: the base's copy runs, never this checkout's\n"
+               f"        run: |\n          {run}{extra_step}")
+        return GOOD + job
+
+    def test_a_scope_job_that_runs_the_base_commits_copy_passes(self):
+        r = self.run_on(self.scoped())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_scope_job_that_runs_the_checkouts_copy_fails(self):
+        for cmd in ("python3 tools/ci-scope.py", "python3 -I tools/ci-scope.py", "python3 ./tools/ci-scope.py",
+                    "./tools/ci-scope.py", 'python3 "tools/ci-scope.py"', "bash -c 'python3 tools/ci-scope.py'"):
+            self.assertFails(self.scoped(cmd + "\n"), self.BASE_COPY)
+
+    def test_a_scope_job_that_runs_the_checkouts_copy_after_the_base_copy_fails(self):
+        self.assertFails(self.scoped(extra_step="          python3 tools/ci-scope.py\n"), self.BASE_COPY)
+
+    def test_the_checkouts_copy_run_in_any_other_job_fails_too(self):
+        text = self.scoped().replace("      - run: echo hi\n", "      - run: python3 tools/ci-scope.py\n", 1)
+        self.assertIn("python3 tools/ci-scope.py", text)
+        self.assertFails(text, self.BASE_COPY)
+
+    def test_a_scope_job_without_git_show_of_the_base_copy_fails(self):
+        for cmd in ('python3 -I "$RUNNER_TEMP/ci-scope.py"\n',
+                    'git show "HEAD:tools/ci-scope.py" > "$RUNNER_TEMP/ci-scope.py"\n'
+                    '          python3 -I "$RUNNER_TEMP/ci-scope.py"\n',
+                    'git show "$BASE:tools/other.py" > "$RUNNER_TEMP/ci-scope.py"\n'
+                    '          python3 -I "$RUNNER_TEMP/ci-scope.py"\n',
+                    'git show "$BASE:tools/ci-scope.py" > "$RUNNER_TEMP/ci-scope.py"\n'):
+            self.assertFails(self.scoped(cmd), self.BASE_COPY)
+
+    def test_a_scope_job_that_runs_the_copy_without_dash_i_fails(self):
+        run = 'git show "$BASE:tools/ci-scope.py" > "$RUNNER_TEMP/ci-scope.py"\n          python3 "$RUNNER_TEMP/ci-scope.py"\n'
+        self.assertFails(self.scoped(run), "-I")
+
+    def test_the_scope_job_findings_name_the_file_and_a_line(self):
+        r = self.run_on(self.scoped("python3 tools/ci-scope.py\n"))
+        self.assertRegex(r.stdout, r"ci\.yml:\d+:")
+
+    def test_a_comment_or_step_name_naming_the_script_is_fine(self):
+        self.assertIn("# tools/ci-scope.py", self.scoped())
+        self.assertIn("name: scope and install (tools/ci-scope.py)", self.scoped())
+        self.assertEqual(self.run_on(self.scoped()).returncode, 0)
+
+    def test_a_workflow_with_no_scope_job_and_no_script_needs_nothing(self):
+        self.assertEqual(self.run_on(GOOD).returncode, 0)
+
+    def test_the_real_ci_yml_scope_job_runs_the_base_commits_copy(self):
+        real = (pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml").read_text()
+        self.assertIn('git show "$BASE:tools/ci-scope.py"', real)
+        self.assertIn("python3 -I", real)
+        self.assertNotIn("run: python3 tools/ci-scope.py", real)
 
     def test_no_workflows_is_a_usage_error(self):
         d = pathlib.Path(tempfile.mkdtemp())

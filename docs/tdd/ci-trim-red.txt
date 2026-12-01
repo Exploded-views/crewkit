@@ -87,3 +87,46 @@ FAIL: CheckWorkflows.test_macos_with_the_private_and_full_guard_passes
 
 Ran 144 tests
 FAILED (failures=54, errors=7)
+
+# Addendum, the port-fix round: the docs scope is dropped, the scope job runs the base commit's copy
+# of tools/ci-scope.py, and a change to ci.yml turns install on. Per-test results only; these fail
+# against the tools and ci.yml of the first GREEN commit.
+
+tests.test_ci_scope
+FAIL: ScopeStep.test_a_push_writes_full_and_install_without_running_any_script
+FAIL: ScopeStep.test_any_event_that_is_not_a_pull_request_writes_full_and_install
+FAIL: ScopeStep.test_a_pull_request_runs_the_base_commits_copy_and_takes_its_decision
+FAIL: ScopeStep.test_a_draft_pull_request_is_decided_by_the_base_commits_copy
+FAIL: ScopeStep.test_the_base_copy_is_written_under_runner_temp_and_the_checkouts_copy_is_not_run
+FAIL: ScopeStep.test_a_pull_request_that_rewrites_the_tool_cannot_pick_its_own_scope
+FAIL: ScopeStep.test_a_base_without_the_script_writes_full_and_install_and_says_why
+FAIL: ScopeStep.test_a_missing_or_malformed_base_writes_full_and_install_and_says_why
+FAIL: ScopeStep.test_a_base_that_names_no_object_writes_full_and_install
+FAIL: ScopeStep.test_the_fallback_writes_each_output_once_and_nothing_else
+FAIL: NoDocsScope.test_a_run_that_would_have_been_docs_only_is_now_full
+FAIL: NoDocsScope.test_a_deleted_docs_file_is_full
+FAIL: NoDocsScope.test_a_docs_path_nothing_names_is_full
+FAIL: NoDocsScope.test_a_repository_with_no_tests_tools_or_github_directory_is_full
+FAIL: NoDocsScope.test_paths_with_spaces_non_ascii_and_newlines_are_read_whole_and_full
+FAIL: NoDocsScope.test_a_pull_request_never_gets_a_scope_other_than_draft_or_full
+FAIL: NoDocsScope.test_the_script_has_no_docs_classification_left
+FAIL: Install.test_each_install_path_turns_install_on (ci.yml is now one of the paths)
+FAIL: Install.test_a_change_to_ci_yml_alone_turns_install_on_because_it_defines_the_install_job
+FAIL: Install.test_a_docs_only_change_leaves_install_off
+
+tests.test_ci_ok
+FAIL: CiOkScope.test_docs_is_an_unknown_scope_and_fails
+FAIL: CiOkScope.test_docs_is_refused_by_the_real_ci_yml_too
+FAIL: CiOkScope.test_an_unknown_or_empty_scope_output_fails (the value docs)
+FAIL: CiOkScope.test_the_shell_job_has_no_scope_guard_in_the_real_ci_yml_and_runs_on_a_full_scope
+
+tests.test_check_workflows
+FAIL: CheckWorkflows.test_a_scope_job_that_runs_the_checkouts_copy_fails
+FAIL: CheckWorkflows.test_a_scope_job_that_runs_the_checkouts_copy_after_the_base_copy_fails
+FAIL: CheckWorkflows.test_the_checkouts_copy_run_in_any_other_job_fails_too
+FAIL: CheckWorkflows.test_a_scope_job_without_git_show_of_the_base_copy_fails
+FAIL: CheckWorkflows.test_a_scope_job_that_runs_the_copy_without_dash_i_fails
+FAIL: CheckWorkflows.test_the_scope_job_findings_name_the_file_and_a_line
+FAIL: CheckWorkflows.test_job_guards_names_each_job_with_its_guard_form (the not-docs form is no guard)
+FAIL: CheckWorkflows.test_the_real_ci_yml_scope_job_runs_the_base_commits_copy
+ok: CiOkScope.test_a_not_docs_guard_is_no_longer_a_guard_that_allows_a_skip (the old ci-ok already refuses it; held by a mutant)
