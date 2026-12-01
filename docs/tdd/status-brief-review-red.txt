@@ -1,0 +1,165 @@
+RED record: tests/status-brief.bats after the Opus review (CHANGES REQUESTED) and the automated security review,
+before the fixes. 62 tests: 48 pass (the 38 earlier ones plus new regression and mutant-killer tests that
+the tool already satisfies) and 14 fail, each for the intended reason: the fixture was not tracked by git
+(the root .gitignore ignores denylist.txt, so it is renamed deny-terms.txt), POSIX classes and word anchors
+were read as Python regex, a non-compiling denylist line was used as a literal, redaction was applied term
+by term so a shorter term broke a longer one, symlinked containment subdirectories were skipped, an outputs
+entry could overwrite an input, and bad numbers, lone surrogates and out-of-range times gave a traceback
+instead of a refusal.
+
+1..62
+ok 1 the page has every section, in order, and the configured title
+ok 2 notes are the dash bullets only
+ok 3 the queue splits: the urgent line is stripped of its tag, the rest wait on the owner
+ok 4 only items with status needs you are listed, with ask or next and the how as code
+ok 5 the projects table has one row per project
+ok 6 activity is the last lines of each file that match the line pattern, file by file
+ok 7 activity_lines limits the lines taken from each file
+ok 8 no deny term from either source survives anywhere in the page
+ok 9 a denylist term and a containment term are redacted in each field, in any letter case
+ok 10 the class suffix on a denylist line is not part of the pattern, and comments are not patterns
+ok 11 html metacharacters are escaped in each field
+ok 12 a term that is redacted and one that needs escaping in the same string both hold
+ok 13 the header shows the update time in the config zone and the next update at the set minute
+ok 14 a different offset, label and minute change the header
+ok 15 without a time argument the tool still builds, and the header has its shape
+ok 16 two outputs are both written with identical content, and nothing else is left behind
+ok 17 a success leaves no temp file beside the output
+ok 18 relative paths resolve against the config directory, not the working directory
+ok 19 an absent optional source renders a None. item
+ok 20 an absent activity file renders None. when no listed file exists
+ok 21 a missing denylist is refused and nothing is written
+ok 22 an unreadable denylist is refused and nothing is written
+ok 23 an empty denylist is refused and nothing is written
+ok 24 a denylist of only comments and blanks is refused and nothing is written
+ok 25 a missing containment_dir is refused and nothing is written
+ok 26 an unreadable containment_dir is refused and nothing is written
+ok 27 a refusal leaves a pre-existing output untouched
+ok 28 a refusal with two outputs writes neither, and leaves a pre-existing one alone
+ok 29 a missing config key is refused, naming the key
+ok 30 a key of the wrong type is refused, naming the key
+ok 31 a next_update_minute outside 0 to 59 is refused
+ok 32 an output list with a non-string entry is refused
+ok 33 an items file that is not valid JSON is refused, without its contents
+ok 34 an unreadable items file is refused and nothing is written
+ok 35 a config that is not JSON is refused
+ok 36 a missing config file is refused
+ok 37 an output path outside the config directory is fine when its directory exists
+ok 38 an unusable bad time argument is refused and nothing is written
+not ok 39 the denylist fixture is tracked by git, not ignored
+# (in test file tests/status-brief.bats, line 486)
+#   `git -C "$REPO" ls-files --error-unmatch tests/fixtures/status-brief/deny-terms.txt' failed
+# error: pathspec 'tests/fixtures/status-brief/deny-terms.txt' did not match any file(s) known to git
+# Did you forget to 'git add'?
+not ok 40 POSIX bracket classes and word anchors in a denylist line redact as in ERE
+# (in test file tests/status-brief.bats, line 500)
+#   `[[ $PAGE == *"<li>x [redacted] y</li>"* ]] || { echo "$pat on $text: not redacted"; return 1; }' failed
+# zq[[:space:]]x on zq x: not redacted
+ok 41 POSIX classes and word anchors do not over-match
+not ok 42 a denylist line that does not compile is refused, naming the denylist, with no output
+# (in test file tests/status-brief.bats, line 523)
+#   `refused denylist || { echo "line: $pat"; return 1; }' failed
+# message:
+# line: zq[abc
+not ok 43 a non-compiling denylist line is refused even when other lines are fine
+# (in test file tests/status-brief.bats, line 531)
+#   `[ "$status" -eq 2 ]' failed
+not ok 44 overlapping and nested terms redact in full, from either source
+# (in test file tests/status-brief.bats, line 557)
+#   `[[ $PAGE == *"<li>[redacted]</li>"* ]] || { echo "$deny / $contain on $text: $(printf '%s' "$PAGE" | grep -o '<li>[^<]*</li>' | head -1)"; return 1; }' failed
+# acme\nacme-staging / deny zzunused on acme-staging: <li>[redacted]-staging</li>
+not ok 45 a term inside a longer redacted span leaves nothing of either visible
+# (in test file tests/status-brief.bats, line 568)
+#   `[[ $PAGE == *"<li>see [redacted] and [redacted] now</li>"* ]]' failed
+not ok 46 deny terms in a symlinked subdirectory of containment_dir are applied
+# (in test file tests/status-brief.bats, line 580)
+#   `[[ $PAGE == *"<li>x [redacted] y</li>"* ]]' failed
+ok 47 deny terms in a nested real subdirectory of containment_dir are applied
+not ok 48 an outputs entry that names an input or lies inside containment_dir is refused, inputs untouched
+# (in test file tests/status-brief.bats, line 602)
+#   `refused outputs || { echo "entry: $ent"; return 1; }' failed
+# message:
+# entry: deny-terms.txt
+not ok 49 an input named as the second of two outputs is refused and the first is not written
+# (from function `refused' in file tests/status-brief.bats, line 43,
+#  in test file tests/status-brief.bats, line 613)
+#   `refused outputs' failed
+not ok 50 a tz_offset_hours outside a day, or not finite, is refused
+# (in test file tests/status-brief.bats, line 624)
+#   `refused tz_offset_hours || { echo "offset: $v"; return 1; }' failed
+# message: Traceback (most recent call last):
+#   File "<worktree>/tools/status-brief.py", line 340, in <module>
+#     sys.exit(main(sys.argv))
+#              ~~~~^^^^^^^^^^
+#   File "<worktree>/tools/status-brief.py", line 324, in main
+#     page = render(cfg, base, now, pats)
+#   File "<worktree>/tools/status-brief.py", line 190, in render
+#     zone = dt.timezone(dt.timedelta(hours=cfg["tz_offset_hours"]))
+# ValueError: offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24), not datetime.timedelta(days=1)
+# offset: 24
+ok 51 an offset just inside a day still builds
+not ok 52 a lone surrogate in a JSON string is refused, not a traceback
+# (from function `refused_any' in file tests/status-brief.bats, line 470,
+#  in test file tests/status-brief.bats, line 640)
+#   `refused_any' failed
+# exit 1: Traceback (most recent call last):
+#   File "<worktree>/tools/status-brief.py", line 340, in <module>
+#     sys.exit(main(sys.argv))
+#              ~~~~^^^^^^^^^^
+#   File "<worktree>/tools/status-brief.py", line 332, in main
+#     write_all(paths, page)
+#     ~~~~~~~~~^^^^^^^^^^^^^
+#   File "<worktree>/tools/status-brief.py", line 298, in write_all
+#     f.write(page)
+#     ~~~~~~~^^^^^^
+# UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 2549: surrogates not allowed
+not ok 53 a lone surrogate in a projects string or the title is refused, not a traceback
+# (from function `refused_any' in file tests/status-brief.bats, line 470,
+#  in test file tests/status-brief.bats, line 646)
+#   `refused_any' failed
+# exit 1: Traceback (most recent call last):
+#   File "<worktree>/tools/status-brief.py", line 340, in <module>
+#     sys.exit(main(sys.argv))
+#              ~~~~^^^^^^^^^^
+#   File "<worktree>/tools/status-brief.py", line 332, in main
+#     write_all(paths, page)
+#     ~~~~~~~~~^^^^^^^^^^^^^
+#   File "<worktree>/tools/status-brief.py", line 298, in write_all
+#     f.write(page)
+#     ~~~~~~~^^^^^^
+# UnicodeEncodeError: 'utf-8' codec can't encode character '\udc00' in position 2770: surrogates not allowed
+not ok 54 a NOW argument that overflows the calendar is refused, not a traceback
+# (in test file tests/status-brief.bats, line 657)
+#   `refused_any || { echo "now: $now"; return 1; }' failed
+# exit 1: Traceback (most recent call last):
+#   File "<worktree>/tools/status-brief.py", line 340, in <module>
+#     sys.exit(main(sys.argv))
+#              ~~~~^^^^^^^^^^
+#   File "<worktree>/tools/status-brief.py", line 324, in main
+#     page = render(cfg, base, now, pats)
+#   File "<worktree>/tools/status-brief.py", line 191, in render
+#     nxt = (now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)).replace(
+#            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~
+# OverflowError: date value out of range
+# now: 9999-12-31T23:30:00Z
+not ok 55 a NOW argument near the end of year 9999 is refused with a positive offset too
+# (from function `refused_any' in file tests/status-brief.bats, line 470,
+#  in test file tests/status-brief.bats, line 664)
+#   `refused_any' failed
+# exit 1: Traceback (most recent call last):
+#   File "<worktree>/tools/status-brief.py", line 340, in <module>
+#     sys.exit(main(sys.argv))
+#              ~~~~^^^^^^^^^^
+#   File "<worktree>/tools/status-brief.py", line 324, in main
+#     page = render(cfg, base, now, pats)
+#   File "<worktree>/tools/status-brief.py", line 193, in render
+#     loc, nloc = now.astimezone(zone), nxt.astimezone(zone)
+#                 ~~~~~~~~~~~~~~^^^^^^
+# OverflowError: date value out of range
+ok 56 an items, projects or queue source of the wrong shape is refused, naming the source
+ok 57 a config key of the wrong type is refused for the queue, items and projects sources
+ok 58 the zone label in the header is redacted and escaped
+ok 59 the needs-you item id is redacted and escaped in the JSON copy
+ok 60 the header uses the local date across a UTC day boundary
+ok 61 the header uses the local date when the zone is ahead of UTC across a day boundary
+ok 62 the header shows AM and PM correctly at 12 o'clock local

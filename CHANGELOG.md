@@ -8,6 +8,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 - `--json` contract, first slice (front door Task 12a): the four checked-in schemas `schemas/crewkit.{status,doctor,plan,result}.v1.json`, `tools/json-schema-check.py` (a stdlib validator for the subset they use), one valid fixture per schema under `tests/fixtures/json/`, and `docs/json.md`. The verbs' `--json` flags come with the verbs.
 - `libexec/ck/json.sh` and `libexec/ck/catalog.tsv` (front door Task 12a, the rest): the `--json` library the verbs will call. It checks names, roles, versions and labels against the schemas' patterns, looks plan and owner step text up by id in the catalog (a slot is filled only with a codename), and prints `crewkit.plan/v1` and `crewkit.result/v1`, the result on every exit once the first step has started, TERM, INT and HUP included. `tests/crewkit-json.bats` pins the four schemas and drives a stand-in verb; no real verb has `--json` yet.
+- `tools/status-brief.py` (issue 130): renders one status page from crew files, redacting every rendered string against a denylist and the containment lists, with the timezone from config. It refuses with exit 2 and writes nothing when it cannot be sure of the redaction. `tests/status-brief.bats` covers it.
 
 ### Changed
 
