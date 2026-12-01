@@ -288,8 +288,13 @@ case ${2:-} in
     [ ! -e "$PSTUB/get_fail" ] || error agent_not_found
     if [ -e "$PSTUB/get_pane_id" ]; then
       gp=$(cat "$PSTUB/get_pane_id")
-      if [ "$gp" = none ]; then agent_json agent_info "$(pop)" | jq -c 'del(.result.agent.pane_id)'
-      else agent_json agent_info "$(pop)" | jq -c --arg p "$gp" '.result.agent.pane_id = $p'; fi
+      info_json=$(agent_json agent_info "$(pop)")
+      if [ "$gp" = none ]; then
+        out=$(jq -c 'del(.result.agent.pane_id)' <<<"$info_json") || { echo "herdr stub: jq failed in the get_pane_id none filter" >&2; exit 1; }
+      else
+        out=$(jq -c --arg p "$gp" '.result.agent.pane_id = $p' <<<"$info_json") || { echo "herdr stub: jq failed in the get_pane_id replacement filter" >&2; exit 1; }
+      fi
+      printf '%s\n' "$out"
     else
       agent_json agent_info "$(pop)"
     fi

@@ -72,6 +72,16 @@
       "new": "(\"/var/lib/herdr/sessions/\" + $n)}') || true"
     },
     {
+      "name": "a broken get_pane_id none filter is ignored",
+      "old": "{ echo \"herdr stub: jq failed in the get_pane_id none filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
+      "name": "a broken get_pane_id replacement filter is ignored",
+      "old": "{ echo \"herdr stub: jq failed in the get_pane_id replacement filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
       "name": "a broken token-merge filter in report-metadata is ignored",
       "old": "delpaths($c | map([.]))) else . end)') || exit 1",
       "new": "delpaths($c | map([.]))) else . end)') || true"
