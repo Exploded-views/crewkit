@@ -514,8 +514,8 @@ race_dump() {
   for f in "$BATS_TEST_TMPDIR"/trace.r"$1".*; do
     [ -f "$f" ] && cat "$f"
   done | LC_ALL=C sort -n
-  echo "--- ls -la of the locks dir"
-  ls -la "$BATS_TEST_TMPDIR/state/locks"
+  echo "--- ls -lai of the locks dir"
+  ls -lai "$BATS_TEST_TMPDIR/state/locks"
   if [ -d "$HOME/.local/state/crewkit/locks" ]; then
     echo "--- ls -la of the default state dir's locks dir"
     ls -la "$HOME/.local/state/crewkit/locks"

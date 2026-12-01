@@ -153,8 +153,43 @@ _ck_trace_on() {
       _ck_trace "ps rc=$rc $*"
       return "$rc"
     }
+    mkdir() {
+      local rc err
+      err=$(command mkdir "$@" 2>&1)
+      rc=$?
+      _CK_MKDIR_ERR=$err
+      _CK_MKDIR_RC=$rc
+      if [[ -n $err ]]; then printf '%s\n' "$err" >&2; fi
+      _ck_trace "mkdir rc=$rc argv=$* err=$err"
+      return "$rc"
+    }
+    # shellcheck disable=SC2032  # find -exec runs the real rmdir; the trace function is for direct calls
+    rmdir() {
+      local rc
+      command rmdir "$@"
+      rc=$?
+      _CK_RMDIR_RC=$rc
+      _ck_trace "rmdir rc=$rc argv=$*"
+      return "$rc"
+    }
+    find() {
+      local rc
+      command find "$@"
+      rc=$?
+      _ck_trace "find rc=$rc argv=$*"
+      return "$rc"
+    }
   fi
   return 0
+}
+
+# Trace helpers: the inode (or "none") and the mtime epoch (or "none") of a path. Linux stat first,
+# then the macOS form. Called only with the trace on.
+_ck_ino() {
+  command stat -c %i "$1" 2>/dev/null || command stat -f %i "$1" 2>/dev/null || printf 'none\n'
+}
+_ck_mtime() {
+  command stat -c %Y "$1" 2>/dev/null || command stat -f %m "$1" 2>/dev/null || printf 'none\n'
 }
 
 ck_state_dir() {
@@ -223,16 +258,23 @@ ck_lock() {
       _ck_trace "judged-dead pid=$pid"
       if mkdir "$reap" 2>/dev/null; then
         _ck_trace "reap-mutex-taken pid=$pid"
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _CK_REAP_INO=$(_ck_ino "$reap"); _ck_trace "reap-mkdir-ok inode=$_CK_REAP_INO mtime=$(_ck_mtime "$reap")"; fi
         if [[ $(readlink "$lock" 2>/dev/null || true) == "$pid" ]]; then rm -f "$lock"; fi
         _ck_trace "rmdir-reap"
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "reap-release-before inode=$(_ck_ino "$reap") mine=${_CK_REAP_INO-unset}"; fi
         rmdir "$reap" 2>/dev/null || true
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "reap-release-after rc=${_CK_RMDIR_RC-unset}"; fi
         continue
       else
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "reap-mkdir-fail rc=${_CK_MKDIR_RC-?} err=${_CK_MKDIR_ERR-} inode=$(_ck_ino "$reap")"; fi
         if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "reap-mutex-busy stale_match=$(find "$reap" -maxdepth 0 -mmin +1 2>/dev/null || true)"; fi
         # A reaper died inside its few milliseconds: clear its mutex once it is over a minute old.
         # The age test and the rmdir are separate steps, so in a narrow window this can remove a
         # fresh mutex that replaced the stale one; that needs a reaper to have crashed first.
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "stale-before inode=$(_ck_ino "$reap") age_s=$(( ${EPOCHREALTIME%.*} - $(_ck_mtime "$reap") ))"; fi
+        # shellcheck disable=SC2033  # find runs the real rmdir; the trace function is not meant for it
         find "$reap" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "stale-after exists=$([[ -d $reap ]] && echo yes || echo no) inode=$(_ck_ino "$reap")"; fi
         if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "stale-find-done reap_exists=$([[ -d $reap ]] && echo yes || echo no)"; fi
       fi
     fi
