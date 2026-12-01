@@ -10,3 +10,18 @@ not ok 30 run.sh --shard passes the table's extra for the tests job, and not the
 not ok 32 run.sh --shard with a bad extra table stops with exit 1 and runs nothing
 not ok 44 a shard counts the table's coverage.py extra (the unit tests in shard 1), and not the tests job's
 not ok 46 a shard with a bad extra table stops with exit 1 and runs nothing
+
+# Notes on the first fix commit, which changed the tests after the list above was recorded:
+# - Test 24 was corrected there. Its expected files and totals (written by hand) were wrong: with
+#   --extra 2=60 shard 2 is c.bats d.bats, and with 1=30 and 2=30 the totals are 140s and 120s.
+#   Listed as RED above only because the flag was unknown; it would also have failed against a correct tool.
+# - Test 26 gained the 400-digit seconds case there (it holds the "endless digits" mutant).
+# - The test "run.sh --shard: a shard whose extra work fills it gets no bats files, passes and runs nothing"
+#   was added there, not here: that need only showed once the seeded values were applied (shard 1 gets no
+#   bats files). At the parent commit `run.sh --shard 1/2` ignores the table and runs files, so it would fail.
+
+# RED, review round (tests/bats-shards.bats before the fixes for the review's nits): 3 of the 35 tests fail
+not ok 29 extra MODE prints plain decimals, never an exponent, so every line is accepted by --extra
+not ok 30 check: an absurdly large integer in the extra table is refused by name, without a crash
+not ok 33 run.sh --shard: a shard whose extra work fills it gets no bats files, passes and runs nothing
+# (33 is the existing test with a new assertion: the message says the shard is skipped)

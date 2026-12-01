@@ -366,6 +366,30 @@ mk_five() { mk_root a.bats=60 b.bats=50 c.bats=40 d.bats=30 e.bats=20; }
   done
 }
 
+@test "extra MODE prints plain decimals, never an exponent, so every line is accepted by --extra" {
+  mk_five
+  printf '{"tests": {"1": 1e-05, "2": 1e20, "3": 2.50}}\n' > "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 0 ]
+  run python3 -I "$TOOL" --root "$R" extra tests
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '1=0.00001\n2=100000000000000000000\n3=2.5')" ]
+  run python3 -I "$TOOL" --root "$R" files 1/3 --extra "${lines[0]}" --extra "${lines[1]}" --extra "${lines[2]}"
+  [ "$status" -eq 0 ]
+}
+
+@test "check: an absurdly large integer in the extra table is refused by name, without a crash" {
+  mk_five
+  printf '{"tests": {"1": 1%s}}\n' "$(printf '0%.0s' $(seq 1 400))" > "$R/tests/shard-extra.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 1 ]
+  [[ $output == *tests/shard-extra.json* ]]
+  [[ $output != *Traceback* ]]
+  run python3 -I "$TOOL" --root "$R" extra tests
+  [ "$status" -eq 1 ]
+  [[ $output != *Traceback* ]]
+}
+
 @test "the repository's own extra table has a shard 1 entry for the tests job and for coverage.py" {
   run python3 -I "$TOOL" --root "$REPO" extra tests
   [ "$status" -eq 0 ]
@@ -408,6 +432,7 @@ mk_run_root() {
   run tests/run.sh --shard 1/2
   [ "$status" -eq 0 ]
   [[ $output == *"no bats files"* ]]
+  [[ $output == *"skipped"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
   run tests/run.sh --shard 2/2
   [ "$status" -eq 0 ]
