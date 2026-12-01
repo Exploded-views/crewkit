@@ -404,8 +404,7 @@ class ScopeStep(unittest.TestCase):
         r, lines, runner_temp = run_step(root, base=b, head=h)
         self.assertEqual((r.returncode, lines), (0, ["scope=full", "install=false"]), r.stdout + r.stderr)
         self.assertEqual((root / "tools" / "ci-scope.py").read_text(), PLANTED_TOOL)  # head's copy is the planted one
-        kept = [p for p in runner_temp.rglob("*") if p.is_file()]
-        self.assertEqual([p.read_text() for p in kept], [REAL_TOOL])
+        self.assertEqual((runner_temp / "ci-scope.py").read_text(), REAL_TOOL)
 
     def test_a_pull_request_that_rewrites_the_tool_cannot_pick_its_own_scope(self):
         root, b, h = make_repo(self.BASE, {"tools/ci-scope.py": PLANTED_TOOL, "install.sh": "x\n"})
@@ -427,6 +426,51 @@ class ScopeStep(unittest.TestCase):
         root, b, h = make_repo(self.BASE, {"README.md": "x\n"})
         r, lines, _ = run_step(root, base=UNKNOWN_SHA, head=h)
         self.assertFallback(r, lines)
+
+    # A base copy that is broken must not fail the scope job (that would lock out the pull request that
+    # fixes it): the step runs it into a temp file, and takes the file only when the copy exits 0 and
+    # the file holds exactly one scope line (draft or full) and one install line (true or false).
+    WRITE = "import os\nopen(os.environ['GITHUB_OUTPUT'], 'a').write(%r)\n"
+
+    def assertBrokenCopyFallsBack(self, tool, reason=None):
+        root, b, h = make_repo({"docs/a.md": "a\n", "tools/ci-scope.py": tool}, {"README.md": "x\n"})
+        r, lines, _ = run_step(root, base=b, head=h)
+        self.assertFallback(r, lines, reason)
+
+    def test_a_base_copy_that_exits_non_zero_falls_back_to_full_and_install(self):
+        self.assertBrokenCopyFallsBack("raise SystemExit(3)\n")
+        self.assertBrokenCopyFallsBack("import sys\nsys.exit(1)\n")
+
+    def test_a_base_copy_that_crashes_on_import_or_syntax_falls_back(self):
+        self.assertBrokenCopyFallsBack("import a_module_that_does_not_exist\n")
+        self.assertBrokenCopyFallsBack("def (:\n")
+        self.assertBrokenCopyFallsBack("raise RuntimeError('boom')\n")
+
+    def test_a_base_copy_that_writes_a_decision_and_then_fails_falls_back(self):
+        self.assertBrokenCopyFallsBack(self.WRITE % "scope=draft\ninstall=false\n" + "raise SystemExit(1)\n")
+
+    def test_a_base_copy_that_exits_zero_and_writes_nothing_falls_back(self):
+        self.assertBrokenCopyFallsBack("pass\n")
+        self.assertBrokenCopyFallsBack(self.WRITE % "")
+
+    def test_a_base_copy_that_exits_zero_with_a_bad_value_falls_back(self):
+        for text in ("scope=docs\ninstall=false\n", "scope=full\ninstall=maybe\n", "scope=\ninstall=true\n",
+                     "scope=Full\ninstall=true\n", "scope=full\ninstall=\n", "scope=full \ninstall=true\n"):
+            self.assertBrokenCopyFallsBack(self.WRITE % text)
+
+    def test_a_base_copy_that_exits_zero_with_a_missing_duplicate_or_extra_line_falls_back(self):
+        for text in ("scope=full\n", "install=true\n", "scope=full\nscope=draft\ninstall=true\n",
+                     "scope=full\ninstall=true\ninstall=false\n", "scope=full\ninstall=true\nother=1\n",
+                     "scope=full\ninstall=true\n\n", "::set-output name=x::y\nscope=full\ninstall=true\n"):
+            self.assertBrokenCopyFallsBack(self.WRITE % text)
+
+    def test_a_base_copy_that_writes_a_valid_decision_is_taken_as_it_is(self):
+        for text, want in (("scope=full\ninstall=false\n", ["scope=full", "install=false"]),
+                           ("scope=draft\ninstall=false\n", ["scope=draft", "install=false"]),
+                           ("install=true\nscope=full\n", ["install=true", "scope=full"])):
+            root, b, h = make_repo({"tools/ci-scope.py": self.WRITE % text}, {"README.md": "x\n"})
+            r, lines, _ = run_step(root, base=b, head=h)
+            self.assertEqual((r.returncode, lines), (0, want), r.stdout + r.stderr)
 
     def test_the_fallback_writes_each_output_once_and_nothing_else(self):
         root, b, h = make_repo({"docs/a.md": "a\n"}, {"README.md": "x\n"})

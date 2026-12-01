@@ -130,3 +130,15 @@ FAIL: CheckWorkflows.test_the_scope_job_findings_name_the_file_and_a_line
 FAIL: CheckWorkflows.test_job_guards_names_each_job_with_its_guard_form (the not-docs form is no guard)
 FAIL: CheckWorkflows.test_the_real_ci_yml_scope_job_runs_the_base_commits_copy
 ok: CiOkScope.test_a_not_docs_guard_is_no_longer_a_guard_that_allows_a_skip (the old ci-ok already refuses it; held by a mutant)
+
+# Addendum, the broken-base-copy round: a base copy that fails must not fail the scope job. Per-test
+# results only, against the first port-fix GREEN commit.
+
+tests.test_ci_scope
+FAIL: ScopeStep.test_a_base_copy_that_exits_non_zero_falls_back_to_full_and_install
+FAIL: ScopeStep.test_a_base_copy_that_crashes_on_import_or_syntax_falls_back
+FAIL: ScopeStep.test_a_base_copy_that_writes_a_decision_and_then_fails_falls_back
+FAIL: ScopeStep.test_a_base_copy_that_exits_zero_and_writes_nothing_falls_back
+FAIL: ScopeStep.test_a_base_copy_that_exits_zero_with_a_bad_value_falls_back
+FAIL: ScopeStep.test_a_base_copy_that_exits_zero_with_a_missing_duplicate_or_extra_line_falls_back
+ok: ScopeStep.test_a_base_copy_that_writes_a_valid_decision_is_taken_as_it_is (characterization)
