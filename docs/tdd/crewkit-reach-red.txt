@@ -1,0 +1,31 @@
+# ck_reach_report (libexec/ck/reach.sh), the hub's pull of a node's report over the node's own report key, before any of that code. RED: the new suite with no reach.sh, so the first call of every test fails with status 127 (the sourced file is missing) and each test's own status or output assertion fails. Tests 5 and 6 (a missing key, no host) and 7 (ssh failing) fail on that same missing file; their no-ssh-call and one-stderr-line assertions are held by the mutants once the script exists.
+$ bats tests/crewkit-reach.bats
+1..9
+not ok 1 ssh gets exactly the documented argv, in order
+not ok 2 the timeout comes from registry.report_timeout_seconds
+not ok 3 the default timeout is 10
+not ok 4 a timeout that is not a whole number is 78, and ssh is not called
+not ok 5 a missing key file is 1 with one stderr line naming it, and ssh is not called
+not ok 6 no host setting is 1 with one stderr line naming it, and ssh is not called
+not ok 7 ssh failing is 1
+not ok 8 output that is not JSON is 1, said to be invalid, and never echoed
+not ok 9 valid JSON is printed unchanged
+
+# Note: the first GREEN commit also added "a bad node name or node_id is 1 and ssh is not called", which has no line above; its name check was not held (the mutant that drops it survived, because the bad name had no host and failed the host check anyway). It is split in the fix round below.
+
+# Fix round 1 (review of the first GREEN): the new and changed tests against that code. Failing: the timeout bounds (0, 3601 and an overflowing value were accepted), the bad name that has a host and a node_id (its stderr line does not name it), and JSON that is not exactly one object (the test failed on the old code at `[]`, which it printed; `"x"`, `1` and a stream of two objects were also accepted by the old `jq -e .`, while `null` was already refused, since `jq -e .` exits 1 on null, and stays in the test as a guard). The bounds-accepted test, the bad node_id test and the others pass on the old code and guard it.
+$ bats tests/crewkit-reach.bats
+1..13
+ok 1 ssh gets exactly the documented argv, in order
+ok 2 the timeout comes from registry.report_timeout_seconds
+ok 3 the timeout bounds 1 and 3600 are accepted
+ok 4 the default timeout is 10
+not ok 5 a timeout that is not a whole number is 78, and ssh is not called
+ok 6 a missing key file is 1 with one stderr line naming it, and ssh is not called
+ok 7 no host setting is 1 with one stderr line naming it, and ssh is not called
+not ok 8 a bad node name is 1 with one stderr line naming it, and ssh is not called, though it has a host and a node_id
+ok 9 a bad node_id is 1 and ssh is not called
+ok 10 ssh failing is 1
+ok 11 output that is not JSON is 1, said to be invalid, and never echoed
+not ok 12 JSON that is not exactly one object is 1 with nothing printed
+ok 13 valid JSON is printed unchanged

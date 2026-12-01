@@ -14,7 +14,7 @@ groups. The command needs bash 4.4 or newer (on macOS: `brew install bash`).
 
 - `crewkit init`: (added by a later change)
 - `crewkit join`: (added by a later change)
-- `crewkit status`: (added by a later change)
+- `crewkit status [NODE] [--json]`: one row per node, from the registry and each node's own report ([see below](#status)).
 - `crewkit open`: (added by a later change)
 - `crewkit ask`: (added by a later change)
 - `crewkit doctor`: check this node's install, one line per check (`ok`, `warn` or `FAIL`); exit 1 if any check is a FAIL. Reads only, changes nothing. The checks and their order are listed at the top of `libexec/crewkit-doctor`.
@@ -28,6 +28,65 @@ groups. The command needs bash 4.4 or newer (on macOS: `brew install bash`).
 - `crewkit node authorize`: (added by a later change)
 - `crewkit node take-registry`: (added by a later change)
 - `crewkit watchline repo|log|check`: [the content-free watcher](#the-content-free-watcher)
+
+## Status
+
+```console
+crewkit status            # a table: one row per registry node, then the bridge-only rows
+crewkit status NODE       # the same for one node
+crewkit status --json     # one crewkit.status/v1 document (docs/json.md)
+```
+
+On the registry holder (the machine whose node state names the registry's holder, with the nodes'
+report keys under `<state_dir>/registry/keys/`) it takes the `status` lock, pulls the registry,
+pulls every node's report at once (the holder's own node by `crewkit node report`, the others by
+their own report key over ssh), stores each report in the node's file, commits and pushes. On any
+other machine it pulls the registry and shows the synced state, with the note `not the registry
+holder (<name>); showing synced state`, and makes no ssh call for a report.
+
+- **The table** has the columns `NODE ROLE STATE AGE HERDR AGENTS BRIDGE NOTES`. `STATE` is the
+  node's registry state, `unreachable` when this run could not pull its report (the row then shows
+  its last report, and `AGE` says how old that is), or `bridge-only`. `AGENTS` is
+  `<n> (<working>w <blocked>b)`. `NOTES` holds only crewkit's own words (`push gate absent`,
+  `pull timed out`, `report too large`) and the names of the node's other herdr sessions. The header
+  line is `registry <id> · synced <age> ago`, or `... sync repo unreachable; last synced <age> ago`.
+- **Bridge-only rows** are the `nodes.<name>.bridge` settings that have no `nodes.<name>.node_id`
+  and are no registry node (a client's bridge, reached through crew-nodes). Each is probed with
+  `pane-ask --status --node <name>`, which prints the bridge's status word and never reads the
+  screen.
+- **A pull is bounded.** Each runs in a job of its own, at most 4 at a time. A job that is not done
+  after 3 x `registry.report_timeout_seconds` (the setting is the ssh connect timeout, and this is
+  the bound on the whole pull) is stopped, with everything it started (by exact PIDs, never by
+  name), and a reply over 1 MiB is refused: the node is `unreachable`, never an error of the run.
+- **Settings are checked once, before the first pull.** A wrong `state_dir`,
+  `registry.report_timeout_seconds`, `registry.sync_min_seconds` or `lock_wait_seconds` is one line
+  and exit 78, not one per node.
+- **The registry.** A pull that fails, a push that fails and a commit that fails are noted and the
+  exit stays 0: a failed push keeps the commit, and the next status pushes it. A change of a
+  report's time alone is committed at most every `registry.sync_min_seconds`.
+- **Exit codes** (docs/exit-codes.md): 0 whenever it printed; 64 for a bad argument or a NODE that
+  is not here; 75 when the status lock is busy; 1 when jq fails; 78 for a wrong setting, or no registry and no `nodes.*` setting (with `--json`, no
+  registry at all). With `--json` stdout is empty on every exit but 0.
+
+### `status --json`
+
+The document is `crewkit.status/v1` ([json.md](json.md)). What a node reports reaches it only through
+the patterns of that schema: a name that does not fit becomes `unnamed`, a status that is not one
+of herdr's becomes `unknown`, a version that does not fit becomes `null`, a label value that is not
+a codename is left out. Every field the schema requires is filled, with these exceptions, which
+are `null` because a later phase fills them (the schema holds them as `null` so `/v1` does not
+change when they arrive):
+
+- `quiet`, on every node: phase 2 (expected-silent nodes, `crewkit pause`).
+- `spend`, on every node: phase 3 (the spend cap's `today_usd` and `cap_usd`).
+- `since`, on every agent: phase 2 (it comes from herdr events).
+
+Three more fields are present and empty because a report does not carry them yet: `limits` and
+`outbox` are `[]`, and an agent's `kind` is `unknown`. `role` of a node is its registry role when it
+is a codename, else `other`. `reach` is in a node's entry only on a machine whose user settings
+say how to reach a node (any `nodes.<name>.host`, `.machine`, `.node_id` or `.bridge`); its
+`herdr_machine` is `nodes.<name>.machine` when that is a codename and the node is not a client,
+else `null`. It is never stored in the registry, a report or a spoke's output.
 
 ## The content-free watcher
 

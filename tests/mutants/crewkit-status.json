@@ -1,0 +1,185 @@
+{
+  "target": "libexec/crewkit-status",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-status.bats"
+  ],
+  "mutants": [
+    {
+      "name": "unreachable shown as ready",
+      "old": "(if .n.contact == \"unreachable\" then \"unreachable\" else .n.state end)",
+      "new": ".n.state"
+    },
+    {
+      "name": "json carries a node's free text (pane title passed through)",
+      "old": "name: (.name | code // \"unnamed\"), kind: \"unknown\", role: (.role | rolemap),",
+      "new": "name: (.name // \"unnamed\"), kind: \"unknown\", role: (.role | rolemap),"
+    },
+    {
+      "name": "reach printed without nodes.* settings",
+      "old": "(if $has_reach then {reach:",
+      "new": "(if true then {reach:"
+    },
+    {
+      "name": "reach not nulled for client",
+      "old": "(if $b == \"client\" then null else ($r.machine | code) end)",
+      "new": "($r.machine | code)"
+    },
+    {
+      "name": "machine written to node file",
+      "old": ".report = $rep | .report_at = $at",
+      "new": ".report = $rep | .report_at = $at | .labels.machine = \"lab-m\""
+    },
+    {
+      "name": "label value passed through to json",
+      "old": "(.value | code) != null",
+      "new": "true"
+    },
+    {
+      "name": "pull failure aborts",
+      "old": "if ck_reg_pull > /dev/null 2>&1; then pull_ok=1; fi",
+      "new": "ck_reg_pull > /dev/null 2>&1 || exit 1; pull_ok=1"
+    },
+    {
+      "name": "push failure exits non-zero",
+      "old": "ck_reg_push > /dev/null 2>&1 || push_failed=1",
+      "new": "ck_reg_push > /dev/null 2>&1 || exit 1"
+    },
+    {
+      "name": "bridge probe reads the screen",
+      "old": "\"$root/plugins/crew-nodes/bin/pane-ask\" --status --node",
+      "new": "\"$root/plugins/crew-nodes/bin/pane-ask\" --read --node"
+    },
+    {
+      "name": "no parallel limit (spawns per node unbounded)",
+      "old": "((${#running[@]} < 4 && next < n))",
+      "new": "((next < n))"
+    },
+    {
+      "name": "pull bound dropped",
+      "old": "if ((el > bound)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "timeout stops the job only, not what it started",
+      "old": "          st_kill TERM \"$pid\"",
+      "new": "          kill -TERM \"$pid\" 2> /dev/null"
+    },
+    {
+      "name": "the stop reaches only the job's direct children",
+      "old": "if (!(q in keep) && (parent[q] in keep)) { keep[q] = 1; grew = 1 }",
+      "new": "if (!(q in keep) && (parent[q] == root)) { keep[q] = 1; grew = 1 }"
+    },
+    {
+      "name": "size cap dropped",
+      "old": "elif ((${sz:-0} > 1048576)); then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "size cap off by one",
+      "old": "elif ((${sz:-0} > 1048576)); then",
+      "new": "elif ((${sz:-0} >= 1048576)); then"
+    },
+    {
+      "name": "settings check once: report timeout dropped",
+      "old": "if [[ ! $t =~ ^[0-9]{1,4}$ ]] || ((10#$t < 1 || 10#$t > 3600)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "settings check once: sync_min_seconds dropped",
+      "old": "[[ $sm =~ ^[0-9]+$ ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "settings check once: lock_wait_seconds dropped",
+      "old": "[[ $lw =~ ^[0-9]+$ ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a report that names another node is stored",
+      "old": "if type == \"object\" and .node_id == $id",
+      "new": "if type == \"object\""
+    },
+    {
+      "name": "report time and token hash kept in the node file",
+      "old": " | del(.at, .join_token_sha256)",
+      "new": ""
+    },
+    {
+      "name": "nested report fields not restricted",
+      "old": "| sub(\"agents\"; [\"pane_id\", \"name\", \"status\", \"role\", \"project\", \"access\"])",
+      "new": ""
+    },
+    {
+      "name": "control characters kept in a stored report",
+      "old": "\n        | strip)",
+      "new": ")"
+    },
+    {
+      "name": "commit skipped",
+      "old": "ck_reg_commit \"status: node reports\" > /dev/null 2>&1 || commit_failed=1",
+      "new": "true"
+    },
+    {
+      "name": "push skipped",
+      "old": "if ((is_holder)) && (($(st_ahead) > 0)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "push never pending",
+      "old": "if ((have_reg)) && (($(st_ahead) > 0)); then push_pending=true; fi",
+      "new": "if false; then push_pending=true; fi"
+    },
+    {
+      "name": "non-holder treated as holder",
+      "old": "[[ -z ${localsess[$holder_id]-} ]] || is_holder=1",
+      "new": "is_holder=1"
+    },
+    {
+      "name": "missing report keys not noticed",
+      "old": "if ((nremote > 0)) && ! compgen -G \"$sd/registry/keys/n-*\" > /dev/null; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "a registry node's bridge setting makes a second row",
+      "old": "[[ -z ${regnames[$name]-} ]] || continue",
+      "new": "true"
+    },
+    {
+      "name": "a node with a node_id is a bridge-only row",
+      "old": "[[ -z $(crew_setting \"nodes.$name.node_id\" '') ]] || continue",
+      "new": "true"
+    },
+    {
+      "name": "NODE filter ignored for registry nodes",
+      "old": "  [[ -z $only || $name == \"$only\" ]] || continue\n  nid+=(\"$id\")",
+      "new": "  nid+=(\"$id\")"
+    },
+    {
+      "name": "NODE filter ignored for bridge-only rows",
+      "old": "  [[ -z $only || $name == \"$only\" ]] || continue\n  [[ -z $(crew_setting",
+      "new": "  [[ -z $(crew_setting"
+    },
+    {
+      "name": "a node that is not here is not refused",
+      "old": "if [[ -n $only && ${#nid[@]} -eq 0 && ${#bname[@]} -eq 0 ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "an unknown option is accepted",
+      "old": "-*) st_usage ;;",
+      "new": "-*) ;;"
+    },
+    {
+      "name": "no registry and no nodes.* is not refused",
+      "old": "((${#nkeys[@]})) || ck_reg_require",
+      "new": "true"
+    },
+    {
+      "name": "--json without a registry is not refused",
+      "old": "((!want_json)) || ck_die 78",
+      "new": "true || ck_die 78"
+    }
+  ]
+}
