@@ -1,0 +1,12 @@
+# RED: the fixed extra seconds of a shard (issue 7), tests/bats-shards.bats and tests/coverage-py-sh.bats before tools/bats-shards.py --extra / extra MODE / the extra table check, tests/shard-extra.json, and the extra in tests/run.sh and tools/coverage-py.sh exist
+# 10 of the 70 tests in the two files fail; the other 60 pass (3 of them new, guarding the unchanged no-extra behaviour)
+not ok 23 --extra 1=60 moves files off shard 1 and evens the totals (files and totals)
+not ok 24 --extra can sit before the shard argument, and may name a later shard
+not ok 26 a bad --extra is a usage error (64): no value, bad shard, bad seconds, a shard beyond N, a repeated shard
+not ok 27 extra MODE prints the table's entries for that mode as K=SECONDS, and nothing for a mode without any
+not ok 28 check: a good extra table passes; a bad one fails with exit 1 and names tests/shard-extra.json
+not ok 29 the repository's own extra table has a shard 1 entry for the tests job and for coverage.py
+not ok 30 run.sh --shard passes the table's extra for the tests job, and not the coverage.py one
+not ok 32 run.sh --shard with a bad extra table stops with exit 1 and runs nothing
+not ok 44 a shard counts the table's coverage.py extra (the unit tests in shard 1), and not the tests job's
+not ok 46 a shard with a bad extra table stops with exit 1 and runs nothing
