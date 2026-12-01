@@ -13,6 +13,17 @@ verdict() { # verdict PR SHA [AUTHOR]: an independent verdict comment on PR nami
     > "$STUB/pr/$1/comments.json"
 }
 
+@test "a failed state_dir read stops the lander (1) before any state or lock is made" {
+  mkpr 11
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/land-batch" --yes 11
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  [ ! -e "$ORCH_STATE_DIR/locks" ]
+  [ -z "$(merged)" ]
+}
+
 @test "1 all green: merged in order, batch branch deleted, batch PR closed" {
   for n in 11 12 13; do mkpr $n; done
   lb 11 12 13

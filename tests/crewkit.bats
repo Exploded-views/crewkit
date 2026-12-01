@@ -485,13 +485,6 @@ EOS
   PATH="$BATS_TEST_TMPDIR/slowrm:$PATH" race_rounds 12 4
 }
 
-# fail_awk KEY: an awk first on PATH (once a test prefixes PATH) that fails only for a lookup of KEY.
-fail_awk() {
-  mkdir -p "$BATS_TEST_TMPDIR/failawk"
-  printf '#!/bin/sh\ncase "$*" in *k=%s\\ *) exit 1 ;; esac\nexec "%s" "$@"\n' "$1" "$(command -v awk)" > "$BATS_TEST_TMPDIR/failawk/awk"
-  chmod +x "$BATS_TEST_TMPDIR/failawk/awk"
-}
-
 @test "ck_state_dir stops when the state_dir read fails, and creates nothing under the default state dir" {
   ck_lib
   user_setting "state_dir: $BATS_TEST_TMPDIR/state"

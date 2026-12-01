@@ -437,6 +437,14 @@ fake_tool() {
   grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
 }
 
+@test "sourcing under set -e survives a failed permission check of the settings files" {
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  fake_tool find 'exit 1'
+  run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; set -e; source '$REPO/lib/settings.sh' 2>/dev/null; echo sourced"
+  [ "$status" -eq 0 ]
+  [ "$output" = sourced ]
+}
+
 @test "crew_keys says so when the permission check of the settings files fails" {
   file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
   fake_tool find 'exit 1'

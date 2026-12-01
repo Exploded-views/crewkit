@@ -31,6 +31,17 @@ row() { grep "^$1 " <<< "$output"; }
 # node_json NAME: the node entry of a --json output.
 node_json() { jq -c --arg n "$1" '.nodes[] | select(.name == $n)' <<< "$output"; }
 
+@test "a failed read of a setting status checks is exit 1 naming the key, not a config error (78)" {
+  join_homebox
+  local k
+  for k in registry.report_timeout_seconds registry.sync_min_seconds lock_wait_seconds; do
+    fail_awk "$k"
+    PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck status
+    [ "$status" -eq 1 ] || { echo "$k: status $status: $output"; return 1; }
+    [[ $output == *"cannot read the $k setting"* ]] || { echo "$k: $output"; return 1; }
+  done
+}
+
 @test "shows laptop, homebox and the bridge-only client spoke" {
   join_homebox
   client_spoke

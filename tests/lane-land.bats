@@ -23,6 +23,26 @@ setup() {
 approve() { "$BIN/lane-verdict" record 12 "${1:-$HEAD}" merge --reviewer rev --implementer impl --model opus >/dev/null; }
 verdict_line() { printf '%s\n' "$output" | tail -1; }
 
+@test "lane-land stops (1) when the state_dir read fails, and takes no lock under the default dir" {
+  approve
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/lane-land" x
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  none -q '^pr merge' "$STUB/calls.log"
+}
+
+@test "lane-land stops (1) when the lock_wait_seconds read fails, and takes no lock" {
+  approve
+  fail_awk lock_wait_seconds
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/lane-land" x
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$CREWKIT_STATE_DIR/locks/land.lock" ]
+  none -q '^pr merge' "$STUB/calls.log"
+}
+
 @test "a ready, green, approved PR is squash-merged pinned to its head, and recorded" {
   approve
   run "$BIN/lane-land" x
