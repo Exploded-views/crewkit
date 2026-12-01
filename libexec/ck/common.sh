@@ -101,6 +101,62 @@ ck_age() {
 
 ck_sq() { local q="'\\''"; printf "'%s'" "${1//\'/$q}"; }
 
+# Diagnostic trace of the lock decisions (ck_lock, ck_unlock). Off unless CK_LOCK_TRACE names a
+# file; then each event is one line: "<epoch> <$$> <BASHPID> <event> <details>". It never fails its
+# caller: it always returns 0, since returning the earlier $? would trip a caller's set -e. Every
+# call site is a statement of its own, after which no code reads $?.
+_ck_trace() {
+  if [[ -n ${CK_LOCK_TRACE-} ]]; then
+    { printf '%s %s %s %s\n' "${EPOCHREALTIME:-0}" "$$" "$BASHPID" "$*" >>"$CK_LOCK_TRACE"; } 2>/dev/null || true
+  fi
+  return 0
+}
+
+# With the trace on, shadow the commands the lock decisions rest on with functions that log their
+# result and pass it through unchanged. Off: defines nothing.
+_ck_trace_on() {
+  if [[ -n ${CK_LOCK_TRACE-} ]]; then
+    ln() {
+      local rc
+      command ln "$@"
+      rc=$?
+      if ((rc == 0)); then _ck_trace "ln-ok $*"; else _ck_trace "ln-fail rc=$rc $*"; fi
+      return "$rc"
+    }
+    rm() {
+      local rc
+      _ck_trace "rm-start $*"
+      command rm "$@"
+      rc=$?
+      _ck_trace "rm-end rc=$rc"
+      return "$rc"
+    }
+    readlink() {
+      local out rc
+      out=$(command readlink "$@")
+      rc=$?
+      _ck_trace "readlink rc=$rc value=$out"
+      if ((rc == 0)); then printf '%s\n' "$out"; fi
+      return "$rc"
+    }
+    kill() {
+      local rc
+      builtin kill "$@"
+      rc=$?
+      _ck_trace "kill rc=$rc $*"
+      return "$rc"
+    }
+    ps() {
+      local rc
+      command ps "$@"
+      rc=$?
+      _ck_trace "ps rc=$rc $*"
+      return "$rc"
+    }
+  fi
+  return 0
+}
+
 ck_state_dir() {
   local d
   d=$(crew_setting state_dir "$HOME/.local/state/crewkit") || ck_die 1 "cannot read the state_dir setting"
@@ -145,31 +201,42 @@ ck_lock() {
   wait=$(crew_setting lock_wait_seconds 30) || ck_die 1 "cannot read the lock_wait_seconds setting"
   [[ $wait =~ ^[0-9]+$ ]] || ck_die 78 "lock_wait_seconds must be a whole number: $wait"
   lock=$dir/$name.lock reap=$dir/$name.reap
+  _ck_trace_on
+  _ck_trace "start dir=$dir lock=$lock lock_wait=$wait"
   while :; do
     # ln -s into an existing directory succeeds inside it: refuse one (a leftover of the old
     # mkdir-style lock), never delete it.
     [[ -d $lock && ! -L $lock ]] && ck_die 78 "$lock is a directory, not a crewkit lock: remove it once nothing holds it"
     # -n: a symlink to a directory at the lock path is a link to replace, never one to follow.
+    _ck_trace "ln-try"
     ln -sn "$$" "$lock" 2>/dev/null && return 0
     if [[ ! -e $lock && ! -L $lock ]]; then
       # Not there, yet it could not be made: released in between, or the directory is unusable.
+      _ck_trace "not-there"
       ((SECONDS - start <= wait)) || ck_die 1 "cannot create the lock $lock"
       sleep 0.05
       continue
     fi
     pid=$(readlink "$lock" 2>/dev/null || true)
+    _ck_trace "pid-read pid=$pid"
     if [[ -n $pid && -L $lock ]] && ! ck_pid_alive "$pid"; then
+      _ck_trace "judged-dead pid=$pid"
       if mkdir "$reap" 2>/dev/null; then
+        _ck_trace "reap-mutex-taken pid=$pid"
         if [[ $(readlink "$lock" 2>/dev/null || true) == "$pid" ]]; then rm -f "$lock"; fi
+        _ck_trace "rmdir-reap"
         rmdir "$reap" 2>/dev/null || true
         continue
       else
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "reap-mutex-busy stale_match=$(find "$reap" -maxdepth 0 -mmin +1 2>/dev/null || true)"; fi
         # A reaper died inside its few milliseconds: clear its mutex once it is over a minute old.
         # The age test and the rmdir are separate steps, so in a narrow window this can remove a
         # fresh mutex that replaced the stale one; that needs a reaper to have crashed first.
         find "$reap" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "stale-find-done reap_exists=$([[ -d $reap ]] && echo yes || echo no)"; fi
       fi
     fi
+    if ((SECONDS - start > wait)); then _ck_trace "timeout pid=${pid:-unknown}"; fi
     ((SECONDS - start <= wait)) || ck_die 75 "lock $name is held (pid ${pid:-unknown}; $lock); waited ${wait}s"
     sleep 0.2
   done
@@ -181,7 +248,10 @@ ck_unlock() {
   [[ ${1-} =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || ck_die 64 "bad lock name: ${1-}"
   lock=$(ck_state_dir) || exit $?
   lock=$lock/locks/$1.lock
+  _ck_trace_on
+  _ck_trace "unlock-start lock=$lock"
   if [[ -L $lock && $(readlink "$lock" 2>/dev/null || true) == "$$" ]]; then rm -f "$lock"; fi
+  _ck_trace "unlock-end"
   return 0
 }
 

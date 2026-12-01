@@ -291,6 +291,36 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: python3 tools/perf.py
 
+  ck-lock-trace:
+    # Diagnostic (this branch never lands): four parallel loops of the two ck_lock race tests, each
+    # failure printing every worker's decision trace, to catch the rare double hold with evidence.
+    name: ck_lock race trace (slot ${{ matrix.slot }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the times table names exactly tests/*.bats
+        run: python3 tools/bats-shards.py check
+      - name: ck_lock race tests, looped with the decision trace (25 iterations or 9 minutes)
+        timeout-minutes: 11
+        run: |
+          n=$(tests/run.sh tests/crewkit.bats --filter "ck_lock under a race" --count)
+          if [ "$n" != 2 ]; then echo "the filter selects $n tests, not 2"; exit 1; fi
+          timeout 600 bash -c '
+            end=$((SECONDS + 540))
+            for i in $(seq 25); do
+              echo "iteration $i"
+              tests/run.sh tests/crewkit.bats --filter "ck_lock under a race" || exit 1
+              if ((SECONDS >= end)); then echo "stopping after $i iterations (time budget)"; break; fi
+            done
+          '
+
   kcov-image:
     # Builds the kcov image once for the shards (or finds it in the Actions cache): on a cache miss four shards
     # building at once would be four times the load on the Debian snapshot mirror, which has stalled and timed out.
@@ -576,7 +606,7 @@ jobs:
     # tools/lint-skills.py fails if a job is missing from needs, so a new job can't skip it.
     name: ci-ok
     if: always()
-    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, kcov-image, kcov, coverage-py, coverage, bash32, macos]
+    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, ck-lock-trace, kcov-image, kcov, coverage-py, coverage, bash32, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

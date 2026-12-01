@@ -438,6 +438,40 @@ EOS
   [ "$(wc -l < "$count")" -ge 2 ]
 }
 
+@test "ck_lock trace: off by default (no file, same result); on, a lock and unlock log start and ln-ok" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" t="$BATS_TEST_TMPDIR/trace.out"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  unset CK_LOCK_TRACE
+  run ck_lock tr
+  [ "$status" -eq 0 ]
+  [ -L "$s/locks/tr.lock" ]
+  run ck_unlock tr
+  [ "$status" -eq 0 ]
+  [ ! -e "$s/locks/tr.lock" ]
+  [ ! -e "$t" ]
+  CK_LOCK_TRACE=$t run ck_lock tr
+  [ "$status" -eq 0 ]
+  CK_LOCK_TRACE=$t run ck_unlock tr
+  [ "$status" -eq 0 ]
+  [ ! -e "$s/locks/tr.lock" ]
+  grep -q ' start dir=' "$t"
+  grep -q ' ln-ok ' "$t"
+  grep -q ' unlock-end' "$t"
+}
+
+@test "ck_lock trace: a trace path that cannot be written changes nothing" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  CK_LOCK_TRACE="$BATS_TEST_TMPDIR/no-such-dir/trace" run ck_lock tr
+  [ "$status" -eq 0 ]
+  [ -L "$s/locks/tr.lock" ]
+  CK_LOCK_TRACE="$BATS_TEST_TMPDIR/no-such-dir/trace" run ck_unlock tr
+  [ "$status" -eq 0 ]
+  [ ! -e "$s/locks/tr.lock" ]
+}
+
 # race_rounds N ROUNDS: N background workers take the lock x per round, log "in"/"out" around a
 # critical section, and either unlock or crash holding it (so the next round starts on a dead
 # holder's lock). Fails if a round shows two holders at once, or a worker never got the lock.
@@ -446,6 +480,7 @@ race_rounds() {
   cat > "$BATS_TEST_TMPDIR/worker.sh" <<'EOS'
 source "$1/lib/settings.sh"
 source "$1/libexec/ck/common.sh"
+export CK_LOCK_TRACE="${2%/*}/trace.r$4.$$"
 ck_lock x || exit 1
 echo "in $$" >> "$2"
 sleep 0.05
@@ -461,14 +496,32 @@ EOS
     ((round % 3 == 0)) || mode=crash
     pids=()
     for ((i = 0; i < n; i++)); do
-      bash "$BATS_TEST_TMPDIR/worker.sh" "$TREE" "$log" "$mode" &
+      bash "$BATS_TEST_TMPDIR/worker.sh" "$TREE" "$log" "$mode" "$round" &
       pids+=($!)
     done
     wait "${pids[@]}"
-    [ "$(grep -c '^in ' "$log")" -eq "$n" ] || { echo "round $round ($mode): not every worker got the lock"; cat "$log"; return 1; }
+    [ "$(grep -c '^in ' "$log")" -eq "$n" ] || { echo "round $round ($mode): not every worker got the lock"; race_dump "$round" "$log"; return 1; }
     awk '/^in /{ if (held) bad = 1; held = 1 } /^out /{ held = 0 } END { exit bad }' "$log" \
-      || { echo "round $round ($mode): two holders at once"; cat "$log"; return 1; }
+      || { echo "round $round ($mode): two holders at once"; race_dump "$round" "$log"; return 1; }
   done
+}
+
+# race_dump ROUND LOG: on a failed round, every worker's trace lines of that round in time order,
+# the locks dir listing, the default state dir's locks dir (if any), and the race log.
+race_dump() {
+  local f
+  echo "--- trace lines of round $1, sorted by time"
+  for f in "$BATS_TEST_TMPDIR"/trace.r"$1".*; do
+    [ -f "$f" ] && cat "$f"
+  done | LC_ALL=C sort -n
+  echo "--- ls -la of the locks dir"
+  ls -la "$BATS_TEST_TMPDIR/state/locks"
+  if [ -d "$HOME/.local/state/crewkit/locks" ]; then
+    echo "--- ls -la of the default state dir's locks dir"
+    ls -la "$HOME/.local/state/crewkit/locks"
+  fi
+  echo "--- race log"
+  cat "$2"
 }
 
 @test "ck_lock under a race: never two holders at once, with dead holders to take over" {
