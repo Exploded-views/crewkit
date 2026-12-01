@@ -15,8 +15,9 @@
 #   ck_age SECONDS              0s, 59s, 1m, 2h, 2d
 #   ck_sq STRING                POSIX single-quoted
 #   ck_state_dir                the state_dir setting, ~ expanded, created mode 700, printed
-#   ck_lock NAME / ck_unlock NAME   a lock under <state_dir>/locks; a dead holder's lock is taken
-#                               over (a symlink to the holder's pid), otherwise wait lock_wait_seconds (30), then exit 75
+#   ck_lock NAME / ck_unlock NAME   an flock lock under <state_dir>/locks (NAME.flock, held on a
+#                               descriptor, released by the kernel when its holder dies); waits
+#                               lock_wait_seconds (30), then exit 75; needs flock (78 without)
 #   ck_name_ok NAME             a codename: ^[a-z][a-z0-9-]{0,31}$
 #   ck_label_ok KEY=VALUE       a herdr token: dot-free key, plain value
 #   CK_PUSH_GATE_REL            the push gate's script, relative to the tree (CK_ROOT)
@@ -133,8 +134,11 @@ ck_state_dir() {
 # held until that child exits (bash cannot open a descriptor close-on-exec). Call ck_lock and
 # ck_unlock in the same shell, not in a subshell: the descriptor belongs to the process that opened it.
 # The NAME.lock symlinks, NAME.reap and NAME.lock directories of earlier versions are ignored and
-# never touched: an old and a new crewkit do not exclude each other during an upgrade. A directory or
-# a symlink at NAME.flock is refused (78) and never opened.
+# never touched: an old and a new crewkit do not exclude each other during an upgrade. Anything at
+# NAME.flock that exists and is not a regular file (a directory, a symlink, a FIFO that would block the
+# open for ever) is refused (78) and never opened. The locks directory is made mode 700 when ck_lock
+# creates it. Limit: the check and the open are two steps, so a symlink planted between them by someone
+# who can write the locks directory (only you, with mode 700) would be followed.
 declare -gA CK_LOCK_FD
 # The open and the close are `exec {fd}>>file` and `exec {fd}>&-` with NO redirection around them
 # and no fixed fd number: bash saves a descriptor it redirects (a `2>/dev/null` on a group, say) onto
@@ -146,12 +150,14 @@ ck_lock() {
   command -v flock >/dev/null 2>&1 || ck_die 78 "flock is required (util-linux flock, or brew install flock)"
   dir=$(ck_state_dir) || exit $?
   dir=$dir/locks
-  mkdir -p "$dir" || ck_die 1 "cannot create $dir"
+  if [[ ! -d $dir ]]; then
+    { mkdir -p "$dir" && chmod 700 "$dir"; } || ck_die 1 "cannot create $dir"
+  fi
   wait=$(crew_setting lock_wait_seconds 30) || ck_die 1 "cannot read the lock_wait_seconds setting"
   [[ $wait =~ ^[0-9]+$ ]] || ck_die 78 "lock_wait_seconds must be a whole number: $wait"
   lock=$dir/$name.flock
-  if [[ -L $lock || -d $lock ]]; then
-    ck_die 78 "$lock is a directory or a symlink, not a crewkit lock file: remove it once nothing holds it"
+  if [[ -L $lock || ( -e $lock && ! -f $lock ) ]]; then
+    ck_die 78 "$lock is not a regular file, so not a crewkit lock file: remove it once nothing holds it"
   fi
   exec {fd}>>"$lock" || ck_die 1 "cannot open the lock file $lock"
   if ((wait == 0)); then

@@ -219,6 +219,30 @@ join_homebox() {
   fd_commit
 }
 
+# lock_holder NAME READY: a background process that takes the ck_lock NAME (with the test HOME's
+# settings), creates READY, then becomes a sleep (so the process holding the lock is the one we
+# kill). Sets HOLDER; fails if it never got the lock. End it with lock_release.
+lock_holder() {
+  bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock "$2" || exit 1; : > "$3"; exec /bin/sleep 60' \
+    _ "$TREE" "$1" "$2" 3>&- &
+  HOLDER=$!
+  local i
+  # /bin/sleep and command -p: a suite may put a stub sleep first on PATH.
+  for ((i = 0; i < 100; i++)); do
+    [[ -e $2 ]] && return 0
+    command -p sleep 0.1
+  done
+  return 1
+}
+
+# lock_release: end the holder lock_holder started, which releases its lock.
+lock_release() {
+  [[ -n ${HOLDER-} ]] || return 0
+  kill "$HOLDER" 2>/dev/null || true
+  wait "$HOLDER" 2>/dev/null || true
+  HOLDER=
+}
+
 # as_spoke: this machine becomes homebox. It has its own state_dir (the node state of homebox, no report
 # keys), a clone of the sync repo as its registry, and no nodes.* settings at all.
 as_spoke() {

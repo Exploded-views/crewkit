@@ -48,13 +48,23 @@
     },
     {
       "name": "a directory or symlink at the lock file path accepted",
-      "old": "  if [[ -L $lock || -d $lock ]]; then",
+      "old": "  if [[ -L $lock || ( -e $lock && ! -f $lock ) ]]; then",
       "new": "  if false; then"
     },
     {
-      "name": "the open runs inside a redirected group (bash closes the descriptor again)",
+      "name": "a FIFO or other non-regular file at the lock file path accepted (the symlink check kept)",
+      "old": "  if [[ -L $lock || ( -e $lock && ! -f $lock ) ]]; then",
+      "new": "  if [[ -L $lock ]]; then"
+    },
+    {
+      "name": "the locks directory is not made private",
+      "old": "    { mkdir -p \"$dir\" && chmod 700 \"$dir\"; } || ck_die 1 \"cannot create $dir\"",
+      "new": "    mkdir -p \"$dir\" || ck_die 1 \"cannot create $dir\""
+    },
+    {
+      "name": "the open is a fixed fd 10 inside a redirected group (bash closes it again)",
       "old": "  exec {fd}>>\"$lock\" || ck_die 1 \"cannot open the lock file $lock\"",
-      "new": "  { exec {fd}>>\"$lock\"; } 2>/dev/null || ck_die 1 \"cannot open the lock file $lock\""
+      "new": "  { exec 10>>\"$lock\"; fd=10; } 2>/dev/null || ck_die 1 \"cannot open the lock file $lock\""
     },
     {
       "name": "bash check skipped",

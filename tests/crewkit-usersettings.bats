@@ -282,21 +282,21 @@ SH
 }
 
 @test "the lock is held during the write and released on success and on a refusal" {
-  local lock="$HOME/.local/state/crewkit/locks/user-settings.lock"
   usp ck_user_set k v
-  [ ! -e "$lock" ]
-  [ ! -L "$lock" ]
+  # released after a write: another process takes the lock at once
+  CREWKIT_LOCK_WAIT_SECONDS=1 run usp ck_lock user-settings
+  [ "$status" -eq 0 ]
   chmod 602 "$F"
   run usp ck_user_set k v2
   [ "$status" -eq 78 ]
-  [ ! -L "$lock" ]
+  # released after a refusal too
+  CREWKIT_LOCK_WAIT_SECONDS=1 run usp ck_lock user-settings
+  [ "$status" -eq 0 ]
   chmod 600 "$F"
   # A live holder blocks the writer until the wait runs out (75).
-  mkdir -p "$HOME/.local/state/crewkit/locks"
-  sleep 30 >/dev/null 2>&1 3>&- & local holder=$!
-  ln -s "$holder" "$lock"
+  lock_holder user-settings "$BATS_TEST_TMPDIR/held"
   CREWKIT_LOCK_WAIT_SECONDS=1 run usp ck_user_set k v3
-  kill "$holder"
+  lock_release
   [ "$status" -eq 75 ]
   grep -qx 'k: "v"' "$F"
 }

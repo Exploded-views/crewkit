@@ -1,0 +1,21 @@
+RED record: the review round after the ck_lock flock change (tests/crewkit-claudesettings.bats,
+tests/crewkit-usersettings.bats, tests/crewkit-pointer.bats, tests/crewkit-registry.bats, tests/crewkit.bats).
+
+Run, by the operator, at 961888a (the flock change as first committed, before this round): crewkit-claudesettings
+35 ok, 24 failing (every write ended 75); crewkit-usersettings 33 ok, 1 failing; crewkit-pointer 37 ok, 2 failing;
+crewkit-registry 46 ok; crewkit 55 ok; crewkit-status 25 ok; crewkit-holder 44 ok.
+After this round: crewkit-claudesettings 60 ok of 60; the full tests/run.sh 1954 ok of 1957 on macOS, the 3 failing
+in files this change does not touch (two lane-new path comparisons against macOS's /private temp path, and a
+lane-state test that uses GNU `stat -c`); python3 -I -m unittest discover -s tests -p 'test_*.py' 710 tests OK (3
+skipped) once the ci_ok test lists lock-race-macos among the private-guarded jobs.
+
+B1: claudesettings.sh's held check still read the old NAME.lock symlink, which ck_lock no longer makes, so it
+always failed and every real ck_claude_allow --yes write ended 75 (the 24 failures). The held check is now: the
+caller is alive, CK_LOCK_FD[claude-settings] is set, and /dev/fd/N is open.
+
+B2: the suites that faked a held lock with `ln -s PID NAME.lock` (outbox, holder-tokens, user-settings,
+claude-settings) now hold it with a real background holder (lock_holder in tests/crewkit-helpers.bash), so
+they test the lock, not a file the new code never reads.
+
+New with this round's code, passing only once it is in: the FIFO test, the locks-directory mode test, the
+descriptor check of _ck_claude_held, and the test of the init/join call path.

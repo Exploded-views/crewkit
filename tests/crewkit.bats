@@ -363,20 +363,6 @@ lock_lib() {
   bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; shift; "$@"' _ "$TREE" "$@"
 }
 
-# lock_holder NAME READY: a background process that takes the lock NAME, creates READY, then becomes
-# a sleep (so the process holding the lock is the one we kill). Sets HOLDER; fails if it never got it.
-lock_holder() {
-  bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock "$2" || exit 1; : > "$3"; exec sleep 60' \
-    _ "$TREE" "$1" "$2" 3>&- &
-  HOLDER=$!
-  local i
-  for ((i = 0; i < 100; i++)); do
-    [[ -e $2 ]] && return 0
-    sleep 0.1
-  done
-  return 1
-}
-
 @test "ck_lock without flock on PATH exits 78 naming flock, and creates no lock" {
   user_setting "state_dir: $BATS_TEST_TMPDIR/state"
   mkdir "$BATS_TEST_TMPDIR/noflock"
@@ -444,17 +430,19 @@ lock_holder() {
   command -v flock >/dev/null || { echo "flock is not on PATH"; return 1; }
   local f="$BATS_TEST_TMPDIR/flockfile" t0
   exec 7>>"$f" 8>>"$f"
+  # Failures are asserted nonzero, not 1: ck_lock treats any failure as "held" (75) and does not
+  # depend on the exact code, which differs between flock implementations.
   flock -x -n 7
   run flock -x -n 8
-  [ "$status" -eq 1 ]
+  [ "$status" -ne 0 ]
   t0=$SECONDS
   run flock -x -w 1 8
-  [ "$status" -eq 1 ]
+  [ "$status" -ne 0 ]
   ((SECONDS - t0 >= 1 && SECONDS - t0 <= 4))
   flock -u 7
   flock -x -n 8
   run flock -x -w 1 7
-  [ "$status" -eq 1 ]
+  [ "$status" -ne 0 ]
   flock -u 8
   flock -x -w 1 7
   flock -u 7
@@ -658,7 +646,7 @@ EOS
   PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_lock x
   [ "$status" -eq 1 ]
   [ ! -e "$HOME/.local/state/crewkit" ]
-  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.lock" ]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.flock" ]
 }
 
 @test "ck_lock stops when the lock_wait_seconds read fails, and takes no lock" {
@@ -668,7 +656,7 @@ EOS
   PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_lock x
   [ "$status" -eq 1 ]
   [[ $output == *"cannot read the lock_wait_seconds setting"* ]]
-  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.lock" ]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.flock" ]
   [ ! -e "$HOME/.local/state/crewkit" ]
 }
 
@@ -696,6 +684,31 @@ EOS
   run ck_lock v
   [ "$status" -ne 0 ]
   [ ! -e "$BATS_TEST_TMPDIR/victim" ]
+}
+
+@test "ck_lock refuses anything at the lock file path that is not a regular file, and a FIFO does not hang it" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  mkdir -p "$s/locks"
+  mkfifo "$s/locks/x.flock"
+  # a time limit of its own: opening a FIFO for append blocks for ever
+  run timeout 10 bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock x' _ "$TREE"
+  [ "$status" -eq 78 ] || { echo "status $status (124 = it hung)"; return 1; }
+  [[ $output == *"$s/locks/x.flock"* ]]
+}
+
+@test "ck_lock makes the locks directory mode 700 when it creates it, and leaves an existing one alone" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s"
+  ck_lock a
+  [ "$(stat -c %a "$s/locks" 2>/dev/null || stat -f %Lp "$s/locks")" = 700 ]
+  ck_unlock a
+  chmod 755 "$s/locks"
+  ck_lock a
+  [ "$(stat -c %a "$s/locks" 2>/dev/null || stat -f %Lp "$s/locks")" = 755 ]
+  ck_unlock a
 }
 
 @test "ck_unlock checks its name like ck_lock (64), and a lock taken over from a dead holder is quiet" {
