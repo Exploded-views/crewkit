@@ -7,9 +7,11 @@
 #                                          the hosted tests job (tests/shard-extra.json: the unit tests
 #                                          and performance budgets that its shard 1 also runs); exit 64
 #                                          on a bad K/N. This script itself runs no unit tests, and
-#                                          only the hosted job shards it. With the extra seconds
-#                                          counted, shard 1 of 4 gets no bats files: a local
-#                                          `--shard 1/4` runs nothing, by design.
+#                                          only the hosted job shards it. A shard whose extra is
+#                                          longer than an even share gets no bats files; run.sh
+#                                          then runs nothing and exits 0, but only for a shard that
+#                                          has a row in the extra table (any other empty shard is
+#                                          exit 64).
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 args=() shard=""

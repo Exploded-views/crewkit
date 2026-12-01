@@ -415,16 +415,18 @@ Shard 1 also does work that is not a bats file: in the `tests` job the Python un
 that time, in seconds, for each job (`{"tests": {"1": 150}, "coverage-py": {"1": 650}}`), and
 `tests/run.sh --shard` and `tools/coverage-py.sh --shard` start that shard with it (`--extra K=SECONDS` of
 `tools/bats-shards.py`), so the bats files go to the other shards until the totals are even. When the extra is
-longer than an even share, the shard gets no bats files and only does its extra work (so a local
-`tests/run.sh --shard 1/4` runs nothing and says so, by design). A shard that other jobs use without extra
-work (the kcov shards) passes none.
+longer than an even share, the shard gets no bats files and only does its extra work (the coverage.py
+shard 1 today: its 650 is above an even share, so `tools/coverage-py.sh --shard 1/4` runs no bats files). For
+`tests/run.sh --shard`, an empty shard passes, runs nothing and says so only when that shard has a row in the
+table; any other empty shard is exit 64. A shard that other jobs use without extra work (the kcov shards)
+passes none.
 
 To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
 bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
 whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The table's seconds are not
 hosted seconds: on the hosted runners one table second of bats takes a rate r of hosted seconds. Measure r from
 shards 2 to 4 as the mean of (D minus the setup that every shard pays) over that shard's bats seconds (the setup
-is the job's steps before the bats step, or take the observed 1.3 to 1.4), then:
+is the job's steps before the bats step), or take the observed 1.3 to 1.4 instead, then:
 
 ```text
 overhead = mean(D2 - r*bats2, D3 - r*bats3, D4 - r*bats4)
