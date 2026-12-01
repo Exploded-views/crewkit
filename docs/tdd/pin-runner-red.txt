@@ -16,3 +16,28 @@ not ok 8 herdr stub: a broken pane-exists filter in agent start exits non-zero a
 not ok 9 herdr stub: a broken pane-exists filter in report-metadata exits non-zero and names the stub
 not ok 10 herdr stub: a broken token-count filter exits non-zero and names the stub
 (tests 2, 4, 7 and 11 passed: missing data still gets its fallback, and a missing pane is still pane_not_found.)
+(Test 3 as first committed had no labels file, so it reached the old code's missing-data path and not the filter. The fix commit gave it a labels file so that it reaches the filter. It is RED on the old code for that reason: the old pipeline's last jq turned the first jq's failure into [] with exit 0.)
+
+Review round: the filters that were still silent (review of the fix commit).
+
+tests.test_check_workflows (45 tests, 3 failed):
+FAIL test_floating_label_is_matched_without_regard_to_case
+FAIL test_floating_larger_runner_labels_fail
+FAIL test_the_suggestion_names_the_repos_pins_not_an_older_image
+
+tests/stub-jq-loud.bats (31 tests, 14 failed):
+not ok 12 herdr stub: a broken agent get filter is loud, not agent_not_found
+not ok 13 herdr stub: a broken agent focus filter is loud
+not ok 14 herdr stub: a broken filter that saves the started agent is loud, and saves nothing
+not ok 15 herdr stub: a broken filter in the agent start reply is loud
+not ok 16 herdr stub: a broken agent list filter is loud
+not ok 17 herdr stub: a broken pane list filter is loud
+not ok 21 herdr stub: a broken workspace number filter is loud, and saves nothing
+not ok 22 herdr stub: a broken workspace save filter is loud, and saves nothing
+not ok 23 herdr stub: a broken workspace label filter is loud
+not ok 24 herdr stub: a broken session list filter is loud
+not ok 26 stub gh: a broken jobs-fill filter is loud, not a run served without its conclusion
+not ok 27 stub gh: a broken run-id filter is loud, not a loop that runs zero times
+not ok 29 stub-gh: a broken runs filter is loud
+not ok 30 stub-gh: a broken jobs filter is loud
+(Tests 18, 19 and 20, the three report-metadata filters (token merge, token object, clear-token list), passed at once: with jq 1.7 an empty result reaches the stub's jq -e check, which already stops on exit 4. Under jq 1.6 an empty input reads as "yes" there, so they are kept as the guard. Tests 25, 28 and 31 passed by design: missing data and the normal reads.)

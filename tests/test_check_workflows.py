@@ -208,6 +208,24 @@ class CheckWorkflows(unittest.TestCase):
     def test_floating_windows_label_fails(self):
         self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: windows-latest", 1), "windows-latest")
 
+    def test_floating_larger_runner_labels_fail(self):
+        for label in ("macos-latest-large", "macos-latest-xlarge", "ubuntu-latest-8-cores"):
+            text = self.guard(self.MAC).replace("macos-15", label)
+            self.assertFails(text, label)
+
+    def test_floating_label_is_matched_without_regard_to_case(self):
+        for label in ("ubuntu-LATEST", "ubuntu-Latest"):
+            self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", f"runs-on: {label}", 1), label)
+
+    def test_the_suggestion_names_the_repos_pins_not_an_older_image(self):
+        r = self.run_on(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-latest", 1))
+        self.assertIn("macos-26", r.stdout)
+        self.assertNotIn("macos-15", r.stdout)
+
+    def test_a_label_that_only_contains_latest_is_not_floating(self):
+        r = self.run_on(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-24.04-latestish", 1))
+        self.assertNotIn("floating", r.stdout)
+
     def test_floating_label_in_a_flow_list_fails(self):
         self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: [ubuntu-latest]", 1), "ubuntu-latest")
 

@@ -143,3 +143,154 @@ herdr_pane() {
   [ "$status" -eq 1 ]
   [[ $output == *pane_not_found* ]]
 }
+
+# herdr_loud MARKER CMD...: CMD under a jq that fails on MARKER must stop the stub and say so;
+# it must not answer with a domain error (agent_not_found and the like) or succeed.
+herdr_loud() {
+  local marker=$1
+  shift
+  run broken "$marker" "$REPO/tests/stubs/herdr" "$@"
+  [ "$status" -ne 0 ]
+  [[ $output == *"herdr stub: jq failed"* ]]
+  [[ $output != *agent_not_found* ]]
+}
+
+@test "herdr stub: a broken agent get filter is loud, not agent_not_found" {
+  herdr_pane
+  herdr_loud 'first(.[]' agent get w1:p1
+}
+
+@test "herdr stub: a broken agent focus filter is loud" {
+  herdr_pane
+  herdr_loud 'first(.[]' agent focus w1:p1
+}
+
+@test "herdr stub: a broken filter that saves the started agent is loud, and saves nothing" {
+  herdr_pane
+  cp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+  herdr_loud '.agent = $k' agent start nm --kind claude --pane w1:p1
+  cmp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+}
+
+@test "herdr stub: a broken filter in the agent start reply is loud" {
+  herdr_pane
+  herdr_loud 'first(.[]' agent start nm --kind claude --pane w1:p1
+}
+
+@test "herdr stub: a broken agent list filter is loud" {
+  herdr_pane
+  herdr_loud 'select(.agent != null)' agent list
+}
+
+@test "herdr stub: a broken pane list filter is loud" {
+  herdr_pane
+  herdr_loud '[.[] | {terminal_id' pane list
+}
+
+@test "herdr stub: a broken token-merge filter in report-metadata is loud, and saves nothing" {
+  herdr_pane
+  cp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+  herdr_loud 'delpaths' pane report-metadata --source s --token a=b w1:p1
+  cmp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+}
+
+@test "herdr stub: a broken token-object filter in report-metadata is loud" {
+  herdr_pane
+  herdr_loud '$u + {($k): $v}' pane report-metadata --source s --token a=b w1:p1
+}
+
+@test "herdr stub: a broken clear-token list filter in report-metadata is loud" {
+  herdr_pane
+  herdr_loud '$ARGS.positional' pane report-metadata --source s --token a=b w1:p1
+}
+
+@test "herdr stub: a broken workspace number filter is loud, and saves nothing" {
+  herdr_pane
+  cp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+  herdr_loud 'ltrimstr' workspace create --label L --cwd /w --no-focus
+  cmp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+}
+
+@test "herdr stub: a broken workspace save filter is loud, and saves nothing" {
+  herdr_pane
+  cp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+  herdr_loud 'agent: null' workspace create --label L --cwd /w --no-focus
+  cmp "$PSTUB/herdr/local/default/panes.json" "$BATS_TEST_TMPDIR/before.json"
+}
+
+@test "herdr stub: a broken workspace label filter is loud" {
+  herdr_pane
+  herdr_loud '$l' workspace create --label L --cwd /w --no-focus
+}
+
+@test "herdr stub: a broken session list filter is loud" {
+  herdr_pane
+  herdr_loud 'socket_path' session list --json
+}
+
+@test "herdr stub: an agent that is not there is still agent_not_found, and a first workspace is w1" {
+  herdr_session local default 1 1
+  run "$REPO/tests/stubs/herdr" agent get nobody
+  [ "$status" -eq 1 ]
+  [[ $output == *agent_not_found* ]]
+  run "$REPO/tests/stubs/herdr" workspace create --label L --cwd /w --no-focus
+  [ "$status" -eq 0 ]
+  [[ $output == *'"workspace_id":"w1"'* ]]
+}
+
+# ---- the rest of tests/stubs/gh and tests/stub-gh ----
+
+@test "stub gh: a broken jobs-fill filter is loud, not a run served without its conclusion" {
+  mkdir -p "$STUB/runs" "$STUB/jobs"
+  echo '{"workflow_runs":[{"id":1}]}' > "$STUB/runs/abc.json"
+  echo '{"jobs":[{"conclusion":"success"}]}' > "$STUB/jobs/1.json"
+  run broken 'all($j[0].jobs' "$REPO/$GH" api "repos/o/r/actions/runs?head_sha=abc"
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub gh"* ]]
+}
+
+@test "stub gh: a broken run-id filter is loud, not a loop that runs zero times" {
+  mkdir -p "$STUB/runs" "$STUB/jobs"
+  echo '{"workflow_runs":[{"id":1}]}' > "$STUB/runs/abc.json"
+  echo '{"jobs":[{"conclusion":"success"}]}' > "$STUB/jobs/1.json"
+  run broken '.workflow_runs[].id' "$REPO/$GH" api "repos/o/r/actions/runs?head_sha=abc"
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub gh"* ]]
+}
+
+@test "stub gh: a run with its jobs file is served with its conclusion" {
+  mkdir -p "$STUB/runs" "$STUB/jobs"
+  echo '{"workflow_runs":[{"id":1}]}' > "$STUB/runs/abc.json"
+  echo '{"jobs":[{"conclusion":"success"}]}' > "$STUB/jobs/1.json"
+  run "$REPO/$GH" api "repos/o/r/actions/runs?head_sha=abc"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.workflow_runs[0].conclusion' <<<"$output")" = success ]
+}
+
+@test "stub-gh: a broken runs filter is loud" {
+  mkdir -p "$STUB/ci"
+  echo '[{"id":1}]' > "$STUB/ci/runs.json"
+  run broken '{workflow_runs: .}' "$REPO/tests/stub-gh" api repos/o/r/actions/runs
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub-gh: jq failed"* ]]
+}
+
+@test "stub-gh: a broken jobs filter is loud" {
+  mkdir -p "$STUB/ci"
+  echo '[{"run_id":7}]' > "$STUB/ci/jobs.json"
+  run broken 'select(.run_id' "$REPO/tests/stub-gh" api repos/o/r/actions/runs/7/jobs
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub-gh: jq failed"* ]]
+}
+
+@test "stub-gh: the runs and jobs reads still answer" {
+  mkdir -p "$STUB/ci"
+  echo '[{"id":1}]' > "$STUB/ci/runs.json"
+  echo '[{"run_id":7,"id":2}]' > "$STUB/ci/jobs.json"
+  run "$REPO/tests/stub-gh" api repos/o/r/actions/runs
+  [ "$status" -eq 0 ]
+  [ "$(jq -c . <<<"$output")" = '{"workflow_runs":[{"id":1}]}' ]
+  run "$REPO/tests/stub-gh" api repos/o/r/actions/runs/7/jobs
+  [ "$status" -eq 0 ]
+  [ "$(jq -c . <<<"$output")" = '{"jobs":[{"id":2}]}' ]
+}
