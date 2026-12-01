@@ -1,0 +1,25 @@
+1..8
+not ok 1 cli: a bash older than 4.4 on PATH fails the step, names brew install bash and links nothing
+# (in test file tests/install.bats, line 1218)
+#   `[ "$status" -eq 1 ]' failed
+not ok 2 cli: 4.3 is refused, 4.4 and 5.2 are accepted
+# (in test file tests/install.bats, line 1228)
+#   `[ "$status" -eq 1 ]' failed
+not ok 3 cli: a bash that reports nothing usable is refused
+# (in test file tests/install.bats, line 1242)
+#   `[ "$status" -eq 1 ]' failed
+not ok 4 cli: a probe that fails is refused, not taken for a good bash
+# (in test file tests/install.bats, line 1250)
+#   `[ "$status" -eq 1 ]' failed
+not ok 5 cli: an old bash first on PATH and a good Homebrew bash: names its directory, links nothing
+# (in test file tests/install.bats, line 1260)
+#   `[ "$status" -eq 1 ]' failed
+not ok 6 cli: a Homebrew bash that is itself too old still gets the brew install bash advice
+# (in test file tests/install.bats, line 1271)
+#   `[ "$status" -eq 1 ]' failed
+not ok 7 cli: a dry run also reports an old bash and exits 1
+# (in test file tests/install.bats, line 1278)
+#   `[ "$status" -eq 1 ]' failed
+not ok 8 cli: an old bash does not stop the steps before it
+# (in test file tests/install.bats, line 1285)
+#   `[ "$status" -eq 1 ]' failed

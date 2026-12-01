@@ -18,8 +18,13 @@
     },
     {
       "name": "dead-lock takeover removed",
-      "old": "    if [[ -L $lock ]] && ! ck_pid_alive \"$pid\"; then",
+      "old": "    if [[ -n $pid && -L $lock ]] && ! ck_pid_alive \"$pid\"; then",
       "new": "    if false; then"
+    },
+    {
+      "name": "ck_lock reaps a lock whose first read was empty",
+      "old": "    if [[ -n $pid && -L $lock ]] && ! ck_pid_alive \"$pid\"; then",
+      "new": "    if [[ -L $lock ]] && ! ck_pid_alive \"$pid\"; then"
     },
     {
       "name": "lock timeout is not 75",

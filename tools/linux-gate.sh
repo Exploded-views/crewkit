@@ -28,7 +28,9 @@
 # `head BRANCH SHA`, and copies in only the container's own steps' lines and logs.
 #
 # It is a heavy job: it refuses unless it holds the heavy lock (tools/heavy_lock.py), so run it as
-#   crew-heavy run <secs> tools/linux-gate.sh BRANCH OUTDIR [SPEC...]
+#   crew-heavy gate <secs> tools/linux-gate.sh BRANCH OUTDIR [SPEC...]
+# A whole gate is never one `crew-heavy run` hold (a `run` hold's time cap is shorter than a gate's): use `crew-heavy gate`,
+# or split the run across claims (LINUX_GATE_MUTANTS_ONLY, docs/testing.md).
 # Every bats test in the container, and under kcov with FULL=1, stops after
 # LINUX_GATE_TEST_TIMEOUT seconds (default 300; BATS_TEST_TIMEOUT), so a hung test fails the
 # gate instead of holding the lock. The whole run has a time limit too: LINUX_GATE_TIMEOUT

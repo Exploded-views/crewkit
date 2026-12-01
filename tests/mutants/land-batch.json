@@ -56,6 +56,46 @@
       "name": "the sweep closes any labelled batch-shaped PR",
       "old": "[[ -n $n && $title == \"batch:\"* ]] || continue",
       "new": "[[ -n $n ]] || continue"
+    },
+    {
+      "name": "utc_epoch drops the Jan/Feb year shift",
+      "old": "  ((m <= 2)) && y=$((y - 1))\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "utc_epoch drops the 1970 offset",
+      "old": "doe - 719468)",
+      "new": "doe)"
+    },
+    {
+      "name": "utc_epoch accepts month 13",
+      "old": "((m >= 1 && m <= 12 && d >= 1 && d <= 31)) || return 1",
+      "new": "((m >= 1 && d >= 1 && d <= 31)) || return 1"
+    },
+    {
+      "name": "stale branch date read by date -d again",
+      "old": "ts=$(utc_epoch \"$d\" \"$t\") || return 1",
+      "new": "ts=$(date -u -d \"${d:0:4}-${d:4:2}-${d:6:2} ${t:0:2}:${t:2:2}:${t:4:2}\" +%s 2>/dev/null) || return 1"
+    },
+    {
+      "name": "utc_epoch reads the month as octal",
+      "old": "m=$((10#${1:4:2}))",
+      "new": "m=$((${1:4:2}))"
+    },
+    {
+      "name": "utc_epoch reads the day as octal",
+      "old": "d=$((10#${1:6:2}))",
+      "new": "d=$((${1:6:2}))"
+    },
+    {
+      "name": "utc_epoch reads the minutes as octal",
+      "old": "10#${2:2:2} * 60",
+      "new": "${2:2:2} * 60"
+    },
+    {
+      "name": "utc_epoch reads the seconds as octal",
+      "old": "10#${2:4:2}))",
+      "new": "${2:4:2}))"
     }
   ]
 }

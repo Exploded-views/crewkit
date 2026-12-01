@@ -5,8 +5,10 @@ up, checks and talks to the other nodes, built on herdr for the sessions and age
 A verb that changes anything is a dry run until you pass `--yes`.
 
 Run `crewkit --version` to see the version. A verb is `crewkit <verb>`, or `crewkit registry
-<verb>`, `crewkit node <verb>`, `crewkit holder <verb>` and `crewkit owner <verb>` for the four groups. The command needs bash 4.4 or newer (on
-macOS: `brew install bash`). `./install.sh --only cli` links it into `~/.local/bin`.
+<verb>`, `crewkit node <verb>`, `crewkit holder <verb>` and `crewkit owner <verb>` for the four
+groups. The command needs bash 4.4 or newer (on macOS: `brew install bash`).
+`./install.sh --only cli` links it into `~/.local/bin`, after checking that the first bash on
+`PATH` is 4.4 or newer.
 
 ## Verbs
 

@@ -611,6 +611,22 @@ class Export(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("CHANGELOG.md:1", r.stdout)
 
+    def test_a_herdr_short_ref_is_fine(self):
+        # The short-ref check exempts a repo by name, whatever the owner, so `herdr#4` passes: the
+        # upstream repo and the fork are both public, so the number names nothing private.
+        r, _ = export(repo({"docs/a.md": "See herdr#4.\n"}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_short_ref_hint_names_every_public_repo(self):
+        # The refusal's hint lists the repos a number may cite. It is built from PUBLIC_REPOS, so a
+        # repo added to that list is in the hint too.
+        names = {name for _, name in load_export().PUBLIC_REPOS}
+        r, _ = export(repo({"docs/a.md": f"See {self.PRIV}#12.\n"}))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        for name in sorted(names):
+            with self.subTest(name=name):
+                self.assertIn(name, r.stdout)
+
     def test_a_public_repo_url_still_fails_since_it_may_be_dev_history(self):
         # The dev repo was renamed from the public name, so these URLs in dev text point at dev PRs.
         link = "https://github.com/OWNER/" + "crew" + "kit/pull/11"

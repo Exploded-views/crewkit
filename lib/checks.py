@@ -185,7 +185,9 @@ def decide(a, runs, jobs, statuses):
         st = "pending"   # a job alone must not prove a run where everything else was skipped
     states[name] = worst([states.get(name, "green"), st])   # with any same-named job elsewhere
 
-    tail = "" if attempt is None else f"\nattempt: {attempt}"
+    # Only a whole number is printed: callers feed this line to bash arithmetic.
+    whole = isinstance(attempt, int) and not isinstance(attempt, bool) and attempt >= 0
+    tail = f"\nattempt: {attempt}" if whole else ""
     red = sorted(n for n, s in states.items() if s == "red")
     pending = sorted(n for n, s in states.items() if s == "pending")
     if red:

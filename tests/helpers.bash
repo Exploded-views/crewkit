@@ -164,7 +164,7 @@ sums() {
 republish() {
   local prefix=MEMSYNC tool=memsync
   [[ $1 == bitc_* ]] && prefix=BITC tool=bitc
-  sed -i "s/^${prefix}_SHA256_linux_amd64=.*/${prefix}_SHA256_linux_amd64=$(sha_of "$FIXTURES/$1")/" "$TREE/pins/$tool.env"
+  sed -i.bak "s/^${prefix}_SHA256_linux_amd64=.*/${prefix}_SHA256_linux_amd64=$(sha_of "$FIXTURES/$1")/" "$TREE/pins/$tool.env"
   sums "$tool"
 }
 

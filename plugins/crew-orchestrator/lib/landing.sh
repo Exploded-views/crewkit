@@ -117,6 +117,7 @@ ci_state() {
   rc=$?
   rm -rf "$d"
   att=$(sed -n 's/^attempt: //p' <<<"$out")
+  [[ -z $att || $att =~ ^(0|[1-9][0-9]{0,8})$ ]] || att=0   # only a whole number reaches the callers' arithmetic
   case $rc in
     0) echo "${att:-1} success" ;;
     31) echo "${att:-1} failure" ;;

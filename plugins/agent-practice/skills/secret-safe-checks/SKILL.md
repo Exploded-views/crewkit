@@ -74,7 +74,11 @@ database queries run inside a read-only transaction and return counts.
 4. A clean scrub of the tree isn't a clean history. Before publishing a repo whose history may
    hold private traces, publish a fresh repo with one squashed, scrubbed commit; a force-push
    leaves old commits fetchable by SHA.
-5. Report results as counts: "scrub: clean" or "3 findings in 2 files".
+5. Report results as counts, and cite what the run loaded: the scrub prints
+   `scrub: denylist loaded: N patterns` on stderr and ends a clean run with
+   `scrub: clean (N denylist patterns, M files)` (`scrub: clean (secrets only, M files)` with
+   `--secrets-only`). Quote that line as the evidence, or "3 findings in 2 files". A clean line
+   that says `0 denylist patterns` checked no private terms, and `--require-denylist` refuses it.
 
 ## In issues, PRs and commits
 

@@ -21,7 +21,9 @@
 #                  (crew-nodes, agent-practice, memory-notices), and copy the agent-practice
 #                  rules fragment into ~/.claude/rules/. Skipped, with a note, when claude
 #                  isn't on PATH.
-#   6. cli         link ~/.local/bin/crewkit to this tree's bin/crewkit. A crewkit there that
+#   7. cli         link ~/.local/bin/crewkit to this tree's bin/crewkit, but only when the first
+#                  bash on PATH is 4.4 or newer (crewkit needs it; on macOS: brew install bash),
+#                  else the step fails (exit 1) and links nothing. A crewkit there that
 #                  isn't that link is refused (exit 1) and left alone.
 #
 # Usage:
@@ -528,10 +530,52 @@ step_plugins() {
   run cp "$fragment" "$rules"
 }
 
+# need_bash44: die unless the bash that bin/crewkit will run under (its `#!/usr/bin/env bash`
+# takes the first bash on PATH) is 4.4 or newer. The probe asks that bash itself, so it does not
+# matter which bash is running this script (stock macOS has 3.2).
+need_bash44() {
+  local v='' bash_path found='no usable bash' prefix c hv
+  local homebrew=()
+  bash_path=$(command -v bash) || bash_path=''
+  if [[ -n $bash_path ]]; then
+    v=$(bash_version "$bash_path") || v=''
+  fi
+  if bash44_ok "$v"; then return 0; fi
+  [[ -z $v ]] || found="bash $v at $bash_path"
+  # Homebrew's bash: where `brew --prefix` says when brew is on PATH, else its two usual homes.
+  if command -v brew >/dev/null; then
+    prefix=$(brew --prefix 2>/dev/null) || prefix=''
+    [[ -z $prefix ]] || homebrew=("$prefix/bin/bash")
+  else
+    homebrew=(/opt/homebrew/bin/bash /usr/local/bin/bash)
+  fi
+  for c in ${homebrew[@]+"${homebrew[@]}"}; do
+    [[ -x $c ]] || continue
+    hv=$(bash_version "$c") || hv=''
+    if bash44_ok "$hv"; then
+      die "the cli step needs bash 4.4 or newer first on PATH (found $found); nothing was linked. Homebrew's bash $hv is at $c: put ${c%/*} first on PATH, then re-run with --only cli"
+    fi
+  done
+  die "the cli step needs bash 4.4 or newer first on PATH (found $found); nothing was linked. On macOS: brew install bash, and put it first on PATH, then re-run with --only cli"
+}
+
+# bash_version BASH: print the MAJOR.MINOR the bash at BASH reports, asked of that bash itself
+# (BASH_ENV is cleared: a startup file's output would corrupt the answer).
+bash_version() {
+  env -u BASH_ENV "$1" -c "echo \"\${BASH_VERSINFO[0]}.\${BASH_VERSINFO[1]}\"" 2>/dev/null
+}
+
+# bash44_ok VERSION: succeed when VERSION is MAJOR.MINOR and at least 4.4.
+bash44_ok() {
+  [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  ((10#${BASH_REMATCH[1]} > 4)) || { ((10#${BASH_REMATCH[1]} == 4)) && ((10#${BASH_REMATCH[2]} >= 4)); }
+}
+
 step_cli() {
   echo "cli:"
   local src="$here/bin/crewkit" dest="$HOME/.local/bin/crewkit"
   [[ -f $src && -x $src ]] || die "$src is missing or not executable"
+  need_bash44
   if [[ -L $dest && $(readlink "$dest") == "$src" ]]; then
     echo "  $dest already links to $src"
     return 0

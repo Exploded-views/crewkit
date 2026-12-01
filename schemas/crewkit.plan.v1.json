@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "a dry run's --json, crewkit.plan/v1",
+  "type": "object",
+  "required": [
+    "schema",
+    "verb",
+    "generated_at",
+    "steps",
+    "owner_steps"
+  ],
+  "properties": {
+    "schema": {
+      "const": "crewkit.plan/v1"
+    },
+    "verb": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+    },
+    "generated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "does",
+          "changes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}(\\.[a-z0-9][a-z0-9-]{0,47}){0,2}$"
+          },
+          "does": {
+            "type": "string",
+            "pattern": "^[ -~]{1,300}$"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "file",
+                "service",
+                "remote"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "owner_steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "on",
+          "command",
+          "why"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}(\\.[a-z0-9][a-z0-9-]{0,47}){0,2}$"
+          },
+          "on": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+          },
+          "command": {
+            "type": "string",
+            "pattern": "^[ -~]{1,300}$"
+          },
+          "why": {
+            "type": "string",
+            "pattern": "^[ -~]{1,300}$"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,10 @@
+{
+  "schema": "crewkit.result/v1",
+  "verb": "join",
+  "generated_at": "2026-11-15T12:00:00Z",
+  "outcome": "paused",
+  "steps_done": ["join.preflight", "join.tailnet"],
+  "failed_step": null,
+  "owner_steps": [{"id": "owner.linger", "on": "spoke-a", "command": "loginctl enable-linger",
+                   "why": "keep the node's sessions running after logout"}]
+}

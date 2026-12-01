@@ -1,0 +1,16 @@
+not ok 12 a run_attempt that is not a whole number is never printed as the attempt line
+# (in test file tests/checks.bats, line 123)
+#   `[[ $output != *attempt:* ]] || { echo "run_attempt $bad printed: $output"; return 1; }' failed
+# run_attempt "a[$(touch pwned)]" printed: green
+# attempt: a[$(touch pwned)]
+ok 13 records: review.reviewers narrows the accepted fixture to its reviewer
+--
+not ok 18 ci_state: an attempt that is not a whole number reads as 0 and runs nothing
+# (in test file tests/landing-lib.bats, line 78)
+#   `[ "$output" = "0 success" ] || { echo "got: $output"; return 1; }' failed
+# got: a[$(touch <tmp>/pwned)] success
+
+Mutation results (tests/mutants, after review fixes)
+- checks.json, 2 new mutants ("a bool attempt is printed", "a negative attempt is printed"), run with the suite narrowed to the run_attempt test: 2 of 2 killed.
+  The full spec (all mutants, full checks.bats) hit the 30 minute heavy-job limit after 14 older mutants, all killed, before reaching the new ones.
+- landing-lib-ci.json, 4 new mutants (guard line removed, no start anchor, no end anchor, empty attempt reads as 0), suite tests/landing-lib.bats: 4 of 4 killed.

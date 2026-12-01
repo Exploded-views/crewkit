@@ -1,0 +1,20 @@
+scrub.sh denylist evidence (the loaded count, and the clean line's counts), RED run, 2026-11-28, tests written before the code.
+
+$ bats tests/scrub-count.bats   (7 of 10 failing)
+1..10
+ok 1 --require-denylist with a missing list is non-zero
+ok 2 --require-denylist with a comment-only list is non-zero
+not ok 3 a clean run with a 3-pattern list prints the loaded count and ends with the clean line
+not ok 4 the clean line starts with exactly the 12 bytes 'scrub: clean'
+not ok 5 the count skips comments, blank lines and class tags
+not ok 6 the count is of the files scanned
+not ok 7 the canary pattern is never printed, on a clean run or a run with a finding
+ok 8 a file that matches the canary is still found: one finding
+not ok 9 --secrets-only loads no denylist: no loaded line, and a clean line that says so
+not ok 10 without --require-denylist a missing list warns, loads nothing, and the clean line says 0 patterns
+
+Why the three passed at once: tests 1, 2 and 8 describe behaviour that already held (a missing or
+comment-only list under --require-denylist exits 1; a file that matches a synthetic denylist is one
+finding). They are kept so the count change can't break them, and their guards are proved by the
+mutants. Test 4 fails only on its second assertion (the clean line has no parenthesised counts yet);
+its first 12 bytes already read "scrub: clean", which is the pinned prefix.

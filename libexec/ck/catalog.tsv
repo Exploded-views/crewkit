@@ -1,0 +1,16 @@
+# catalog.tsv: the text of plan steps and owner steps, by id. libexec/ck/json.sh looks every id up here, so the
+# text a --json document carries (a step's "does", an owner step's "command" and "why") is crewkit's own and
+# never a node's. Lines starting with # and blank lines are skipped.
+#
+# Four columns, separated by one tab each; "-" means none:
+#   id       the catalog id: ^[a-z][a-z0-9-]{0,31}(\.[a-z0-9][a-z0-9-]{0,47}){0,2}$ (an owner step's starts with owner.)
+#   does     a step: what it does. An owner step has "-" here.
+#   why      an owner step: why the owner does it. A step may give one for the docs, or "-".
+#   command  an owner step: the command, with {slot}s that ck_plan_owner and ck_result_owner fill only with
+#            codenames. A step has "-" here.
+# Every text is printable ASCII, 1 to 300 characters (the schemas' pattern).
+join.preflight	check the node's tools, versions and free resources before anything changes	crewkit refuses early, before it has changed anything, when the node cannot run it	-
+join.tailnet	join the node to the tailnet with tailscale up, using an auth key read from stdin	the hub and the node reach each other over the tailnet only	-
+join.claude-allow-sendmessage	allow SendMessage in Claude's user settings, for every Claude session of this user on this node	Claude agents on the same node message each other by SendMessage and a prompt for each stalls the crew	-
+join.drill	run the end-of-join drill: pull a report, check the lead pane's status and page the owner	a node that cannot report, run its lead or reach the owner is not ready	-
+owner.linger	-	keep the node's sessions running after logout	loginctl enable-linger

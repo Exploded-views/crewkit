@@ -1,0 +1,25 @@
+{
+  "target": "tools/scrub.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/scrub-count.bats"
+  ],
+  "mutants": [
+    {
+      "name": "loaded count and line skipped",
+      "old": "if (( ! secrets_only )) && [[ -r $denylist ]]; then\n  denylist_n=$(deny_patterns",
+      "new": "if false; then\n  denylist_n=$(deny_patterns"
+    },
+    {
+      "name": "count hard-coded",
+      "old": "  denylist_n=$(deny_patterns | awk 'END { print NR }')",
+      "new": "  denylist_n=3"
+    },
+    {
+      "name": "pattern text printed",
+      "old": "  echo \"scrub: denylist loaded: $denylist_n patterns\" >&2",
+      "new": "  echo \"scrub: denylist loaded: $denylist_n patterns ($(deny_patterns | tr '\\n' ' '))\" >&2"
+    }
+  ]
+}

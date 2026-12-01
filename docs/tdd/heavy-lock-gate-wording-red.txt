@@ -1,0 +1,16 @@
+the heavy-lock refusal for a gate: RED run, 2026-11-10 (the other new test, a suite or mutation refusal still says run, passed):
+
+F
+======================================================================
+FAIL: test_the_gate_s_refusal_says_gate_never_a_run_hold (__main__.Lookup.test_the_gate_s_refusal_says_gate_never_a_run_hold)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "tests/test_heavy_lock.py", line 630, in test_the_gate_s_refusal_says_gate_never_a_run_hold
+    self.assertIn("crew-heavy gate <secs> tools/linux-gate.sh", why)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'crew-heavy gate <secs> tools/linux-gate.sh' not found in "linux-gate.sh: refused: a heavy job must hold the heavy lock and this one doesn't (<tmp>); run it as: crew-heavy run <secs> tools/linux-gate.sh"
+
+----------------------------------------------------------------------
+Ran 1 test in 0.021s
+
+FAILED (failures=1)

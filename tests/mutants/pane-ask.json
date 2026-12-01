@@ -295,6 +295,81 @@
       "name": "an absent HERDR_SESSION is not treated as default",
       "old": "\"${HERDR_SESSION:-default}\"",
       "new": "\"${HERDR_SESSION:-}\""
+    },
+    {
+      "name": "send goes to the typed target again, not the checked pane",
+      "old": "agent prompt \"$checked\" \"$STDIN_ARG\"",
+      "new": "agent prompt \"$target\" \"$STDIN_ARG\""
+    },
+    {
+      "name": "idle wait on the typed target again, not the checked pane",
+      "old": "agent wait \"$checked\" --timeout",
+      "new": "agent wait \"$target\" --timeout"
+    },
+    {
+      "name": "reply read from the typed target again, not the checked pane",
+      "old": "agent read \"${checked:-$target}\"",
+      "new": "agent read \"$target\""
+    },
+    {
+      "name": "missing or unusable pane_id not refused",
+      "old": "[[ -n $checked && $checked =~ $TARGET_RE ]] || die 1",
+      "new": "true || die 1"
+    },
+    {
+      "name": "checked not initialised (an inherited variable steers --read)",
+      "old": "target=\"\" message=\"\" checked=\"\"",
+      "new": "target=\"\" message=\"\""
+    },
+    {
+      "name": "--status sends",
+      "old": "  printf '%s\\n' \"$st\"",
+      "new": "  herdr_on_node agent prompt \"$target\" x --wait --timeout 1; printf '%s\\n' \"$st\""
+    },
+    {
+      "name": "--status behind the bridge guard",
+      "old": "if ((!status_mode)); then",
+      "new": "if true; then"
+    },
+    {
+      "name": "session dropped",
+      "old": "[[ -z $rsession ]] || set -- --session \"$rsession\" \"$@\"",
+      "new": ":"
+    },
+    {
+      "name": "--status or --read with a message accepted",
+      "old": "(($# <= 1)) || usage",
+      "new": "true || usage"
+    },
+    {
+      "name": "session allowed with machine",
+      "old": "[[ -z $rsession || -z $machine ]] || die 78",
+      "new": "true || die 78"
+    },
+    {
+      "name": "--status accepts --prefix, --timeout and --lines",
+      "old": "((!status_mode)) || [[ -z $prefix$timeout$lines ]] || usage",
+      "new": "true || usage"
+    },
+    {
+      "name": "--status reads the timeout setting",
+      "old": "if ((!status_mode && !read_mode)) && [[ -z $timeout ]]; then",
+      "new": "if ((!read_mode)) && [[ -z $timeout ]]; then"
+    },
+    {
+      "name": "--read reads the timeout setting",
+      "old": "if ((!status_mode && !read_mode)) && [[ -z $timeout ]]; then",
+      "new": "if ((!status_mode)) && [[ -z $timeout ]]; then"
+    },
+    {
+      "name": "--read accepts --prefix and --timeout",
+      "old": "((!read_mode)) || [[ -z $prefix$timeout ]] || usage",
+      "new": "true || usage"
+    },
+    {
+      "name": "--status reads the scan_lines setting",
+      "old": "if ((!status_mode)) && [[ -z $lines ]]; then",
+      "new": "if [[ -z $lines ]]; then"
     }
   ]
 }

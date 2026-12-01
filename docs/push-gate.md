@@ -83,7 +83,11 @@ would skip git's hooks, and with them this gate and the pre-commit scrub:
 - the same keys in `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>`;
 - `git config <those keys> <value>`, `--unset`, `--unset-all` or `unset` of them, and
   `--remove-section` / `--rename-section` of `core`, `include` or `includeIf` (reading them
-  passes);
+  passes: a read flag counts only when every word before it after `config` is a known no-argument
+  option written in full, and never after `set`, `add`, `replace-all` (or `--add`, `--replace-all`).
+  Any other word before the flag, whether an unknown or abbreviated option, an option taking a
+  value such as `--file F`, or a positional, means the flag no longer counts as a read, so a hook
+  key with a value after it is refused; a bare hook key with no value after it still passes);
 - an alias whose command would be refused here: `-c alias.c='commit -n'`, `--config-env alias.*`,
   `git config alias.c 'commit -n'`, or one in `GIT_CONFIG_PARAMETERS`;
 - `--no-verify` and the abbreviations git accepts (`--no-veri`), and `-n` among `git commit`'s

@@ -5,7 +5,13 @@
 #   - coalescing: one run at a time. A non-blocking lock under the crewkit state dir
 #     ($XDG_STATE_HOME/crewkit/memory-notices, default ~/.local/state/...); a run that finds it
 #     held exits 0 at once, printing nothing. flock where there is one, else a mkdir lock whose
-#     recorded PID tells a stale lock from a live one.
+#     recorded PID tells a stale lock from a live one. A stale lock is broken by one run at a
+#     time: a run that judges it stale first makes a break mutex (the directory $lockd.break, one
+#     atomic mkdir). A run that cannot make it exits 0, and one that can re-reads the holder
+#     and backs off when it is no longer the one judged stale, so a break moves only the lock it
+#     judged stale. (A live holder judged stale for its age can still release, and a new run
+#     take the lock, between the re-read and the rename: the break then puts what it moved back.)
+#     A mutex older than a minute (its breaker was killed) is removed.
 #   - timeout: CREWKIT_CHANGES_HOOK_TIMEOUT_MS (default 2000), far under the harness's 10 s. Read
 #     as a base-10 number and clamped to 100..5000; anything that is not digits falls back to 2000,
 #     so the deadline always fires.
@@ -133,21 +139,47 @@ else
         fi ;;
     esac
     [ "$stale" = 1 ] || exit 0
-    # Break it by renaming it to a name of its own (only one run can win that), make sure what was
-    # moved is what was judged stale, and then take the lock the usual way.
+    # Breaks are one at a time: the break mutex is one mkdir. A run that cannot make it leaves the
+    # break to the run that has (and a mutex its breaker left behind, killed, is removed once it
+    # is a minute old; the next run goes on). The mutex is removed on every way out of here.
+    # (If two runs both find the same old mutex, the second one's rmdir can remove a fresh mutex
+    # made in between: a known, accepted case whose cost is one skipped run.)
+    brk=$lockd.break
+    if ! mkdir "$brk" 2>/dev/null; then
+      if [ -n "$(find "$brk" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$brk" 2>/dev/null; fi
+      exit 0
+    fi
+    # Under the mutex: is it still the lock that was judged stale?
+    again='' again_since=''
+    read -r again again_since 2>/dev/null < "$lockd/pid" || true
+    if [ "$again $again_since" != "$holder $since" ]; then
+      rmdir "$brk" 2>/dev/null
+      exit 0
+    fi
+    # Break it by renaming it to a name of its own, make sure what was moved is what was judged
+    # stale, and then take the lock the usual way.
     broken=$lockd.stale.$$.$RANDOM
-    mv "$lockd" "$broken" 2>/dev/null || exit 0
+    if ! mv "$lockd" "$broken" 2>/dev/null; then
+      rmdir "$brk" 2>/dev/null
+      exit 0
+    fi
     moved=''
     read -r moved _ 2>/dev/null < "$broken/pid" || true
     if [ "$moved" != "$holder" ]; then
-      # A live lock was moved by mistake: put it back, unless somebody has made a new one.
+      # A live lock was moved by mistake (it was released and made again between the re-read and
+      # the rename): put it back, unless somebody has made a new one.
       if [ ! -e "$lockd" ]; then mv "$broken" "$lockd" 2>/dev/null; fi
       rm -rf "$broken" "$lockd/${broken##*/}"
+      rmdir "$brk" 2>/dev/null
       exit 0
     fi
     rm -rf "$broken"
-    try_lock || exit 0
+    if ! try_lock; then
+      rmdir "$brk" 2>/dev/null
+      exit 0
+    fi
     have_lockd=1
+    rmdir "$brk" 2>/dev/null
   fi
 fi
 

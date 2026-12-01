@@ -1,0 +1,140 @@
+{
+  "target": "tools/lint-waiters.py",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/lint-waiters.bats"
+  ],
+  "mutants": [
+    {
+      "name": "until loops not matched",
+      "old": "\\s*(?:while|until)\\s+(.*)",
+      "new": "\\s*(?:while)\\s+(.*)"
+    },
+    {
+      "name": "while loops not matched",
+      "old": "\\s*(?:while|until)\\s+(.*)",
+      "new": "\\s*(?:until)\\s+(.*)"
+    },
+    {
+      "name": "loop word accepted anywhere, not only in command position",
+      "old": "(?:^|[;&|({!]|\\b(?:do|then|else|elif)\\b|\\s-c\\s+['\\\"])\\s*(?:while",
+      "new": "(?:while"
+    },
+    {
+      "name": "quoted argument after -c not a command position",
+      "old": "|\\s-c\\s+['\\\"])",
+      "new": ")"
+    },
+    {
+      "name": "condition not cut at do",
+      "old": "condition = DO.split(loop.group(1))[0]",
+      "new": "condition = loop.group(1)"
+    },
+    {
+      "name": "condition cut at the first semicolon",
+      "old": "condition = DO.split(loop.group(1))[0]",
+      "new": "condition = loop.group(1).split(\";\")[0]"
+    },
+    {
+      "name": "option cluster must be exactly -f",
+      "old": "^(?:-[A-Za-z]*f[A-Za-z]*|--full)$",
+      "new": "^(?:-f|--full)$"
+    },
+    {
+      "name": "the long option --full not matched",
+      "old": "^(?:-[A-Za-z]*f[A-Za-z]*|--full)$",
+      "new": "^(?:-[A-Za-z]*f[A-Za-z]*)$"
+    },
+    {
+      "name": "any option accepted, not only one with f",
+      "old": "^(?:-[A-Za-z]*f[A-Za-z]*|--full)$",
+      "new": "^(?:-[A-Za-z]+|--full)$"
+    },
+    {
+      "name": "trailing comment kept",
+      "old": "line = COMMENT.sub(r\"\\1\", line)",
+      "new": "line = line"
+    },
+    {
+      "name": "brief scanned outside fences too",
+      "old": "scanned = fenced_lines(lines)",
+      "new": "scanned = enumerate(lines, 1)"
+    },
+    {
+      "name": "fence closed by a line of the other fence character",
+      "old": "text.strip().strip(fence[0])",
+      "new": "text.strip().strip(\"`~\")"
+    },
+    {
+      "name": "fence closed by a shorter fence",
+      "old": "len(m.group(1)) >= len(fence) and ",
+      "new": ""
+    },
+    {
+      "name": "extensionless files never scanned",
+      "old": "return path.suffix == \"\" and bool(lines) and bool(SHEBANG.match(lines[0]))",
+      "new": "return False"
+    },
+    {
+      "name": "every extensionless file scanned, shebang or not",
+      "old": "return path.suffix == \"\" and bool(lines) and bool(SHEBANG.match(lines[0]))",
+      "new": "return path.suffix == \"\""
+    },
+    {
+      "name": "any shebang accepted",
+      "old": "SHEBANG = re.compile(r\"^#!\\s*(?:\\S*/)?(?:env\\s+(?:-\\S+\\s+)*)?(?:ba)?sh(?:\\s|$)\")",
+      "new": "SHEBANG = re.compile(r\"^#!\")"
+    },
+    {
+      "name": "bats files not scanned",
+      "old": "SHELL_EXT = {\".sh\", \".bash\", \".bats\"}",
+      "new": "SHELL_EXT = {\".sh\", \".bash\"}"
+    },
+    {
+      "name": "fixtures directory not left out of the default scan",
+      "old": "if any(name == e or name.startswith(e + \"/\") for e in EXCLUDED):",
+      "new": "if False:"
+    },
+    {
+      "name": "findings exit 0",
+      "old": "return 1 if findings else 0",
+      "new": "return 0"
+    },
+    {
+      "name": "clean run exits 1",
+      "old": "return 1 if findings else 0",
+      "new": "return 1"
+    },
+    {
+      "name": "unknown option exits 1",
+      "old": "        return 2\n    for a in args:",
+      "new": "        return 1\n    for a in args:"
+    },
+    {
+      "name": "missing path exits 1",
+      "old": "            return 2\n    files = ",
+      "new": "            return 1\n    files = "
+    },
+    {
+      "name": "default scan always walks the filesystem, not git ls-files",
+      "old": "    names = tracked()\n",
+      "new": "    names = None\n"
+    },
+    {
+      "name": "an empty git listing is not a fallback",
+      "old": "    if not names:\n",
+      "new": "    if names is None:\n"
+    },
+    {
+      "name": "the fallback is silent",
+      "old": "        if names is not None:\n",
+      "new": "        if False:\n"
+    },
+    {
+      "name": "findings not printed",
+      "old": "    for f in findings:\n        print(f)\n",
+      "new": "    for f in findings:\n        pass\n"
+    }
+  ]
+}

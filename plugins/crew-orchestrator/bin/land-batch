@@ -288,13 +288,22 @@ land_group() {
 }
 
 # ---- stale sweep -------------------------------------------------------------------------------
+utc_epoch() { # YYYYMMDD HHMMSS: seconds since 1970 (UTC), by arithmetic, so it needs neither GNU nor BSD date
+  local y=$((10#${1:0:4})) m=$((10#${1:4:2})) d=$((10#${1:6:2})) era yoe doy doe
+  ((m >= 1 && m <= 12 && d >= 1 && d <= 31)) || return 1
+  ((m <= 2)) && y=$((y - 1))
+  era=$((y / 400)) yoe=$((y - era * 400))
+  doy=$(((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1))
+  doe=$((yoe * 365 + yoe / 4 - yoe / 100 + doy))
+  echo $(((era * 146097 + doe - 719468) * 86400 + 10#${2:0:2} * 3600 + 10#${2:2:2} * 60 + 10#${2:4:2}))
+}
 stale_branch() { # BRANCH: a batch branch older than stale_seconds
   local rest d t ts
   [[ $1 == "$BPFX"* ]] || return 1
   rest=${1#"$BPFX"}
   [[ $rest =~ ^([0-9]{8})T([0-9]{6})Z(-[0-9]+)?$ ]] || return 1
   d=${BASH_REMATCH[1]} t=${BASH_REMATCH[2]}
-  ts=$(date -u -d "${d:0:4}-${d:4:2}-${d:6:2} ${t:0:2}:${t:2:2}:${t:4:2}" +%s 2>/dev/null) || return 1
+  ts=$(utc_epoch "$d" "$t") || return 1
   (($(date -u +%s) - ts > STALE))
 }
 sweep_stale() {

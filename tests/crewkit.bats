@@ -415,6 +415,29 @@ EOS
   [ "$status" -eq 75 ]
 }
 
+@test "ck_lock never reaps a lock it could not read: a live holder's lock survives two failed reads" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" holder real count="$BATS_TEST_TMPDIR/readlink-calls"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  mkdir -p "$s/locks" "$BATS_TEST_TMPDIR/failread"
+  real=$(command -v readlink)
+  # A stand-in readlink that fails (no output) on its first two calls, as if the lock were absent
+  # at both reads of the reap path, then runs the real one.
+  printf '#!/bin/sh\necho x >> "%s"\n[ "$(wc -l < "%s")" -le 2 ] && exit 1\nexec "%s" "$@"\n' \
+    "$count" "$count" "$real" > "$BATS_TEST_TMPDIR/failread/readlink"
+  chmod +x "$BATS_TEST_TMPDIR/failread/readlink"
+  sleep 60 &
+  holder=$!
+  ln -s "$holder" "$s/locks/x.lock"
+  PATH="$BATS_TEST_TMPDIR/failread:$PATH" run ck_lock x
+  kill "$holder"
+  wait "$holder" 2>/dev/null || true
+  [ "$status" -eq 75 ]
+  [ -L "$s/locks/x.lock" ]
+  [ "$(readlink "$s/locks/x.lock")" = "$holder" ]
+  [ "$(wc -l < "$count")" -ge 2 ]
+}
+
 # race_rounds N ROUNDS: N background workers take the lock x per round, log "in"/"out" around a
 # critical section, and either unlock or crash holding it (so the next round starts on a dead
 # holder's lock). Fails if a round shows two holders at once, or a worker never got the lock.

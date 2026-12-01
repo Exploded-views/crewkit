@@ -42,6 +42,9 @@
 # denylist can't be allowlisted. A malformed line fails the scrub (line number only, never the
 # line). --history applies the same file to every version of every file. See docs/testing.md.
 #
+# Evidence: a run that loads the denylist prints "scrub: denylist loaded: N patterns" on stderr (a
+# count only, never a pattern), and a clean run ends "scrub: clean (N denylist patterns, M files)"
+# ("scrub: clean (secrets only, M files)" with --secrets-only).
 # Exit 0 = clean, 1 = findings (or a required denylist is missing), 2 = usage.
 set -euo pipefail
 
@@ -54,7 +57,7 @@ for a in "$@"; do
     --self-test) self_test=1 ;;
     --history) history=1 ;;
     --private-infra) private_infra=1 ;;
-    -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,48p' "$0"; exit 0 ;;
     *) echo "usage: tools/scrub.sh [--all|--history] [--secrets-only] [--require-denylist] [--private-infra] [--self-test]" >&2; exit 2 ;;
   esac
 done
@@ -590,6 +593,14 @@ if (( private_infra )); then
   done <<<"$remotes"
 fi
 check_denylist
+# Evidence that the list was read: how many patterns the scan will use (the lines deny_patterns
+# yields: no blanks, comments or class tags; under --private-infra, without the skipped class).
+# A count only, on stderr; never a pattern. Without a readable list, or with --secrets-only, it is 0.
+denylist_n=0
+if (( ! secrets_only )) && [[ -r $denylist ]]; then
+  denylist_n=$(deny_patterns | awk 'END { print NR }')
+  echo "scrub: denylist loaded: $denylist_n patterns" >&2
+fi
 # Under --private-infra the crew-host lines are left out; if that leaves no pattern, the denylist
 # checks nothing. Counts only.
 if (( private_infra && ! secrets_only )) && [[ -r $denylist ]]; then
@@ -752,6 +763,7 @@ if (( history )); then
   commits=$(wc -l < "$tmp/commits" | tr -d ' ')
   refs=$(git for-each-ref | wc -l | tr -d ' ')
   blobs=$(find "$tmp/blobs" -type f | wc -l | tr -d ' ')
+  scanned=$blobs
   echo "scrub: history of $commits commit(s) on $refs refs: $blobs blobs, every path, commits, messages, identities, ref names ($mode)"
   trap - ERR
   if [[ -n $had_lc_all ]]; then export LC_ALL=$user_lc_all; else unset LC_ALL; fi
@@ -776,6 +788,7 @@ else
   fi
   files=()
   for f in "${listed[@]}"; do [[ -f $f ]] && files+=("$f"); done
+  scanned=${#files[@]}
   echo "scrub: scanning ${#files[@]} files and their paths ($mode)"
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
   printf '%s\n' "${listed[@]}" > "$tmp/paths"
@@ -803,4 +816,5 @@ if (( total > 0 )); then
   echo "       (counts and line numbers only)"
   exit 1
 fi
-echo "scrub: clean"
+evidence="$denylist_n denylist patterns"; (( secrets_only )) && evidence="secrets only"
+echo "scrub: clean ($evidence, $scanned files)"

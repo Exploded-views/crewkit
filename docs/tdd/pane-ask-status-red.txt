@@ -1,0 +1,11 @@
+# RED: tests/pane-ask.bats, the --status and nodes.<name>.session tests, before pane-ask had either (7 of the 8 new tests fail; 101 of 108 pass)
+not ok 101 --status prints the bridge's status and sends nothing
+not ok 102 --status works for a caller that is not a bridge, with no local node configured
+not ok 104 --status exits 1 when herdr's agent get fails
+not ok 105 nodes.<name>.session passes --session to herdr over ssh
+not ok 106 a session with a machine profile is 78
+not ok 107 a session with shell characters is 78
+not ok 108 --status of a local node: several local nodes with no session is ambiguous (78), with one it runs in that session
+# What it shows: pane-ask took --status for an unknown option (usage, exit 64), and a remote node's nodes.<name>.session was ignored, so no herdr call over ssh carried --session, and a session with a machine profile or shell characters was not refused.
+# Test 103 (--status with a message is usage) passes at once, because the old script already exits 64 for any unknown option; the new script keeps the exit through a different path, and a named mutant on the one-positional check holds it.
+# Test 108 covers the rule for a local target: several nodes marked this_host and no session on the one asked is exit 78 (the send path already had it; --status now shares it).

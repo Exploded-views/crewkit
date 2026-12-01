@@ -3,7 +3,8 @@
 runner (tools/mutate.py, tools/mutate.sh, tools/mutate-check-workflows.py, tools/linux-gate.sh).
 
 A heavy job (a mutation run, a full suite, coverage, perf) runs one at a time per machine under
-  crew-heavy run <secs> <command>     suites, mutants, gates: two at once
+  crew-heavy run <secs> <command>     suites, mutants, builds: more than one at once
+  crew-heavy gate <secs> <command>    a whole gate (make ci, the Linux gate): one hold with a longer time cap than `run`
   crew-heavy bench <secs> <command>   benchmarks: exclusive
 or, the legacy way, flock ~/.local/state/crew/heavy.lock <command>. `run` holds heavy.lock SHARED
 on one inherited descriptor and heavy.slotN (N = 1, 2, 3, ...; same directory) EXCLUSIVE on another;
@@ -462,6 +463,9 @@ def proof():
     return f"descriptor {fds[0]} on {lock}"
 
 
+GATES = ("linux-gate.sh",)   # the callers that are a whole gate
+
+
 def refusal(name, how):
     """The refusal text. It reads CHECKED and WHY, which proof() set: call it right after proof()
     in the same module instance (every caller does)."""
@@ -472,6 +476,10 @@ def refusal(name, how):
     else:
         lock = default_lock() or "~/.local/state/crew/heavy.lock"
     bitc = f"; bitc: {BITC_WHY}" if BITC_WHY else ""
+    if name in GATES:   # a whole gate is one `gate` hold, never one `run` hold (a `run` hold's time cap is shorter than a gate's)
+        return (f"{name}: refused: a heavy job must hold the heavy lock and this one doesn't ({lock}){bitc}; "
+                f"run it as: crew-heavy gate <secs> tools/{name} BRANCH OUTDIR [SPEC...] (never one `crew-heavy run` hold; or split it across "
+                f"claims, see docs/testing.md; an image build, --build-images, takes no BRANCH/OUTDIR and stays under `crew-heavy run`)")
     return (f"{name}: refused: a heavy job must hold the heavy lock and this one doesn't ({lock}){bitc}; "
             f"run it as: crew-heavy run <secs> {how}")
 

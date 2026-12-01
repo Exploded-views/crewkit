@@ -1,0 +1,5 @@
+# RED: tests/pane-ask.bats, the --status option refusals and the --read usage test, before pane-ask refused them (2 of the 3 new tests fail; 109 of 111 pass)
+not ok 105 --status with --prefix, --timeout or --lines is usage, and sends nothing
+not ok 106 --status does not read the timeout or scan_lines settings: bad values still print the status
+# What it shows: pane-ask accepted --prefix, --timeout and --lines with --status and ran the status call (exit 0, not 64), and --status still read and checked nodes.timeout_seconds and nodes.scan_lines, so a bad value of either failed a --status call with exit 78.
+# Test 104 (--read with a message is usage) passes at once, because the one-positional check (($# <= 1)) already serves --read and --status alike; the new test adds the --read half, so the named mutant "--status or --read with a message accepted" is now killed by both modes.

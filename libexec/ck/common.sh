@@ -129,8 +129,13 @@ ck_pid_alive() {
 # ck_lock NAME: take <state_dir>/locks/NAME.lock, a symlink whose target is our pid. `ln -s`
 # creates it atomically with its content, so a lock is never without its pid. A dead holder's lock
 # is removed only while holding the reap mutex (NAME.reap, a directory), after reading the link
-# again and finding the same dead pid; then the loop retries. Any other lock is waited for,
-# lock_wait_seconds (30), then exit 75.
+# again and finding the same dead pid; then the loop retries. A link that cannot be read (it
+# vanished) is never reaped: an empty read is not a dead pid. Any other lock is waited for,
+# lock_wait_seconds (30), then exit 75. Pid reuse between the liveness check and the re-read, and
+# the clearing of a stale reap mutex, can in theory still let two holders in. Pid reuse needs a
+# holder to die and its pid to be reused between the check and the re-read; the reap-mutex case
+# needs a reaper to crash, and a fresh mutex to replace the stale one before it is cleared. A link
+# with an empty target (crewkit never makes one) is never reaped, and waits out to exit 75.
 ck_lock() {
   local LC_ALL=C name=${1-} dir wait lock reap pid start=$SECONDS
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || ck_die 64 "bad lock name: $name"
@@ -153,7 +158,7 @@ ck_lock() {
       continue
     fi
     pid=$(readlink "$lock" 2>/dev/null || true)
-    if [[ -L $lock ]] && ! ck_pid_alive "$pid"; then
+    if [[ -n $pid && -L $lock ]] && ! ck_pid_alive "$pid"; then
       if mkdir "$reap" 2>/dev/null; then
         if [[ $(readlink "$lock" 2>/dev/null || true) == "$pid" ]]; then rm -f "$lock"; fi
         rmdir "$reap" 2>/dev/null || true

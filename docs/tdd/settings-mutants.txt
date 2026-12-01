@@ -1,18 +1,83 @@
+# Mutation checks for lib/settings.sh and the crew-nodes copy of it, from a harness run (issue 186).
+# This record comes from a run of the two specs at main a7bc2957, one run at a time under the shared
+# heavy slot: tests/mutants/settings.json in 4 interleaved slices, and tests/mutants/pane-ask-settings.json
+# in 1 run. The commands:
+#   python3 tools/mutate.py --slice K/4 tests/mutants/settings.json        (K = 1, 2, 3, 4)
+#   python3 tools/mutate.py tests/mutants/pane-ask-settings.json
+# Totals: 39 of 39 killed for settings.json (slices of 10, 10, 10 and 9), 2 of 2 killed for
+# pane-ask-settings.json. The run blocks below are each run's output, unedited, in slice order.
+
+## settings.json, slice 1/4
 lib/settings.sh:
-  killed       environment ignored
-  killed       crew_keys reads past the frontmatter
-  killed       trailing comment kept
-  killed       quotes kept
-  killed       default ignored
-  killed       require accepts unset
-  killed       keys listed twice
-  killed       lookup reads past the frontmatter
-  killed       no walk up from subdirectories
-  killed       local file not preferred over shared
-  killed       user file skipped
-  killed       search passes the repo root
-  killed       world-writable files read
-  killed       files not owned by you read
-  killed       cache ignores the directory
-  killed       not primed at source time
-  all 16 mutants killed
+  killed       environment ignored  [by: precedence (an env-OK key): env, project local, project shared, user, default]
+  killed       default ignored  [by: the default is used when nothing sets the key]
+  killed       no walk up from subdirectories  [by: the project files are found from a subdirectory]
+  killed       world-writable files read  [by: a world-writable settings file is skipped, with a warning]
+  killed       file_only reads the environment  [by: a gate (file-only) key ignores CREWKIT_*, set or empty; crew_require too]
+  killed       every key takes the environment  [by: a gate (file-only) key ignores CREWKIT_*, set or empty; crew_require too]
+  killed       env-OK prefixes ignored  [by: dotted keys map to CREWKIT_ env names with dots as underscores]
+  killed       an unlisted key takes the environment  [by: precedence (an env-OK key): env, project local, project shared, user, default]
+  killed       limits.* not user-only (a project could raise the host's session cap)  [by: limits.* is read only from the user file]
+  killed       crew_keys lists user-only keys from project files  [by: crew_keys lists a user-only key only from ~/.claude/crewkit.md]
+  slice 1/4: all 10 mutants killed
+
+## settings.json, slice 2/4
+lib/settings.sh:
+  killed       crew_keys reads past the frontmatter  [by: crew_keys ignores keys in the notes below the frontmatter]
+  killed       require accepts unset  [by: a gate (file-only) key ignores CREWKIT_*, set or empty; crew_require too]
+  killed       local file not preferred over shared  [by: precedence (an env-OK key): env, project local, project shared, user, default]
+  killed       files not owned by you read  [by: a settings file you don't own is skipped, with a warning]
+  killed       main checkout not entered  [by: crew_cd_main_checkout: from a linked worktree, the main checkout's settings apply, not the worktree's]
+  killed       no key takes the environment  [by: precedence (an env-OK key): env, project local, project shared, user, default]
+  killed       a nested file-only prefix loses to an env-OK prefix  [by: a file-only prefix nested inside an env-OK prefix wins for its keys]
+  killed       a malformed key can take the environment  [by: a key that isn't a plain setting name is file-only (no match across two list entries)]
+  killed       push_gate.* not user-only (a project could point the gate at an empty denylist)  [by: every user-only family from both sides of a merge is read only from the user file]
+  killed       a user-only prefix doesn't cover the keys under it  [by: nodes.* is user-only: read from ~/.claude/crewkit.md, never from the project's files]
+  slice 2/4: all 10 mutants killed
+
+## settings.json, slice 3/4
+lib/settings.sh:
+  killed       trailing comment kept  [by: values keep colons and inner spaces; quotes and trailing comments are stripped]
+  killed       keys listed twice  [by: crew_keys lists the keys under a prefix across all files, once each]
+  killed       user file skipped  [by: precedence (an env-OK key): env, project local, project shared, user, default]
+  killed       cache ignores the directory  [by: the file list is cached per directory: a cd in the same process sees the new project]
+  killed       a bare repository's worktree accepted  [by: crew_cd_main_checkout: a worktree of a bare repository has no main checkout, so it fails]
+  killed       an exact file-only entry loses to an env-OK prefix  [by: an exact entry beats a prefix: labels.do_not_merge is file-only, other labels take env]
+  killed       env-OK list split with glob expansion  [by: the classification ignores files in the current directory (no glob expansion of the lists)]
+  killed       nodes.* not user-only (a project could change the lead list or host)  [by: nodes.* is user-only: read from ~/.claude/crewkit.md, never from the project's files]
+  killed       crew_setting reads a user-only key from every file  [by: nodes.* is user-only: read from ~/.claude/crewkit.md, never from the project's files]
+  killed       heavy_lock not user-only (a project could redirect the heavy lock)  [by: every user-only family from both sides of a merge is read only from the user file]
+  slice 3/4: all 10 mutants killed
+
+## settings.json, slice 4/4
+lib/settings.sh:
+  killed       quotes kept  [by: values keep colons and inner spaces; quotes and trailing comments are stripped]
+  killed       lookup reads past the frontmatter  [by: a file without frontmatter sets nothing]
+  killed       search passes the repo root  [by: the search stops at the repo root: a settings file above the repo is not read]
+  killed       not primed at source time  [by: sourcing primes the cache, so lookups in command substitutions reuse it]
+  killed       outside a repository is an error  [by: crew_cd_main_checkout: outside a repository it stays put and succeeds]
+  killed       exact env-OK entries ignored  [by: precedence (an env-OK key): env, project local, project shared, user, default]
+  killed       a changed list isn't re-read  [by: a file-only prefix nested inside an env-OK prefix wins for its keys]
+  killed       registry.* not user-only (a project could redirect the sync repo or its key)  [by: registry.* is read only from the user file]
+  killed       a user-only key read from the last file even when it isn't the user file  [by: nodes.* is user-only: read from ~/.claude/crewkit.md, never from the project's files]
+  slice 4/4: all 9 mutants killed
+
+## pane-ask-settings.json, one run
+plugins/crew-nodes/lib/settings.sh:
+  killed       nodes.* takes CREWKIT_* (a session could point pane-ask at another host)  [by: nodes.* settings are file-only: CREWKIT_* can't point pane-ask at another host]
+  killed       nodes.* not user-only (a project could blank the lead list or redirect the host)  [by: a project's settings can't change nodes.*: its lead list, host and bridge are ignored]
+  all 2 mutants killed
+
+## History
+The earlier record of the settings.json mutants listed 16 mutants, all killed. Three survivors
+along the way became tests: frontmatter-only reads for crew_keys, duplicate keys, and a file with
+no frontmatter (the README row for this record).
+The earlier pane-ask record, docs/tdd/pane-ask-mutants.txt as of commit ba23121, before it was
+replaced (it listed pane-ask.json, pane-ask-settings.json and settings.json together, 77 of 77
+killed), states two survivors in lib/settings.sh from its first run, both fixed before its final
+run: "a changed list isn't re-read" (the re-read check had been duplicated into _crew_user_only,
+so breaking one copy changed nothing; it became one helper, _crew_lists_current) and "a user-only
+key read from the last file even when it isn't the user file" (settings.bats then covered a
+missing user file). The same record states that pane-ask-settings.json grew from 1 mutant
+("nodes.* takes CREWKIT_*") to 2, adding "nodes.* not user-only". Its other notes on the
+pane-ask-settings mutants are not recoverable from that record's history.

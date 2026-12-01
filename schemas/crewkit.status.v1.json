@@ -1,0 +1,458 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "crewkit status --json, crewkit.status/v1",
+  "type": "object",
+  "required": [
+    "schema",
+    "generated_at",
+    "registry",
+    "crews",
+    "nodes",
+    "services"
+  ],
+  "properties": {
+    "schema": {
+      "const": "crewkit.status/v1"
+    },
+    "generated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+    },
+    "registry": {
+      "type": "object",
+      "required": [
+        "id",
+        "holder",
+        "synced_at",
+        "reachable",
+        "push_pending"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^r-[a-z2-7]{10}$"
+        },
+        "holder": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+        },
+        "synced_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "push_pending": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "crews": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "state",
+          "nodes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "partial",
+              "stopped"
+            ]
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^n-[a-z2-7]{10}$"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "node_id",
+          "name",
+          "crew",
+          "role",
+          "labels",
+          "state",
+          "contact",
+          "boundary",
+          "quiet",
+          "placement",
+          "versions",
+          "limits",
+          "spend",
+          "report_at",
+          "agents",
+          "outbox"
+        ],
+        "properties": {
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^n-[a-z2-7]{10}$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+          },
+          "crew": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+          },
+          "role": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+          },
+          "labels": {
+            "type": "object",
+            "patternProperties": {
+              "^[a-z][a-z0-9_-]{0,31}$": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "joining",
+              "ready",
+              "paused",
+              "draining",
+              "gone",
+              "bridge-only"
+            ]
+          },
+          "contact": {
+            "type": "string",
+            "enum": [
+              "reported",
+              "unreachable",
+              "none"
+            ]
+          },
+          "boundary": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "client"
+            ]
+          },
+          "quiet": {
+            "type": "null"
+          },
+          "placement": {
+            "type": "object",
+            "required": [
+              "kind",
+              "provider"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "ssh",
+                  "provider"
+                ]
+              },
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "versions": {
+            "type": "object",
+            "required": [
+              "crewkit",
+              "herdr",
+              "herdr_protocol"
+            ],
+            "properties": {
+              "crewkit": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}(-[0-9A-Za-z.]{1,24})?$"
+              },
+              "herdr": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){2}(-[0-9A-Za-z.]{1,24})?$"
+              },
+              "herdr_protocol": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9]{1,6}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "value",
+                "reading",
+                "enforced",
+                "reason"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+                },
+                "value": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "reading": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "enforced": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "not-set",
+                    "no-controller",
+                    "macos",
+                    "outside-crewkit",
+                    null
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "spend": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "today_usd",
+              "cap_usd"
+            ],
+            "properties": {
+              "today_usd": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cap_usd": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "report_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "kind",
+                "role",
+                "access",
+                "status",
+                "since"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "opencode",
+                    "other",
+                    "unknown"
+                  ]
+                },
+                "role": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "lead",
+                    "bridge",
+                    "watcher",
+                    "worker",
+                    "other",
+                    null
+                  ]
+                },
+                "access": {
+                  "type": "string",
+                  "enum": [
+                    "reader",
+                    "writer",
+                    "unknown"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "idle",
+                    "working",
+                    "blocked",
+                    "done",
+                    "unknown"
+                  ]
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "outbox": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "owner",
+                "at"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z]{2,8}-[0-9]{1,6}$"
+                },
+                "owner": {
+                  "type": "boolean"
+                },
+                "at": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "reach": {
+            "type": "object",
+            "required": [
+              "herdr_machine"
+            ],
+            "properties": {
+              "herdr_machine": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "health",
+          "checked_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "registry",
+              "ntfy"
+            ]
+          },
+          "health": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "fail",
+              "unknown"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

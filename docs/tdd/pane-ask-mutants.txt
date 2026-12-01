@@ -1,16 +1,13 @@
-# pane-ask's mutation checks after the pane-ask PR's review fixes (python3 tools/mutate.py
-# tests/mutants/pane-ask.json tests/mutants/pane-ask-settings.json tests/mutants/settings.json),
-# in a debian:bookworm-slim container. New mutants: the lead check on the resolved pane and agent
-# name, case folding on each side, lists split on whitespace (lead_pane, idle_statuses), the
-# error code read past stderr noise, the backslash refusal, and nodes.* user-only (CREW_USER_ONLY,
-# crew_setting, crew_keys, the user-file check, the prefix walk).
-# The first run left two survivors in lib/settings.sh, both fixed before this run: "a changed
-# list isn't re-read" (the re-read check had been duplicated into _crew_user_only, so breaking
-# one copy changed nothing; now one helper, _crew_lists_current) and "a user-only key read from
-# the last file even when it isn't the user file" (settings.bats now covers a missing user file).
-# After the delta review (pane-ask compared herdr's .agent, the agent's kind, instead of .name),
-# rerun with one more mutant: "the agent's kind (.agent) compared instead of its name (.name)".
-# 78 of 78 killed.
+# pane-ask's mutation checks: the whole tests/mutants/pane-ask.json spec (63 mutants), replacing the
+# earlier record, which listed an older set and the settings specs together.
+# Run: python3 tools/mutate.py --slice K/6 tests/mutants/pane-ask.json, for K = 1 to 6, one slice at
+# a time, against tests/pane-ask.bats. One whole-spec run goes past the 30-minute limit on a
+# shared heavy job, so the spec is run in slices.
+# Source of the result: a prior harness run, not rerun for this record (issue 180). It was run at
+# head 27c6f7bb of the pane_id-resolved change (issue 38) in six slices of 11, 11, 11, 10, 10 and
+# 10 mutants, every slice rc=0. The spec has not changed since that head.
+# The pane-ask-settings.json and settings.json specs that the earlier record also listed are not
+# part of this record.
 
 plugins/crew-nodes/bin/pane-ask:
   killed       message on ssh's command line instead of stdin
@@ -54,45 +51,26 @@ plugins/crew-nodes/bin/pane-ask:
   killed       stderr noise before herdr's JSON hides the error code
   killed       a backslash in nodes.<name>.herdr accepted
   killed       the agent's kind (.agent) compared instead of its name (.name)
-  all 41 mutants killed
-plugins/crew-nodes/lib/settings.sh:
-  killed       nodes.* takes CREWKIT_* (a session could point pane-ask at another host)
-  killed       nodes.* not user-only (a project could blank the lead list or redirect the host)
-  all 2 mutants killed
-lib/settings.sh:
-  killed       environment ignored
-  killed       crew_keys reads past the frontmatter
-  killed       trailing comment kept
-  killed       quotes kept
-  killed       default ignored
-  killed       require accepts unset
-  killed       keys listed twice
-  killed       lookup reads past the frontmatter
-  killed       no walk up from subdirectories
-  killed       local file not preferred over shared
-  killed       user file skipped
-  killed       search passes the repo root
-  killed       world-writable files read
-  killed       files not owned by you read
-  killed       cache ignores the directory
-  killed       not primed at source time
-  killed       file_only reads the environment
-  killed       main checkout not entered
-  killed       a bare repository's worktree accepted
-  killed       outside a repository is an error
-  killed       every key takes the environment
-  killed       no key takes the environment
-  killed       an exact file-only entry loses to an env-OK prefix
-  killed       exact env-OK entries ignored
-  killed       env-OK prefixes ignored
-  killed       a nested file-only prefix loses to an env-OK prefix
-  killed       env-OK list split with glob expansion
-  killed       a changed list isn't re-read
-  killed       an unlisted key takes the environment
-  killed       a malformed key can take the environment
-  killed       nodes.* not user-only (a project could change the lead list or host)
-  killed       crew_setting reads a user-only key from every file
-  killed       a user-only key read from the last file even when it isn't the user file
-  killed       crew_keys lists user-only keys from project files
-  killed       a user-only prefix doesn't cover the keys under it
-  all 35 mutants killed
+  killed       caller not checked (any pane may prompt another node)
+  killed       target not required to be the node's bridge
+  killed       a session in a pane may prompt a local pane
+  killed       daemon may prompt any local pane
+  killed       the local host not recognised
+  killed       a host that is no configured node accepted
+  killed       --host also matched against nodes.*.machine
+  killed       pane id not validated before the caller lookup
+  killed       a node with no bridge is not a config error
+  killed       a local node goes through a machine profile, not the local herdr directly
+  killed       a local target's session dropped
+  killed       an ambiguous local session accepted (several local nodes, no session)
+  killed       several local nodes: every local bridge may send
+  killed       this_host value not validated
+  killed       this_host: false counted as local
+  killed       a this_host node with a host or machine accepted
+  killed       an absent HERDR_SESSION is not treated as default
+  killed       send goes to the typed target again, not the checked pane
+  killed       idle wait on the typed target again, not the checked pane
+  killed       reply read from the typed target again, not the checked pane
+  killed       missing or unusable pane_id not refused
+  killed       checked not initialised (an inherited variable steers --read)
+  63 mutants, 63 killed, 0 survived

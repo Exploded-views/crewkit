@@ -270,6 +270,16 @@
       "name": "a run without a path can be placed",
       "old": "\n                                          and r.get(\"path\"))]",
       "new": ")]"
+    },
+    {
+      "name": "a bool attempt is printed",
+      "old": " and not isinstance(attempt, bool)",
+      "new": ""
+    },
+    {
+      "name": "a negative attempt is printed",
+      "old": " and attempt >= 0\n",
+      "new": "\n"
     }
   ]
 }

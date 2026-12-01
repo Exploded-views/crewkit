@@ -140,6 +140,61 @@
       "name": "kill grace sleep holds the lock",
       "old": "  sleep 0.2 9>&-\n  signal_group KILL \"$1\"\n",
       "new": "  sleep 0.2\n  signal_group KILL \"$1\"\n"
+    },
+    {
+      "name": "break mutex never required",
+      "old": "    if ! mkdir \"$brk\" 2>/dev/null; then\n",
+      "new": "    if false; then\n"
+    },
+    {
+      "name": "a run that cannot make the break mutex goes on to break",
+      "old": "then rmdir \"$brk\" 2>/dev/null; fi\n      exit 0\n",
+      "new": "then rmdir \"$brk\" 2>/dev/null; fi\n"
+    },
+    {
+      "name": "stale break mutex never aged out",
+      "old": "      if [ -n \"$(find \"$brk\" -maxdepth 0 -mmin +1 2>/dev/null)\" ]; then rmdir \"$brk\" 2>/dev/null; fi\n",
+      "new": "      :\n"
+    },
+    {
+      "name": "fresh break mutex removed as stale",
+      "old": "find \"$brk\" -maxdepth 0 -mmin +1 2>/dev/null",
+      "new": "find \"$brk\" -maxdepth 0 2>/dev/null"
+    },
+    {
+      "name": "holder not re-read under the break mutex",
+      "old": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n",
+      "new": "    if false; then\n"
+    },
+    {
+      "name": "holder re-read under the break mutex compares the pid only",
+      "old": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n      rmdir",
+      "new": "    if [ \"$again\" != \"$holder\" ]; then\n      rmdir"
+    },
+    {
+      "name": "break mutex kept after the holder changed under it",
+      "old": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n      rmdir \"$brk\" 2>/dev/null\n",
+      "new": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n"
+    },
+    {
+      "name": "break mutex kept after a failed break rename",
+      "old": "    if ! mv \"$lockd\" \"$broken\" 2>/dev/null; then\n      rmdir \"$brk\" 2>/dev/null\n",
+      "new": "    if ! mv \"$lockd\" \"$broken\" 2>/dev/null; then\n"
+    },
+    {
+      "name": "break mutex kept after a lock was moved back",
+      "old": "      rm -rf \"$broken\" \"$lockd/${broken##*/}\"\n      rmdir \"$brk\" 2>/dev/null\n",
+      "new": "      rm -rf \"$broken\" \"$lockd/${broken##*/}\"\n"
+    },
+    {
+      "name": "break mutex kept after the lock could not be taken",
+      "old": "    if ! try_lock; then\n      rmdir \"$brk\" 2>/dev/null\n",
+      "new": "    if ! try_lock; then\n"
+    },
+    {
+      "name": "break mutex kept after the lock was taken",
+      "old": "    have_lockd=1\n    rmdir \"$brk\" 2>/dev/null\n",
+      "new": "    have_lockd=1\n"
     }
   ]
 }

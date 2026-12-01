@@ -1,0 +1,15 @@
+Record: tests/scrub-count.bats, three guard tests added for the evidence count (follow-up ck-f68 to issue 53).
+These pin behaviour that tools/scrub.sh already has, so none of them failed first; they were run against the
+unchanged tool and all three passed at once. They are guards, not RED tests:
+
+  ok 6 under --private-infra the loaded count and the clean line leave out the crew-host lines
+      (4 patterns without the flag, 2 with it; both the stderr line and the clean line)
+  ok 7 --all counts an untracked, not-ignored file that the plain run does not (1 file, then 2)
+  ok 8 --history: M counts the distinct blobs in the history, not files or commits; N is the loaded count
+      (2 blobs although the work tree has 3 files and the history has 3 commits)
+  (numbers are those of the full file run; the Opus review of 9e74ed4 found the first version of the
+  history test could not tell blobs from commits, so a third commit with no new blob was added)
+
+The mutant "denylist load skipped" in tests/mutants/scrub-count.json was renamed "loaded count and line
+skipped" (it removes only the count and the loaded line); the test name "12 bytes" now says "12 characters".
+Full file after the change: 13 of 13 ok.

@@ -1,0 +1,51 @@
+1..34
+ok 1 the four schemas are pinned: a change to /v1 fails here
+ok 2 each fixture document validates; each one-field mutation of it is refused
+ok 3 the schemas refuse a label value, role or version with free text
+ok 4 a name that isn't a codename prints as unnamed
+not ok 5 a role outside the enum prints as other; a version or protocol that doesn't fit prints as null
+# (in test file tests/crewkit-json.bats, line 129)
+#   `jsh 'ck_json_role ""'; [ "$output" = null ]' failed
+ok 6 the writers' checks answer 65 for a bad codename or label, and 0 for a good one
+ok 7 ck_json_now is RFC 3339 UTC from CK_NOW
+ok 8 every catalog row has four fields, a catalog id, printable text, and no id twice
+ok 9 a plan step with no catalog row is exit 1 and prints nothing on stdout
+ok 10 a catalog slot refuses a value that isn't a codename (exit 1, nothing printed)
+ok 11 a plan step's change must be file, service or remote
+ok 12 plan output validates against crewkit.plan/v1, and text mode lists the same step ids
+ok 13 a plan's text comes from the catalog row, whatever the call site says
+ok 14 a plan with nothing to do is still one valid document
+ok 15 a CK_JSON in the environment does not switch --json on: only the verb does
+ok 16 --json --yes prints a result: done on 0, paused with the owner steps on 3, failed with failed_step otherwise
+ok 17 exit 75 after a step started is outcome retry, with failed_step
+ok 18 the outcome follows the exit: 0 done, 3 paused, 75 retry, anything else failed, and the exit is unchanged
+ok 19 --json --yes refused while checking arguments prints nothing on stdout
+ok 20 an exit before the first step prints nothing on stdout, and keeps its meaning: 64, 78 and 43
+ok 21 a result is printed once, whether or not the verb called ck_result_end itself
+ok 22 apply in text mode prints the steps and the owner steps, no JSON and no trap
+ok 23 TERM mid-step prints one valid result, failed with failed_step, exit 143
+ok 24 INT and HUP mid-step print one valid result too: exit 130 and 129
+ok 25 a signalled verb does not leave its background child running
+not ok 26 ck_result_run hands the step's stdin to the child and returns its status
+# (in test file tests/crewkit-json.bats, line 458)
+#   `[ "$(< "$FIXV_STDIN")" = key-bytes ]' failed
+# <repo>/tests/crewkit-json.bats: line 458: /var/folders/vg/mt07nv191sjd7w8t12qhv01m0000gn/T/bats-run-f34SI5/test/26/stdin: No such file or directory
+not ok 27 TERM during ck_result_run prints one valid result, exit 143, and stops the child
+# (from function `mid_step' in file tests/crewkit-json.bats, line 415,
+#  in test file tests/crewkit-json.bats, line 465)
+#   `mid_step TERM --run-at' failed
+not ok 28 the cleanup hook runs once before the result, on 0, on a failure and on TERM
+# (in test file tests/crewkit-json.bats, line 480)
+#   `[ "$(< "$FIXV_CLEAN")" = 'cleanup 0' ]' failed
+ok 29 the cleanup hook's own output never reaches stdout, and a name that is no function is ignored
+not ok 30 a verb that replaces the EXIT trap after the first step is caught, loudly
+# (in test file tests/crewkit-json.bats, line 505)
+#   `[ "$status" -eq 1 ]' failed
+not ok 31 a jq that fails is exit 1 with nothing on stdout, never an empty plan
+# (in test file tests/crewkit-json.bats, line 523)
+#   `[ "$status" -eq 1 ]; [ -z "$output" ]' failed
+not ok 32 a result that cannot be built prints nothing and keeps the verb's exit
+# (in test file tests/crewkit-json.bats, line 537)
+#   `[[ $stderr == *jq* ]]' failed
+ok 33 a failure between steps is failed or retry with a null failed_step
+ok 34 a plan step row that is missing is never printed as text, for a step or an owner step

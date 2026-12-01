@@ -1,0 +1,8 @@
+{
+  "schema": "crewkit.plan/v1",
+  "verb": "join",
+  "generated_at": "2026-11-15T12:00:00Z",
+  "steps": [{"id": "join.tailnet", "does": "join the tailnet", "changes": ["file", "service", "remote"]}],
+  "owner_steps": [{"id": "owner.linger", "on": "spoke-a", "command": "loginctl enable-linger",
+                   "why": "keep the node's sessions running after logout"}]
+}

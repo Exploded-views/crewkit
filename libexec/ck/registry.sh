@@ -144,13 +144,12 @@ ck_reg_set_holder() {
 _CK_NODE_CHECK='
   ($keys | split(" ")) as $K | ($rk | split(" ")) as $R |
   if (keys != ($K | sort)) then "the keys are not exactly: " + $keys
-  elif ([.. | strings | explode[] | select(. < 32 or . == 127)] | length > 0) then "a string holds a control character"
+  elif ([.. | (strings, (objects | keys[])) | explode[] | select(. < 32 or . == 127 or (. >= 128 and . <= 159))] | length > 0) then "a string holds a control character"
   elif .schema != 1 then "schema must be 1"
   elif (.boundary | IN("owner", "client") | not) then "boundary must be owner or client"
   elif (.state | IN("joining", "ready", "paused", "draining", "gone") | not) then "state is not one of joining ready paused draining gone"
   elif ((.role | type) | IN("string", "null") | not) then "role must be a string or null"
   elif ((.labels | type) != "object" or (.labels | to_entries | all(.value | type == "string") | not)) then "labels must be an object of strings"
-  elif (.labels | to_entries | any((.key + .value) | explode | any(. < 32 or . == 127))) then "a label holds a control character"
   elif ((.versions | type) != "object" or ((.versions | keys) != ["crewkit", "herdr"])
         or (.versions | to_entries | all(.value | type | IN("string", "null")) | not)) then "versions must be an object with exactly crewkit and herdr"
   elif .expires != null then "expires must be null"
@@ -237,20 +236,30 @@ ck_reg_commit() {
 
 # _ck_reg_commit_locked DIR MSG MIN: the body of ck_reg_commit, run holding the registry lock.
 _ck_reg_commit_locked() {
-  local dir=$1 msg=$2 min=$3 now ent xy path last out ents
+  local dir=$1 msg=$2 min=$3 now ent xy path last out ents i
   local LC_ALL=C
+  local -a paths=() xys=() scan=()
   now=$(ck_now)
-  mapfile -d '' ents < <(git -C "$dir" status --porcelain -z --untracked-files=all 2>/dev/null)
+  mapfile -d '' ents < <(git -C "$dir" status --porcelain=v1 -z --untracked-files=all 2>/dev/null)
+  # -z records are "XY path"; a rename or copy (R or C in X or Y) is followed by its old path as a bare entry.
+  for ((i = 0; i < ${#ents[@]}; i++)); do
+    ent=${ents[i]}
+    xy=${ent:0:2} path=${ent:3}
+    xys+=("$xy") paths+=("$path") scan+=("$path")
+    if [[ $xy == *[RC]* ]]; then
+      i=$((i + 1))
+      [[ -n ${ents[i]+x} ]] && scan+=("${ents[i]}")
+    fi
+  done
   # First look for token files, before anything is staged: the index is left as it was.
-  for ent in ${ents[@]+"${ents[@]}"}; do
-    path=${ent:3}
+  for path in ${scan[@]+"${scan[@]}"}; do
     if [[ ${path##*/} == tokens.tsv || ${path##*/} == .tokens.* ]]; then
       echo "crewkit: registry: $path is in the sync repo; token files must never be committed (move state_dir out of it)" >&2
       return 78
     fi
   done
-  for ent in ${ents[@]+"${ents[@]}"}; do
-    xy=${ent:0:2} path=${ent:3}
+  for ((i = 0; i < ${#paths[@]}; i++)); do
+    xy=${xys[i]} path=${paths[i]}
     [[ ${path##*/} == .tmp.* ]] && continue
     if [[ $xy == ' M' && $path =~ ^nodes/n-[a-z2-7]{10}\.json$ ]] && _ck_reg_only_report_at "$dir" "$path"; then
       last=$(git -C "$dir" log -1 --format=%ct -- "$path" 2>/dev/null)
