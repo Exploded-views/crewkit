@@ -460,6 +460,53 @@ EOS
   grep -q ' unlock-end' "$t"
 }
 
+@test "ck_lock trace: stat helpers print none for an absent path or junk stat output; ck_lock is unchanged" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" t="$BATS_TEST_TMPDIR/trace.out"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  export CK_LOCK_TRACE=$t
+  [ "$(_ck_ino "$BATS_TEST_TMPDIR/absent")" = stat-failed ]
+  [ "$(_ck_mtime "$BATS_TEST_TMPDIR/absent")" = stat-failed ]
+  # both stat flavours, chosen by uname -s: a stub stat answers only to the flag of its own OS
+  mkdir "$BATS_TEST_TMPDIR/flavour"
+  printf '#!/bin/sh\ncat "$BATS_TEST_TMPDIR/uname.out"\n' > "$BATS_TEST_TMPDIR/flavour/uname"
+  printf '#!/bin/sh\ncase "$1$2" in\n  -c%%i) echo 111 ;;\n  -c%%Y) echo 222 ;;\n  -f%%i) echo 333 ;;\n  -f%%m) echo 444 ;;\n  *) printf "File: x\\n  ID: 1\\n"; exit 1 ;;\nesac\n' > "$BATS_TEST_TMPDIR/flavour/stat"
+  chmod +x "$BATS_TEST_TMPDIR/flavour/uname" "$BATS_TEST_TMPDIR/flavour/stat"
+  local oldpath=$PATH
+  PATH="$BATS_TEST_TMPDIR/flavour:$PATH"
+  echo Linux > "$BATS_TEST_TMPDIR/uname.out"
+  [ "$(_ck_ino /x)" = 111 ]
+  [ "$(_ck_mtime /x)" = 222 ]
+  echo Darwin > "$BATS_TEST_TMPDIR/uname.out"
+  [ "$(_ck_ino /x)" = 333 ]
+  [ "$(_ck_mtime /x)" = 444 ]
+  echo Plan9 > "$BATS_TEST_TMPDIR/uname.out"
+  [ "$(_ck_ino /x)" = stat-failed ]
+  PATH=$oldpath
+  run ck_lock tr
+  [ "$status" -eq 0 ]
+  [ -L "$s/locks/tr.lock" ]
+  mkdir "$BATS_TEST_TMPDIR/junkstat"
+  printf '#!/bin/sh\nprintf "File: x\\n  ID: 1 Namelen: 255\\n"\nexit 0\n' > "$BATS_TEST_TMPDIR/junkstat/stat"
+  chmod +x "$BATS_TEST_TMPDIR/junkstat/stat"
+  PATH="$BATS_TEST_TMPDIR/junkstat:$PATH"
+  [ "$(_ck_ino "$s")" = stat-failed ]
+  [ "$(_ck_mtime "$s")" = stat-failed ]
+  # a dead holder's lock, so the reap and stale branches run their trace lines under the junk stat
+  rm -f "$s/locks/tr.lock"
+  ln -s 999999 "$s/locks/tr.lock"
+  run ck_lock tr
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$s/locks/tr.lock")" != 999999 ]
+  # a fresh reap mutex held: the busy and stale branches run, and the lock waits out to 75
+  rm -f "$s/locks/tr.lock"
+  mkdir "$s/locks/tr.reap"
+  ln -s 999999 "$s/locks/tr.lock"
+  run ck_lock tr
+  [ "$status" -eq 75 ]
+  grep -q ' stale-after ' "$t"
+}
+
 @test "ck_lock trace: a trace path that cannot be written changes nothing" {
   ck_lib
   local s="$BATS_TEST_TMPDIR/state"

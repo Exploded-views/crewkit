@@ -185,12 +185,18 @@ _ck_trace_on() {
 
 # Trace helpers: the inode (or "none") and the mtime epoch (or "none") of a path. Linux stat first,
 # then the macOS form. Called only with the trace on.
-_ck_ino() {
-  command stat -c %i "$1" 2>/dev/null || command stat -f %i "$1" 2>/dev/null || printf 'none\n'
+_ck_stat() {
+  local out
+  case $(uname -s 2>/dev/null) in
+    Linux) out=$(command stat -c "$1" "$2" 2>/dev/null) || out= ;;
+    Darwin) out=$(command stat -f "$3" "$2" 2>/dev/null) || out= ;;
+    *) out= ;;
+  esac
+  # Only a single run of digits is a value; anything else (junk, several lines) is none.
+  if [[ $out =~ ^[0-9]+$ ]]; then printf '%s\n' "$out"; else printf 'stat-failed\n'; fi
 }
-_ck_mtime() {
-  command stat -c %Y "$1" 2>/dev/null || command stat -f %m "$1" 2>/dev/null || printf 'none\n'
-}
+_ck_ino() { _ck_stat %i "$1" %i; }
+_ck_mtime() { _ck_stat %Y "$1" %m; }
 
 ck_state_dir() {
   local d
@@ -271,7 +277,7 @@ ck_lock() {
         # A reaper died inside its few milliseconds: clear its mutex once it is over a minute old.
         # The age test and the rmdir are separate steps, so in a narrow window this can remove a
         # fresh mutex that replaced the stale one; that needs a reaper to have crashed first.
-        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "stale-before inode=$(_ck_ino "$reap") age_s=$(( ${EPOCHREALTIME%.*} - $(_ck_mtime "$reap") ))"; fi
+        if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "stale-before inode=$(_ck_ino "$reap") mtime=$(_ck_mtime "$reap") now=${EPOCHREALTIME-}"; fi
         # shellcheck disable=SC2033  # find runs the real rmdir; the trace function is not meant for it
         find "$reap" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true
         if [[ -n ${CK_LOCK_TRACE-} ]]; then _ck_trace "stale-after exists=$([[ -d $reap ]] && echo yes || echo no) inode=$(_ck_ino "$reap")"; fi
