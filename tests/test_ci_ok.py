@@ -305,6 +305,9 @@ class CiOkScope(unittest.TestCase):
             out = ci_ok(needs(**ALWAYS, tests="success", scope=entry), "false", SCOPED)
             self.assertEqual(out.returncode, 1, entry)
 
+    def test_a_results_object_with_only_the_scope_job_fails(self):
+        self.assertEqual(ci_ok(needs(), "false", SCOPED).returncode, 1)
+
     def test_a_plain_list_cannot_carry_the_scope_and_fails(self):
         out = ci_ok(["success", "success", "success"], "false", SCOPED)
         self.assertEqual(out.returncode, 1, out.stdout)

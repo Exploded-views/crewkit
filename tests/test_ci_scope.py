@@ -204,8 +204,17 @@ class Install(unittest.TestCase):
 
     def test_each_install_path_turns_install_on(self):
         for path in ("install.sh", "pins/gitleaks.env", "pins/new-tool.env", "pins/sub/x", "tools/mutate.sh",
-                     "tools/get-bats.sh", "tools/heavy_lock.py", "tests/install.bats"):
+                     "tools/get-bats.sh", "tools/heavy_lock.py", "tests/install.bats", "tests/helpers.bash"):
             self.assertEqual(decide(self.BASE, {path: "changed\n"}), ("full", "true"), path)
+
+    def test_every_file_install_bats_loads_is_listed(self):
+        mod = load()
+        text = (ROOT / "tests" / "install.bats").read_text()
+        loads = {f"tests/{m}.bash" for m in re.findall(r"^load\s+(\S+)", text, re.M)}
+        self.assertTrue(loads)
+        self.assertEqual(loads - set(mod.BATS_LOADS), set())
+        for rel in mod.BATS_LOADS:
+            self.assertTrue((ROOT / rel).is_file(), rel)
 
     def test_a_deleted_install_path_turns_install_on(self):
         self.assertEqual(decide(self.BASE, {"install.sh": None}), ("full", "true"))

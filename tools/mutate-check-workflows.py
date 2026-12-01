@@ -28,6 +28,25 @@ MUTANTS = [
     ("guarded_jobs ignores an unfollowable job key", "    if bad:\n        raise ValueError(", "    if False:\n        raise ValueError("),
     ("a matrix flow mapping is skipped silently", "                if bad is not None:\n                    bad.append(j)\n", ""),
     ("any private condition counts", r"\$\{\{\s*!\s*github", r"\$\{\{\s*!?\s*github"),
+    ("the pull_request trigger is not checked", "            for n, msg in pull_request_findings(lines, i, m.group(1)):",
+     "            for n, msg in []:"),
+    ("a paths filter on pull_request is allowed", 'FILTER_KEYS = ("paths", "paths-ignore", "branches-ignore")',
+     'FILTER_KEYS = ("paths-ignore", "branches-ignore")'),
+    ("a paths-ignore filter on pull_request is allowed", 'FILTER_KEYS = ("paths", "paths-ignore", "branches-ignore")',
+     'FILTER_KEYS = ("paths", "branches-ignore")'),
+    ("a branches-ignore filter on pull_request is allowed", 'FILTER_KEYS = ("paths", "paths-ignore", "branches-ignore")',
+     'FILTER_KEYS = ("paths", "paths-ignore")'),
+    ("types without ready_for_review are allowed", 'if types is None or "ready_for_review" not in types:',
+     "if types is None:"),
+    ("a pull_request with no types is allowed", 'if types is None or "ready_for_review" not in types:',
+     'if types is not None and "ready_for_review" not in types:'),
+    ("an inline pull_request trigger is allowed", '        if re.search(r"(^|[\\s\\[{,\'\\"-])pull_request([\\s\\]}:,\'\\"]|$)", inline):',
+     "        if False:"),
+    ("a block list of types is not read", "                    types = [unquote(im.group(1)) for _, item in block(lines, k)",
+     "                    types = [] if True else [unquote(im.group(1)) for _, item in block(lines, k)"),
+    ("the private-and-full guard does not count", 'kind == "private-full"}', 'kind == "none"}'),
+    ("the full guard counts as the macOS guard", 'kind == "private-full"}', 'kind in ("private-full", "full")}'),
+    ("a step-level scope guard counts", "indent(l) == indent(body[0]) and l.lstrip()", "l.lstrip()"),
 ]
 
 
@@ -44,6 +63,8 @@ def main():
         return 1
     tree = pathlib.Path(tempfile.mkdtemp())
     shutil.copytree(ROOT / "tests", tree / "tests")
+    # The suite checks the real ci.yml too.
+    shutil.copytree(ROOT / ".github" / "workflows", tree / ".github" / "workflows")
     (tree / "tools").mkdir()
     target = tree / "tools" / "check-workflows.py"
     target.write_text(SRC)

@@ -10,12 +10,21 @@ Fails on:
     images need an `@sha256:` digest);
   - a job that can run on macOS (macos-*, directly, in a list or through a matrix) without the
     job-level guard `if: ${{ !github.event.repository.private }}`: macOS minutes are billed at
-    10x on a private repo and free on a public one. The guard must be the job's whole `if:`.
+    10x on a private repo and free on a public one. The guard must be the job's whole `if:`:
+    either that one, or the same with the scope job's `&& needs.scope.outputs.scope == 'full'`;
+  - a `pull_request` trigger with `paths`, `paths-ignore` or `branches-ignore` (a required check
+    must report on every pull request, so a workflow is gated per job, never by a trigger
+    filter), or whose `types` don't include `ready_for_review` (a draft marked ready would never
+    start its CI), or one written inline (`on: [pull_request]`), which can't carry `types`;
   - a line it can't follow: a quoted, anchored or flow-style job key, or a flow mapping
     in a matrix (`- {os: ...}`), which would otherwise hide a job or a matrix value.
 
 Usage: check-workflows.py [workflow files...]   (default: .github/workflows/*.yml|*.yaml)
 Exit 0 = clean, 1 = findings (printed as file:line: message), 2 = usage.
+
+job_guards() also names the scope guards a job may carry as its whole `if:` (tools/ci-ok.py
+reads them): `needs.scope.outputs.scope == 'full'`, `... != 'docs'`,
+`needs.scope.outputs.install == 'true'`, and the private-and-full one above.
 
 Stdlib only and self-contained, so other repos can vendor this one file (pin it by sha256).
 It reads workflows line by line rather than as full YAML; constructs it can't follow are
@@ -30,6 +39,16 @@ PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIGEST = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 MATRIX_REF = re.compile(r"^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$")
 PRIVATE_GUARD = re.compile(r"^\s*if:\s*([\"']?)\$\{\{\s*!\s*github\.event\.repository\.private\s*\}\}\1\s*$")
+# The scope job's guards (ci.yml's scope job; tools/ci-scope.py), each a job's whole `if:`.
+SCOPE_OUT = r"needs\.scope\.outputs\."
+SCOPE_GUARDS = {
+    "full": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*" + SCOPE_OUT + r"scope\s*==\s*'full'\s*\}\}\1\s*$"),
+    "not-docs": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*" + SCOPE_OUT + r"scope\s*!=\s*'docs'\s*\}\}\1\s*$"),
+    "install": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*" + SCOPE_OUT + r"install\s*==\s*'true'\s*\}\}\1\s*$"),
+    "private-full": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*[!]\s*github\.event\.repository\.private\s*&&\s*"
+                               + SCOPE_OUT + r"scope\s*==\s*'full'\s*\}\}\1\s*$"),
+}
+FILTER_KEYS = ("paths", "paths-ignore", "branches-ignore")
 
 
 def strip_comment(line):
@@ -144,6 +163,68 @@ def guarded_jobs(lines):
     return out
 
 
+def job_guards(lines):
+    """{job: kind} for each job whose own `if:` (at the job's key level, never a step's) is exactly
+    one of the guards: "private", or one of SCOPE_GUARDS' kinds. Raises ValueError on a job key it
+    can't follow, as guarded_jobs does."""
+    private = guarded_jobs(lines)
+    out = {}
+    for name, first, end in jobs(lines):
+        body = [l for l in lines[first:end] if l.strip()]
+        top = [l for l in body if indent(l) == indent(body[0]) and l.lstrip().startswith("if:")]
+        if not top:
+            continue
+        if name in private:
+            out[name] = "private"
+        for kind, rx in SCOPE_GUARDS.items():
+            if rx.match(top[0]):
+                out[name] = kind
+    return out
+
+
+def pull_request_findings(lines, i, inline):
+    """[(line index, message)] for the pull_request trigger under the `on:` key at lines[i]
+    (inline is what follows `on:` on that line). A required check has to report on every pull
+    request, so no path or branch filter; and a draft marked ready is only a new run if
+    ready_for_review is one of the types."""
+    out = []
+    need = "use a block `pull_request:` with `types` that include ready_for_review"
+    if inline.strip():
+        if re.search(r"(^|[\s\[{,'\"-])pull_request([\s\]}:,'\"]|$)", inline):
+            out.append((i, f"pull_request written inline: {need}"))
+        return out
+    body = block(lines, i)
+    for j, text in body:
+        m = re.match(r"^(\s*)pull_request:\s*(.*)$", text)
+        if not m or len(m.group(1)) != indent(body[0][1]):
+            continue
+        if m.group(2).strip():
+            out.append((j, f"pull_request has an inline value: {need}"))
+            continue
+        sub = block(lines, j)
+        top = indent(sub[0][1]) if sub else 0
+        types = None
+        for k, t in sub:
+            km = re.match(r"^\s*([A-Za-z0-9_-]+):\s*(.*)$", t)
+            if not km or indent(t) != top:
+                continue
+            if km.group(1) in FILTER_KEYS:
+                out.append((k, f"pull_request `{km.group(1)}`: ci-ok must report on every pull request; "
+                               "gate each job on needs.scope instead of filtering the trigger"))
+            elif km.group(1) == "types":
+                v = km.group(2).strip()
+                if v.startswith("["):
+                    types = flow_list(v)
+                elif v:
+                    types = [unquote(v)]
+                else:
+                    types = [unquote(im.group(1)) for _, item in block(lines, k)
+                             for im in [re.match(r"^\s*-\s+(.+)$", item)] if im]
+        if types is None or "ready_for_review" not in types:
+            out.append((j, "pull_request types must include ready_for_review, or a draft marked ready never starts its CI"))
+    return out
+
+
 def check_label(label, matrix, report, guarded=True):
     m = MATRIX_REF.match(label)
     if m:
@@ -173,6 +254,8 @@ def check(path):
         findings.append(f"{path}:{n + 1}: can't follow this line (a quoted, anchored or flow-style "
                         "key, or a flow mapping in a matrix); write it in block style")
     guarded = guarded_jobs(lines) if not unfollowed else set()
+    if not unfollowed:
+        guarded |= {name for name, kind in job_guards(lines).items() if kind == "private-full"}
     job_at = {i: name for name, first, end in found for i in range(first, end)}
 
     for i, line in enumerate(lines):
@@ -185,6 +268,8 @@ def check(path):
             region = [m.group(1)] + [t for _, t in block(lines, i)]
             if any(re.search(r"(^|[\s\[,'\"-])pull_request_target([\s\]:,'\"]|$)", t) for t in region):
                 report("pull_request_target runs fork code with this repo's secrets; use pull_request")
+            for n, msg in pull_request_findings(lines, i, m.group(1)):
+                report(msg, n=n)
 
         m = re.match(r"^\s*(?:-\s+)?uses:\s*(.+)$", line)
         if m:

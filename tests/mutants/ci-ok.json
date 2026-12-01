@@ -8,48 +8,53 @@
   "mutants": [
     {
       "name": "a non-success result passes",
-      "old": "if r != \"success\" and not (r == \"skipped\" and job in allowed)]",
+      "old": "if r != \"success\" and not (r == \"skipped\" and may_skip(job))]",
       "new": "if False]"
     },
     {
-      "name": "no results passes",
-      "old": "    if not named:",
+      "name": "a RESULTS with only the scope job passes",
+      "old": "    if not others:",
       "new": "    if False:"
     },
     {
-      "name": "a non-list, non-object passes",
-      "old": "    else:\n        named = {}",
-      "new": "    else:\n        named = {\"x\": \"success\"}"
+      "name": "a missing scope job is tolerated",
+      "old": "    if \"scope\" not in named:\n        print(\"ci-ok: the scope job is not in RESULTS, so there is no telling what should have run\")\n        return 1",
+      "new": "    if \"scope\" not in named:\n        named[\"scope\"] = \"success\"\n        results[\"scope\"] = {\"outputs\": {\"scope\": \"full\", \"install\": \"false\"}}"
     },
     {
       "name": "unreadable RESULTS passes",
       "old": "        print(\"ci-ok: RESULTS is missing or not JSON\")\n        return 1",
-      "new": "        results = [\"success\"]"
+      "new": "        results = {\"scope\": {\"result\": \"success\", \"outputs\": {\"scope\": \"full\", \"install\": \"false\"}}, \"lint\": {\"result\": \"success\"}}"
     },
     {
       "name": "a skip passes on a public repo",
-      "old": "os.environ.get(\"PRIVATE\") == \"true\"",
-      "new": "os.environ.get(\"PRIVATE\") != \"false\""
+      "old": "private = os.environ.get(\"PRIVATE\") == \"true\"",
+      "new": "private = os.environ.get(\"PRIVATE\") != \"false\""
     },
     {
       "name": "a skip passes whatever PRIVATE says",
-      "old": "and os.environ.get(\"PRIVATE\") == \"true\":",
-      "new": ":"
+      "old": "        return kind in (\"private\", \"private-full\") and private",
+      "new": "        return kind in (\"private\", \"private-full\")"
+    },
+    {
+      "name": "a full scope allows a skip under any guard",
+      "old": "        return kind in (\"private\", \"private-full\") and private",
+      "new": "        return kind is not None"
     },
     {
       "name": "an unguarded job's skip passes",
-      "old": "not (r == \"skipped\" and job in allowed)]",
+      "old": "not (r == \"skipped\" and may_skip(job))]",
       "new": "not (r == \"skipped\")]"
     },
     {
       "name": "a guarded job's failure passes",
-      "old": "not (r == \"skipped\" and job in allowed)]",
-      "new": "not (job in allowed)]"
+      "old": "not (r == \"skipped\" and may_skip(job))]",
+      "new": "not (may_skip(job))]"
     },
     {
       "name": "an unreadable workflow allows every skip",
-      "old": "            print(f\"ci-ok: cannot read the workflow to find the private-repo guards ({e.__class__.__name__})\")\n            return 1",
-      "new": "            allowed = set(skipped)"
+      "old": "            print(f\"ci-ok: cannot read the workflow to find the scope and private-repo guards ({e.__class__.__name__})\")\n            return 1",
+      "new": "            guards = dict.fromkeys(skipped, \"private-full\")"
     },
     {
       "name": "a job without a result passes",
@@ -59,7 +64,42 @@
     {
       "name": "a workflow ci-ok can't follow allows every skip",
       "old": "        except ValueError as e:\n            print(f\"ci-ok: {e}\")\n            return 1",
-      "new": "        except ValueError as e:\n            allowed = set(skipped)"
+      "new": "        except ValueError as e:\n            guards = dict.fromkeys(skipped, \"private-full\")"
+    },
+    {
+      "name": "a draft passes",
+      "old": "    if scope == \"draft\":\n        print(\"ci-ok: draft: the full CI has not run (mark the PR ready)\")\n        return 1",
+      "new": "    if scope == \"draft\":\n        scope = \"full\""
+    },
+    {
+      "name": "docs allows a skip of an unguarded job",
+      "old": "            return kind in DOCS_MAY_SKIP",
+      "new": "            return True"
+    },
+    {
+      "name": "docs allows a skip under the private-repo guard alone",
+      "old": "DOCS_MAY_SKIP = (\"full\", \"not-docs\", \"install\", \"private-full\")",
+      "new": "DOCS_MAY_SKIP = (\"full\", \"not-docs\", \"install\", \"private-full\", \"private\")"
+    },
+    {
+      "name": "docs does not allow the not-docs guard",
+      "old": "DOCS_MAY_SKIP = (\"full\", \"not-docs\", \"install\", \"private-full\")",
+      "new": "DOCS_MAY_SKIP = (\"full\", \"install\", \"private-full\")"
+    },
+    {
+      "name": "an install skip is allowed whatever install says",
+      "old": "            return install == \"false\"",
+      "new": "            return True"
+    },
+    {
+      "name": "the scope job's result is not checked",
+      "old": "    if named[\"scope\"] != \"success\":",
+      "new": "    if False:"
+    },
+    {
+      "name": "an unknown scope is treated as full",
+      "old": "    if scope not in SCOPES:\n        print(f\"ci-ok: the scope job's scope output is {scope!r}, not draft, docs or full\")\n        return 1",
+      "new": "    if scope not in SCOPES:\n        scope = \"full\""
     }
   ]
 }

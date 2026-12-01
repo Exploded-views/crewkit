@@ -3,7 +3,11 @@ name: ci
 on:
   push:
     branches: [main]
+  # ready_for_review: a draft marked ready is a new run (a draft's ci-ok fails by design).
+  # No paths, paths-ignore or branches-ignore here: ci-ok is a required check and must report on
+  # every pull request (tools/check-workflows.py refuses them); the trimming is per job, by scope.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -13,6 +17,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    # What this run needs (tools/ci-scope.py): scope is draft (nothing heavy; ci-ok fails until the PR is
+    # ready), docs (only Markdown under docs/ that no test or tool names: the always-on jobs only) or full;
+    # install says whether the install.sh mutation check must run. A push to main is always full with
+    # install. Any error in the script fails closed (full, install). ci-ok judges the skips from these
+    # outputs (tools/ci-ok.py), so each guarded job's `if:` is exactly one of the forms
+    # tools/check-workflows.py knows.
+    name: scope (what this change needs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      install: ${{ steps.scope.outputs.install }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: scope and install (tools/ci-scope.py)
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci-scope.py
+
   scrub:
     name: scrub (secret rules)
     runs-on: ubuntu-latest
@@ -70,14 +101,16 @@ jobs:
 
   mutants:
     name: mutation check ${{ matrix.spec }}
-    # Off while the repo is private (Actions minutes); ci-ok accepts the skip only then.
+    # Off while the repo is private (Actions minutes); ci-ok accepts the skip only then. Also off unless
+    # the scope is full (a draft or a docs-only change).
     # Run locally: crew-heavy run 3600 python3 tools/mutate.py tests/mutants/<spec>.json (see docs/testing.md).
     # mutate.py runs the mutants one at a time, so a big spec is split: an entry NAME.json@KofN runs the
     # Kth of N interleaved slices (mutate.py --slice K/N), and a spec is listed as all N of its slices.
     # N is the smallest that keeps one job under an hour (its baseline plus its share of the mutants,
     # from a run's measured time per mutant); the job's 90 minutes leave room for a slower runner.
     # tools/lint-skills.py checks that every spec is listed whole or as every slice of one N.
-    if: ${{ !github.event.repository.private }}
+    needs: scope
+    if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -91,6 +124,7 @@ jobs:
           - checks.json
           - bats-shards.json
           - ci-ok.json
+          - ci-scope.json
           - coverage-py-sh.json
           - crewkit-acceptance-cli.json
           - crewkit-acceptance-doctor.json
@@ -209,7 +243,11 @@ jobs:
           fi
 
   install-mutants:
+    # About 27 minutes a run: only when the change could touch install.sh or what tools/mutate.sh reads
+    # (the scope job's install output; tools/ci-scope.py lists them).
     name: mutation check on install.sh's key lines
+    needs: scope
+    if: ${{ needs.scope.outputs.install == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -221,6 +259,8 @@ jobs:
 
   shell:
     name: shellcheck and install dry run
+    needs: scope
+    if: ${{ needs.scope.outputs.scope != 'docs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -248,6 +288,8 @@ jobs:
     # The bats files in 4 groups, split by measured file time (tests/bats-times.json,
     # tools/bats-shards.py), so each group fits its limit. ci-ok needs this job: every shard.
     name: bats suites and performance budgets (shard ${{ matrix.shard }}/4)
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -274,6 +316,8 @@ jobs:
     # building at once would be four times the load on the Debian snapshot mirror, which has stalled and timed out.
     # Keyed by the recipe and the pinned base image; three tries of 7 minutes each.
     name: kcov image (built once, kept in the cache)
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -311,7 +355,8 @@ jobs:
     # tools/bats-shards.py gives it, in the image kcov-image built or found in the cache.
     name: coverage under kcov (bash), shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
-    needs: kcov-image
+    needs: [scope, kcov-image]
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -365,6 +410,8 @@ jobs:
     # coverage.py over the plugins' Python tools in 4 groups: `tools/coverage-py.sh --shard K/4`
     # runs the bats files tools/bats-shards.py gives it (and the Python unit tests, in shard 1).
     name: coverage.py shard ${{ matrix.shard }}/4
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -398,7 +445,8 @@ jobs:
   coverage:
     # The ratchet: the kcov report and the combined coverage.py shards, against the floors.
     name: coverage (kcov for bash, coverage.py for Python), and the ratchet
-    needs: [kcov, coverage-py]
+    needs: [scope, kcov, coverage-py]
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -474,6 +522,8 @@ jobs:
     # 3.2 and the macos job is off while the repo is private. docker run, not a container: job,
     # so the same commands run locally (with RUNNER_TEMP set to a scratch directory).
     name: install.sh under bash 3.2 (Linux)
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -516,7 +566,9 @@ jobs:
   macos:
     name: install.sh on macOS (stock bash 3.2)
     # Off while the repo is private (macOS minutes bill at 10x); bash32 covers bash 3.2 meanwhile.
-    if: ${{ !github.event.repository.private }}
+    # Also off unless the scope is full.
+    needs: scope
+    if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
     runs-on: macos-latest
     timeout-minutes: 5
     steps:
@@ -554,7 +606,7 @@ jobs:
     # tools/lint-skills.py fails if a job is missing from needs, so a new job can't skip it.
     name: ci-ok
     if: always()
-    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, kcov-image, kcov, coverage-py, coverage, bash32, macos]
+    needs: [scope, scrub, secrets, lint, mutants, install-mutants, shell, tests, kcov-image, kcov, coverage-py, coverage, bash32, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
