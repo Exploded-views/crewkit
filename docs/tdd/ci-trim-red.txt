@@ -1,0 +1,89 @@
+# The CI trim (tools/ci-scope.py, the scope rules of tools/ci-ok.py, the trigger and guard rules of
+# tools/check-workflows.py) before any of it existed: tests only, no change to tools/ or .github/.
+#
+# python3 -m unittest -v tests.test_ci_scope tests.test_ci_ok tests.test_check_workflows
+# Per-test results only. A line starting FAIL or ERROR is a new or changed test that failed as it
+# should; ERROR is a missing script, constant or function.
+
+tests.test_ci_scope (38 of 40 fail: tools/ci-scope.py does not exist, so every run exits 2 with no outputs)
+FAIL: Events.test_a_push_is_full_with_install
+FAIL: Events.test_any_event_that_is_not_a_pull_request_is_full_with_install
+FAIL: Events.test_a_draft_pull_request_is_draft_without_install
+FAIL: Events.test_a_draft_needs_no_base_or_head
+FAIL: Events.test_outputs_are_appended_to_what_the_file_holds
+FAIL: Docs.test_every_path_a_markdown_file_under_docs_is_docs
+FAIL: Docs.test_a_deleted_docs_file_is_still_docs
+FAIL: Docs.test_one_other_path_makes_it_full
+FAIL: Docs.test_a_docs_path_that_is_not_markdown_is_full
+FAIL: Docs.test_a_markdown_path_that_is_not_under_docs_is_full
+FAIL: Docs.test_a_docs_path_a_tracked_test_file_names_is_full
+FAIL: Docs.test_a_file_outside_tests_tools_and_github_naming_it_does_not_count
+FAIL: Docs.test_the_naming_is_read_at_head_so_a_file_the_change_adds_counts
+FAIL: Docs.test_naming_only_one_of_several_docs_paths_is_full
+FAIL: Docs.test_a_repository_with_no_tests_tools_or_github_directory_still_decides
+FAIL: Docs.test_an_empty_diff_is_full
+FAIL: Docs.test_paths_with_spaces_and_non_ascii_names_are_read_whole
+FAIL: Docs.test_a_non_ascii_name_is_not_read_as_a_quoted_path
+FAIL: Docs.test_a_non_ascii_non_docs_name_is_full
+FAIL: Docs.test_a_docs_name_with_a_newline_is_full
+FAIL: Docs.test_a_rename_out_of_a_code_file_into_docs_is_full
+FAIL: Install.test_each_install_path_turns_install_on
+FAIL: Install.test_a_deleted_install_path_turns_install_on
+FAIL: Install.test_a_renamed_install_path_turns_install_on
+FAIL: Install.test_other_code_leaves_install_off
+FAIL: Install.test_a_docs_scope_never_turns_install_on
+FAIL: Install.test_an_install_path_among_docs_paths_is_full_with_install
+ERROR: Install.test_the_listed_files_exist_and_tools_mutate_sh_names_each (no MUTATE_READS)
+ERROR: Install.test_every_file_tools_mutate_sh_names_by_path_is_listed (no MUTATE_READS)
+FAIL: FailClosed.test_a_base_that_names_no_object_fails_closed
+FAIL: FailClosed.test_a_short_sha_fails_closed
+FAIL: FailClosed.test_an_uppercase_sha_fails_closed
+FAIL: FailClosed.test_a_sha_that_is_not_hex_fails_closed
+FAIL: FailClosed.test_a_missing_or_empty_base_or_head_fails_closed
+FAIL: FailClosed.test_an_unknown_draft_value_fails_closed
+FAIL: FailClosed.test_a_git_failure_fails_closed
+FAIL: FailClosed.test_unrelated_histories_fail_closed
+FAIL: FailClosed.test_an_error_still_writes_install_true_with_scope_full_not_docs
+ok: FailClosed.test_a_missing_output_file_is_a_failure_not_a_silent_pass (passes for the wrong reason: Python's own exit 2 for a missing script)
+ok: FailClosed.test_an_output_file_that_cannot_be_written_is_a_failure (same)
+
+tests.test_ci_ok (15 of 57 fail; the changed existing cases pass at once, since the old ci-ok treats scope as one more job)
+FAIL: CiOkScope.test_a_draft_fails_even_when_everything_ran
+FAIL: CiOkScope.test_a_draft_fails_with_the_usual_skips
+FAIL: CiOkScope.test_docs_passes_with_exactly_its_allowed_skips
+FAIL: CiOkScope.test_docs_passes_when_a_guarded_job_ran_and_succeeded
+FAIL: CiOkScope.test_docs_fails_for_a_skip_under_any_other_guard
+FAIL: CiOkScope.test_full_passes_when_everything_succeeded
+FAIL: CiOkScope.test_full_passes_with_install_mutants_skipped_when_install_is_false
+FAIL: CiOkScope.test_full_lets_the_private_and_full_job_skip_only_while_private
+FAIL: CiOkScope.test_a_missing_scope_fails
+FAIL: CiOkScope.test_an_unknown_or_empty_scope_output_fails
+FAIL: CiOkScope.test_a_scope_without_the_scope_output_fails
+FAIL: CiOkScope.test_a_plain_list_cannot_carry_the_scope_and_fails
+FAIL: CiOkScope.test_the_pass_line_names_the_scope_and_the_skipped_jobs
+FAIL: CiOkScope.test_the_real_ci_yml_docs_scope_allows_exactly_the_scoped_jobs
+FAIL: CiOkScope.test_the_real_ci_yml_full_scope_skips_only_install_and_private_jobs
+ok: CiOkScope.test_docs_fails_when_an_unguarded_job_was_skipped (existing behaviour: any skip fails without PRIVATE or a guard)
+ok: CiOkScope.test_docs_fails_when_tests_is_skipped_but_not_guarded (same)
+ok: CiOkScope.test_docs_fails_when_a_guarded_job_failed_or_was_cancelled (same)
+ok: CiOkScope.test_docs_with_an_unreadable_workflow_fails (same)
+ok: CiOkScope.test_full_fails_when_tests_was_skipped (same)
+ok: CiOkScope.test_full_fails_when_shell_was_skipped (same)
+ok: CiOkScope.test_full_fails_with_install_mutants_skipped_when_install_is_true (same)
+ok: CiOkScope.test_full_fails_with_install_mutants_skipped_when_install_is_not_false (same)
+ok: CiOkScope.test_a_scope_that_did_not_succeed_fails (same)
+ok: CiOkScope.test_a_failed_scope_fails_whatever_it_claims (same)
+The ten that pass at once are held by the new ci-ok mutants.
+
+tests.test_check_workflows (8 of 47 fail)
+FAIL: CheckWorkflows.test_a_filter_on_the_pull_request_trigger_fails
+FAIL: CheckWorkflows.test_types_that_omit_ready_for_review_fail
+FAIL: CheckWorkflows.test_no_types_on_pull_request_fails
+FAIL: CheckWorkflows.test_a_pull_request_trigger_written_inline_fails
+FAIL: CheckWorkflows.test_the_real_ci_yml_passes_and_has_the_trigger_types (the real ci.yml has no ready_for_review yet)
+ERROR: CheckWorkflows.test_job_guards_names_each_job_with_its_guard_form (no job_guards)
+ERROR: CheckWorkflows.test_job_guards_refuses_a_job_key_it_cannot_follow (no job_guards)
+FAIL: CheckWorkflows.test_macos_with_the_private_and_full_guard_passes
+
+Ran 144 tests
+FAILED (failures=54, errors=7)

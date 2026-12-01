@@ -16,6 +16,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 jobs:
@@ -40,6 +41,11 @@ jobs:
     steps:
       - run: true
 """
+
+
+PR_TYPES = "    types: [opened, synchronize, reopened, ready_for_review]\n"
+TRIGGERS = f"on:\n  push:\n    branches: [main]\n  pull_request:\n{PR_TYPES}"
+assert TRIGGERS in GOOD
 
 
 class CheckWorkflows(unittest.TestCase):
@@ -89,10 +95,8 @@ class CheckWorkflows(unittest.TestCase):
 
     def test_pull_request_target_fails_in_every_form(self):
         self.assertFails(GOOD.replace("  pull_request:", "  pull_request_target:"), "pull_request_target")
-        self.assertFails(GOOD.replace("on:\n  push:\n    branches: [main]\n  pull_request:",
-                                      "on: [push, pull_request_target]"), "pull_request_target")
-        self.assertFails(GOOD.replace("on:\n  push:\n    branches: [main]\n  pull_request:",
-                                      "on: pull_request_target"), "pull_request_target")
+        self.assertFails(GOOD.replace(TRIGGERS, "on: [push, pull_request_target]\n"), "pull_request_target")
+        self.assertFails(GOOD.replace(TRIGGERS, "on: pull_request_target\n"), "pull_request_target")
 
     def test_pull_request_target_in_a_comment_or_run_is_fine(self):
         text = GOOD.replace("      - run: echo hi", "      - run: echo pull_request_target  # not a trigger")
@@ -119,7 +123,9 @@ class CheckWorkflows(unittest.TestCase):
         self.assertRegex(r.stdout, r"ci\.yml:\d+:")
 
     MAC = """
-        on: [pull_request]
+        on:
+          pull_request:
+            types: [opened, synchronize, reopened, ready_for_review]
         jobs:
           linux:
             runs-on: ubuntu-latest
@@ -203,6 +209,97 @@ class CheckWorkflows(unittest.TestCase):
         (d / ".github" / "workflows" / "x.yaml").write_text(textwrap.dedent(GOOD).replace("ubuntu-latest", "self-hosted", 1))
         r = subprocess.run([sys.executable, str(SCRIPT)], cwd=d, capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    # ci-ok is a required check, so it must report on every pull request: a workflow-level filter
+    # on pull_request would stop it, and without ready_for_review a draft's ci-ok would stay red.
+    def pr(self, body):
+        return GOOD.replace(PR_TYPES, body)
+
+    def test_a_filter_on_the_pull_request_trigger_fails(self):
+        for key in ("paths", "paths-ignore", "branches-ignore"):
+            self.assertFails(self.pr(PR_TYPES + f"    {key}: ['docs/**']\n"), key)
+            self.assertFails(self.pr(PR_TYPES + f"    {key}:\n      - 'docs/**'\n"), key)
+            self.assertFails(self.pr(f"    {key}: ['docs/**']\n" + PR_TYPES), key)
+
+    def test_a_filter_on_the_push_trigger_is_fine(self):
+        text = GOOD.replace("    branches: [main]\n", "    branches: [main]\n    paths: ['x/**']\n    paths-ignore: ['y/**']\n", 1)
+        self.assertEqual(self.run_on(text).returncode, 0)
+
+    def test_a_branches_list_on_pull_request_is_fine(self):
+        self.assertEqual(self.run_on(self.pr(PR_TYPES + "    branches: [main]\n")).returncode, 0)
+
+    def test_types_that_omit_ready_for_review_fail(self):
+        self.assertFails(self.pr("    types: [opened, synchronize, reopened]\n"), "ready_for_review")
+        self.assertFails(self.pr("    types:\n      - opened\n      - synchronize\n"), "ready_for_review")
+
+    def test_no_types_on_pull_request_fails(self):
+        self.assertFails(self.pr(""), "ready_for_review")
+
+    def test_types_as_a_block_list_with_ready_for_review_pass(self):
+        r = self.run_on(self.pr("    types:\n      - opened\n      - ready_for_review\n"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_pull_request_trigger_written_inline_fails(self):
+        for on in ("on: [push, pull_request]\n", "on: pull_request\n", "on: [pull_request]\n",
+                   "on:\n  push:\n  pull_request: {types: [ready_for_review]}\n"):
+            self.assertFails(GOOD.replace(TRIGGERS, on), "ready_for_review")
+
+    def test_a_workflow_without_pull_request_needs_no_types(self):
+        text = GOOD.replace(TRIGGERS, "on:\n  push:\n    branches: [main]\n")
+        self.assertEqual(self.run_on(text).returncode, 0)
+
+    def test_the_real_ci_yml_passes_and_has_the_trigger_types(self):
+        real = pathlib.Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+        r = subprocess.run([sys.executable, str(SCRIPT), str(real)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ready_for_review", real.read_text())
+
+    SCOPE_GUARDS = {
+        "full": "if: ${{ needs.scope.outputs.scope == 'full' }}",
+        "not-docs": "if: ${{ needs.scope.outputs.scope != 'docs' }}",
+        "install": "if: ${{ needs.scope.outputs.install == 'true' }}",
+        "private-full": "if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}",
+        "private": "if: ${{ !github.event.repository.private }}",
+    }
+
+    def load(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("check_workflows", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_job_guards_names_each_job_with_its_guard_form(self):
+        text = "jobs:\n"
+        for kind, line in self.SCOPE_GUARDS.items():
+            text += f"  job-{kind}:\n    {line}\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+        text += "  plain:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+        text += "  stepif:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n        " + \
+                self.SCOPE_GUARDS["full"] + "\n"
+        text += "  other:\n    if: ${{ needs.scope.outputs.scope == 'docs' }}\n    runs-on: ubuntu-latest\n"
+        text += "  quoted:\n    if: \"${{ needs.scope.outputs.scope != 'docs' }}\"\n    runs-on: ubuntu-latest\n"
+        got = self.load().job_guards(text.splitlines())
+        self.assertEqual(got, {f"job-{k}": k for k in self.SCOPE_GUARDS} | {"quoted": "not-docs"})
+
+    def test_job_guards_refuses_a_job_key_it_cannot_follow(self):
+        with self.assertRaises(ValueError):
+            self.load().job_guards(["jobs:", '  "x":', "    runs-on: ubuntu-latest"])
+
+    def test_guarded_jobs_still_means_the_private_guard_and_the_private_and_full_guard(self):
+        text = "jobs:\n"
+        for kind, line in self.SCOPE_GUARDS.items():
+            text += f"  job-{kind}:\n    {line}\n    runs-on: ubuntu-latest\n"
+        self.assertEqual(self.load().guarded_jobs(text.splitlines()), {"job-private"})
+
+    def test_macos_with_the_private_and_full_guard_passes(self):
+        line = "    " + self.SCOPE_GUARDS["private-full"] + "\n"
+        r = self.run_on(self.guard(self.MAC, line=line))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_macos_with_only_a_scope_guard_fails(self):
+        for kind in ("full", "not-docs", "install"):
+            self.assertFails(self.guard(self.MAC, line="    " + self.SCOPE_GUARDS[kind] + "\n"),
+                             "github.event.repository.private")
 
     def test_no_workflows_is_a_usage_error(self):
         d = pathlib.Path(tempfile.mkdtemp())
