@@ -234,7 +234,7 @@ printf %s "$v" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; un
 Actions minutes are billed on a private repo (macOS at 10x) and free on a public one. A job
 whose own `if:` is `${{ !github.event.repository.private }}`, alone or with
 `&& needs.scope.outputs.scope == 'full'`, is skipped while the repo
-is private: today `macos` and the `mutants` matrix (run the mutation checks locally, see below).
+is private: today `macos`, `lock-race-macos` and the `mutants` matrix (run the mutation checks locally, see below).
 `ci-ok` accepts `skipped` from such a job only when `github.event.repository.private` is true;
 it reads the guarded jobs from `ci.yml` itself, so a skip of any other job, or of a guarded job
 on a public repo, still fails. `tools/check-workflows.py` fails a macOS job without the guard.
@@ -276,9 +276,9 @@ guard instead.
 | Job | draft | full, no install paths | full, install paths | push to main |
 |---|---|---|---|---|
 | `scope`, `scrub`, `secrets`, `lint`, `shell` | runs | runs | runs | runs |
-| `tests`, `kcov-image`, `kcov`, `coverage-py`, `coverage`, `bash32` | skipped | runs | runs | runs |
+| `tests`, `lock-race`, `kcov-image`, `kcov`, `coverage-py`, `coverage`, `bash32` | skipped | runs | runs | runs |
 | `install-mutants` | skipped | skipped | runs | runs |
-| `mutants`, `macos` (public repo only) | skipped | runs | runs | runs |
+| `mutants`, `macos`, `lock-race-macos` (public repo only) | skipped | runs | runs | runs |
 | `ci-ok` | fails | passes | passes | passes |
 
 The script's tests build temporary repositories (`python3 -m unittest tests.test_ci_scope`), and

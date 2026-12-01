@@ -366,6 +366,9 @@ jobs:
     # ck_lock's exclusivity test with a mkdir and ln that succeed on an existing target (as uutils
     # mkdir did under a race), and the flock invocations ck_lock uses, on a runner's own flock.
     name: ck_lock regression (ubuntu)
+    # Runs on the full scope only (skipped on a draft).
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -382,7 +385,9 @@ jobs:
   lock-race-macos:
     name: ck_lock regression (macOS, Homebrew flock)
     # Off while the repo is private (macOS minutes bill at 10x), like the macos job.
-    if: ${{ !github.event.repository.private }}
+    # Also off unless the scope is full (a draft).
+    needs: scope
+    if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
