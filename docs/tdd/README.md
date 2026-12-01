@@ -96,7 +96,7 @@ rounds in them refer to the development history, which the public repo doesn't c
 | [no-bypass-hook-review2-red.txt](no-bypass-hook-review2-red.txt) | Its second review: a substitution inside a message, a separated `--config-env`, `#` mid-word. |
 | [secrets-scan-red.txt](secrets-scan-red.txt) | CI's gitleaks scan (`tools/secrets-scan.sh`) before it existed. |
 | [heavy-lock-runners-red.txt](heavy-lock-runners-red.txt) | `tools/mutate.sh` and `tools/mutate-check-workflows.py` before they shared mutate.py's heavy-lock check. |
-| [pin-runner-red.txt](pin-runner-red.txt) | The workflow lint before it refused a floating `-latest` runner label, and the stubs (gh, stub-gh, herdr) before a bad jq filter of their own stopped them (#11). The tests for missing data and a pinned label passed on the old code by design. |
+| [pin-runner-red.txt](pin-runner-red.txt) | The workflow lint before it refused a floating `-latest` runner label, and the stubs (gh, stub-gh, herdr) before a bad jq filter of their own stopped them (crewkit#11). The tests for missing data and a pinned label passed on the old code by design. |
 | [linux-gate-red.txt](linux-gate-red.txt) | `tools/linux-gate.sh` before it moved into the repository. |
 | [push-gate-red.txt](push-gate-red.txt) | The push-gate port's fail-closed tests against the original gate: every injected git or grep error let the push through. |
 | [linux-gate-test-timeout-red.txt](linux-gate-test-timeout-red.txt) | The Linux gate's container bats tests before they had a time limit. |

@@ -337,7 +337,7 @@ Runner images are pinned, not floating: `runs-on` names an image (`ubuntu-24.04`
 never `ubuntu-latest` or `macos-latest`, because a floating image once changed `jq` under a
 green tree. The pin moves deliberately, in a PR that changes it together with the local Linux
 gate's image (`docker/bases.txt`), and the lint refuses any `*-latest` label. The "Available
-Images" table in GitHub's runner-images README (github.com/actions/runner-images) says
+Images" table in GitHub's runner-images README says
 `macos-latest` now points to the macOS 26 Arm64 image (`macos-26`), so that is the macOS pin.
 The same table says `ubuntu-latest` is now Ubuntu 26.04; CI pins `ubuntu-24.04` on purpose, to
 match the local gate's image.
