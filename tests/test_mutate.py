@@ -836,6 +836,81 @@ exit $a
         # One meaning for NAME.json@KofN in tests/mutants/local-gate.txt and for --slice K/N.
         self.assertEqual(mutate.slice_of(list(range(10)), 2, 4), [1, 5, 9])
 
+    # --- a failing unmutated suite shows what it said ---
+
+    def failing_baseline(self, suite, **kw):
+        d, spec = self.repo([{"name": "x", "old": "echo ok", "new": "echo no"}], suite=suite)
+        r = self.run_tool(d, spec, **kw)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("unmutated suite fails", r.stdout)
+        self.assertNotIn("killed", r.stdout)
+        return r.stdout.split("\n")
+
+    def test_a_failing_baseline_shows_the_command_the_exit_code_and_both_streams(self):
+        out = self.failing_baseline("echo known-out-line\necho known-err-line >&2\nexit 3\n")
+        self.assertEqual(out[out.index("  the unmutated suite fails; fix it first"):], [
+            "  the unmutated suite fails; fix it first",
+            "  suite: bash suite.sh",
+            "  exit code: 3",
+            "  last 2 of 2 lines of its output:",
+            "  | known-out-line",
+            "  | known-err-line",
+            "",
+        ])
+
+    def test_a_failing_baseline_shows_only_the_last_60_lines(self):
+        out = self.failing_baseline('for i in $(seq 1 200); do echo "line-$i."; done\nexit 1\n')
+        self.assertIn("  last 60 of 200 lines of its output:", out)
+        shown = [line for line in out if line.startswith("  | ")]
+        self.assertEqual(shown, [f"  | line-{i}." for i in range(141, 201)])
+
+    def test_a_failing_baseline_that_printed_nothing_says_so(self):
+        out = self.failing_baseline("exit 7\n")
+        self.assertIn("  exit code: 7", out)
+        self.assertIn("  the suite printed nothing", out)
+        self.assertEqual([line for line in out if line.startswith("  | ")], [])
+
+    def test_the_shown_output_cannot_command_the_ci_log_or_the_terminal(self):
+        out = self.failing_baseline(
+            "printf '::error::made up\\n'\n"
+            "printf 'mid ##[group]made up ##[error]x\\n'\n"
+            "printf '\\033[31mred\\033[0m\\007 bell\\ttab\\r\\n'\n"
+            "printf 'over\\rwritten\\n'\n"
+            "exit 1\n")
+        self.assertEqual([line for line in out if line.startswith("  | ")], [
+            "  | ::error::made up",
+            "  | mid ## [group]made up ## [error]x",
+            "  | red bell\ttab",
+            "  | over",  # a lone carriage return ends a line, as the suite's output is read as text
+            "  | written",
+        ])
+        self.assertEqual([line for line in out if line.lstrip().startswith("::") or "##[" in line], [])
+
+    def test_a_very_long_output_line_is_cut(self):
+        out = self.failing_baseline("printf 'a%.0s' $(seq 1 3000)\necho\nexit 1\n")
+        self.assertIn("  | " + "a" * 500, out)
+
+    def test_a_suite_command_with_spaces_is_shown_quoted(self):
+        d, spec = self.repo([{"name": "x", "old": "echo ok", "new": "echo no"}])
+        data = json.loads(spec.read_text())
+        data["suite"] = ["bash", "-c", "exit 4"]
+        spec.write_text(json.dumps(data))
+        r = self.run_tool(d, spec)
+        self.assertIn("  suite: bash -c 'exit 4'", r.stdout.split("\n"))
+
+    def test_the_baseline_option_shows_the_output_too(self):
+        out = self.failing_baseline("echo known-line\nexit 1\n", args=("--baseline",))
+        self.assertIn("  | known-line", out)
+
+    def test_a_passing_baseline_and_a_kill_show_no_suite_output(self):
+        d, spec = self.repo([{"name": "bound removed", "old": "[[ $1 -gt 10 ]] || return 1", "new": "true"}],
+                            suite="echo noisy-line\n" + SUITE)
+        r = self.run_tool(d, spec)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("noisy-line", r.stdout)
+        self.assertNotIn("exit code", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
