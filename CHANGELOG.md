@@ -15,7 +15,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - `pins/herdr.env` moves the herdr pin to the Exploded-views fork release `v0.9.5-ev.3` (new per-target sha256 values; `HERDR_VERSION` stays 0.9.5).
 - `tools/export.py`: the refusal hint for a short `<repo>#N` reference names every repo on the public list, built from it. A `herdr#N` short reference passes the check (the check exempts a repo by name, whatever the owner), and the private-repos list can't catch a private repo that shares a public repo's name.
 - README: the quickstart clones the `v0.1.0` tag.
-- CI: every `runs-on` names a pinned image (`ubuntu-24.04`, matching the local Linux gate, and `macos-26`) instead of `ubuntu-latest` or `macos-latest`, so a runner image can't change `jq` under a green tree. `tools/check-workflows.py` refuses any floating `-latest` label (`ubuntu-LATEST` and `macos-latest-xlarge` too), naming the file and line; `docs/testing.md` says how the pin moves and what it leaves uncovered (`jq` 1.8).
+- CI: every `runs-on` names a pinned image (`ubuntu-26.04`, what `ubuntu-latest` pointed to, with ShellCheck 0.11.0 and `jq` 1.8.1, and `macos-26`) instead of `ubuntu-latest` or `macos-latest`, so a runner image can't change `jq` under a green tree. `tools/check-workflows.py` refuses any floating `-latest` label (`ubuntu-LATEST` and `macos-latest-xlarge` too), naming the file and line; `docs/testing.md` says how the pin moves and that the local Linux gate stays on Ubuntu 24.04 (a follow-up bumps it). `tools/mutate-check-workflows.py` copies `.github/workflows` into its temp tree, which its unmutated run needs.
 
 ### Fixed
 

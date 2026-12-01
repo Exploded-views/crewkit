@@ -39,17 +39,25 @@ def suite(tree):
                           cwd=tree, capture_output=True, text=True).returncode
 
 
+def build_tree():
+    """A temp tree the suite runs in: tests/, the lint, and the real workflows (the suite lints
+    them, so a tree without them fails before any mutant is tried). Returns (tree, lint path)."""
+    tree = pathlib.Path(tempfile.mkdtemp())
+    shutil.copytree(ROOT / "tests", tree / "tests")
+    shutil.copytree(ROOT / ".github" / "workflows", tree / ".github" / "workflows")
+    (tree / "tools").mkdir()
+    target = tree / "tools" / "check-workflows.py"
+    target.write_text(SRC)
+    return tree, target
+
+
 def main():
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import heavy_lock
     if not heavy_lock.proof():
         print(heavy_lock.refusal("mutate-check-workflows.py", "python3 tools/mutate-check-workflows.py"), file=sys.stderr)
         return 1
-    tree = pathlib.Path(tempfile.mkdtemp())
-    shutil.copytree(ROOT / "tests", tree / "tests")
-    (tree / "tools").mkdir()
-    target = tree / "tools" / "check-workflows.py"
-    target.write_text(SRC)
+    tree, target = build_tree()
     if suite(tree) != 0:
         print("mutate-check-workflows: the unmutated tests fail; fix them first")
         return 1

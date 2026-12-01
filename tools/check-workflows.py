@@ -163,7 +163,7 @@ def check_label(label, matrix, report, guarded=True):
         report(f"runs-on {label}: not a GitHub-hosted label (ubuntu-*, macos-*, windows-*); self-hosted runners are not allowed")
     elif FLOATING.search(label):
         report(f"runs-on {label}: a floating image changes under a green tree; pin a named image "
-               "(ubuntu-24.04, macos-26) and move it in a PR")
+               "(ubuntu-26.04, macos-26) and move it in a PR")
     elif label.startswith("macos-") and not guarded:
         report(f"runs-on {label}: macOS bills 10x on a private repo; give the job "
                "`if: ${{ !github.event.repository.private }}`")

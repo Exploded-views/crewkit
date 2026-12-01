@@ -19,7 +19,7 @@
 # checkout fails this gate too. LINUX_GATE_TOOLS (tests only) must be absolute. On INT, TERM or HUP,
 # and whenever it exits, the gate kills its named containers before it removes its work directory.
 # Then crewkit-ubuntu
-# (docker/crewkit-ubuntu.Dockerfile: ubuntu 24.04 by digest, the image CI pins as ubuntu-24.04) with no
+# (docker/crewkit-ubuntu.Dockerfile: ubuntu 24.04 by digest; CI pins ubuntu-26.04, so the two differ) with no
 # network, as the caller's uid: the image's locale, the Python tests, the skills and workflow
 # lints, the bats suite, the perf budgets, and tools/mutate.py for each SPEC. FULL=1 adds
 # install.sh's mutants, coverage.py (crewkit-ubuntu-amd64, with the pinned wheel from

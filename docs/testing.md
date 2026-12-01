@@ -333,25 +333,20 @@ digest), and on a job that can run on `macos-*` without the job-level guard
 expression or runner group rather than guess. It is stdlib Python in one file, so another repo
 can vendor it and pin it by sha256.
 
-Runner images are pinned, not floating: `runs-on` names an image (`ubuntu-24.04`, `macos-26`),
+Runner images are pinned, not floating: `runs-on` names an image (`ubuntu-26.04`, `macos-26`),
 never `ubuntu-latest` or `macos-latest`, because a floating image once changed `jq` under a
-green tree. The pin moves deliberately, in a PR that changes it together with the local Linux
-gate's image (`docker/bases.txt`), and the lint refuses any `*-latest` label. The "Available
-Images" table in GitHub's runner-images README says
-`macos-latest` now points to the macOS 26 Arm64 image (`macos-26`), so that is the macOS pin.
-The same table says `ubuntu-latest` is now Ubuntu 26.04; CI pins `ubuntu-24.04` on purpose, to
-match the local gate's image. The lint refuses the larger-runner forms (`macos-latest-xlarge`)
-and any capitalisation too.
+green tree. The pin moves deliberately, in a PR, and the lint refuses any `*-latest` label (the
+larger-runner forms such as `macos-latest-xlarge`, and any capitalisation, too). The "Available
+Images" table in GitHub's runner-images README says `macos-latest` points to the macOS 26 Arm64
+image (`macos-26`) and `ubuntu-latest` to Ubuntu 26.04, so those are the two pins. The Ubuntu
+26.04 image ships ShellCheck 0.11.0, `jq` 1.8.1 and Python 3.14.4 (per that README); Ubuntu
+24.04 shipped ShellCheck 0.9.0, whose false SC2317 findings failed the lint job, which is why CI
+is not on 24.04.
 
-What the pin leaves uncovered: CI runs the bats suites and the shipped scripts only under
-Ubuntu 24.04's `jq` 1.7.1, and the `macos-26` job runs `install.sh` alone. Nothing in CI runs
-them under `jq` 1.8, which users get on Ubuntu 26.04 and from Homebrew, and `jq` 1.8 is where
-`_nwise` went away. Nothing in CI covers that. What reduces the risk is the `_nwise` fix
-released in v0.1.0, which handles the one break known so far, and the test stubs, which stop with
-a message naming themselves when a filter of their own fails, so a local run under `jq` 1.8 can
-be trusted: a filter that version rejects shows up as a failure and not as a fallback. The way to
-test a newer `jq` is to move the pin in a PR (the move is the test), or to run the suites on a
-host that has `jq` 1.8 first.
+The local Linux gate (`tools/linux-gate.sh`, `docker/crewkit-ubuntu.Dockerfile`) stays on Ubuntu
+24.04 and so differs from CI, as it did before the pin; bumping it to match is a follow-up. The
+`macos-26` job runs `install.sh` alone, so the bats suites and the shipped scripts run under the
+`jq` of the Ubuntu image: moving the pin is what moves that `jq`.
 
 ## Waiter lint
 
