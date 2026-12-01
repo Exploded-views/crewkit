@@ -151,7 +151,10 @@ herdr_loud() {
   shift
   run broken "$marker" "$REPO/tests/stubs/herdr" "$@"
   [ "$status" -ne 0 ]
-  [[ $output == *"herdr stub: jq failed"* ]]
+  # The message must name the filter (jq_out's), and no later stage may have been the one to
+  # stop it: jq_test's "jq failed (exit N)" is what a skipped jq_out would leave behind on jq 1.7.
+  [[ $output == *"herdr stub: jq failed in the "* ]]
+  [[ $output != *"herdr stub: jq failed (exit"* ]]
   [[ $output != *agent_not_found* ]]
 }
 
@@ -293,4 +296,99 @@ herdr_loud() {
   run "$REPO/tests/stub-gh" api repos/o/r/actions/runs/7/jobs
   [ "$status" -eq 0 ]
   [ "$(jq -c . <<<"$output")" = '{"jobs":[{"id":2}]}' ]
+}
+
+# ---- the comments branch and pr merge of tests/stub-gh, get_pane_id of tests/stubs/herdr ----
+
+stubgh_comments() { # a PR 5 with one comment of its own and one posted through the stub
+  mkdir -p "$STUB/pr" "$STUB/comments/5"
+  echo '{"number":5,"comments":[{"author":{"login":"a"},"createdAt":"2026-01-01T00:00:00Z","body":"own"}]}' > "$STUB/pr/5.json"
+  echo posted > "$STUB/comments/5/1.md"
+}
+
+@test "stub-gh: a broken posted-comments filter is loud, not a blank answer" {
+  stubgh_comments
+  run broken 'stub-writer' "$REPO/tests/stub-gh" api repos/o/r/issues/5/comments
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub-gh: jq failed in the posted comments filter"* ]]
+}
+
+@test "stub-gh: a broken own-comments filter is loud, not a blank answer" {
+  stubgh_comments
+  run broken '(.comments // [])' "$REPO/tests/stub-gh" api repos/o/r/issues/5/comments
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub-gh: jq failed in the own comments filter"* ]]
+}
+
+@test "stub-gh: a broken comments-join filter is loud, not a blank answer" {
+  stubgh_comments
+  run broken '$a + $b' "$REPO/tests/stub-gh" api repos/o/r/issues/5/comments
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub-gh: jq failed in the comments join filter"* ]]
+}
+
+@test "stub-gh: the comments of a PR still answer, posted and own" {
+  stubgh_comments
+  run "$REPO/tests/stub-gh" api repos/o/r/issues/5/comments
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.[].body]' <<<"$output")" = '["posted\n","own"]' ]
+}
+
+stubgh_pr() { # a PR 7 at head abc
+  mkdir -p "$STUB/pr"
+  echo '{"number":7,"headRefOid":"abc","state":"OPEN"}' > "$STUB/pr/7.json"
+}
+
+@test "stub-gh: a broken head filter in pr merge is loud, not 'Head branch was modified'" {
+  stubgh_pr
+  run broken '.headRefOid' "$REPO/tests/stub-gh" pr merge 7 --match-head-commit abc
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub-gh: jq failed in the pr merge head filter"* ]]
+  [[ $output != *"Head branch was modified"* ]]
+}
+
+@test "stub-gh: a broken merged-state filter in pr merge is loud, and merges nothing" {
+  stubgh_pr
+  run broken '.state = "MERGED"' "$REPO/tests/stub-gh" pr merge 7 --match-head-commit abc
+  [ "$status" -ne 0 ]
+  [[ $output == *"stub-gh: jq failed in the pr merge state filter"* ]]
+  [ "$(jq -r .state "$STUB/pr/7.json")" = OPEN ]
+}
+
+@test "stub-gh: pr merge still merges at the pinned head, and still refuses another one" {
+  stubgh_pr
+  run "$REPO/tests/stub-gh" pr merge 7 --match-head-commit other
+  [ "$status" -ne 0 ]
+  [[ $output == *"Head branch was modified"* ]]
+  run "$REPO/tests/stub-gh" pr merge 7 --match-head-commit abc
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .state "$STUB/pr/7.json")" = MERGED ]
+}
+
+@test "herdr stub: a broken get_pane_id filter (none) is loud, not an answer with no pane_id" {
+  echo idle > "$PSTUB/status"
+  echo none > "$PSTUB/get_pane_id"
+  run broken 'del(.result.agent.pane_id)' "$REPO/tests/stubs/herdr" agent get w1:p1
+  [ "$status" -ne 0 ]
+  [[ $output == *"herdr stub: jq failed in the get_pane_id none filter"* ]]
+}
+
+@test "herdr stub: a broken get_pane_id filter (replacement) is loud" {
+  echo idle > "$PSTUB/status"
+  echo w9:p9 > "$PSTUB/get_pane_id"
+  run broken '.result.agent.pane_id = $p' "$REPO/tests/stubs/herdr" agent get w1:p1
+  [ "$status" -ne 0 ]
+  [[ $output == *"herdr stub: jq failed in the get_pane_id replacement filter"* ]]
+}
+
+@test "herdr stub: get_pane_id none drops the pane_id, and a value replaces it" {
+  echo idle > "$PSTUB/status"
+  echo none > "$PSTUB/get_pane_id"
+  run "$REPO/tests/stubs/herdr" agent get w1:p1
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.result.agent | has("pane_id")' <<<"$output")" = false ]
+  echo w9:p9 > "$PSTUB/get_pane_id"
+  run "$REPO/tests/stubs/herdr" agent get w1:p1
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.result.agent.pane_id' <<<"$output")" = w9:p9 ]
 }

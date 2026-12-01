@@ -41,3 +41,16 @@ not ok 27 stub gh: a broken run-id filter is loud, not a loop that runs zero tim
 not ok 29 stub-gh: a broken runs filter is loud
 not ok 30 stub-gh: a broken jobs filter is loud
 (Tests 18, 19 and 20, the three report-metadata filters (token merge, token object, clear-token list), passed at once: with jq 1.7 an empty result reaches the stub's jq -e check, which already stops on exit 4. Under jq 1.6 an empty input reads as "yes" there, so they are kept as the guard. Tests 25, 28 and 31 passed by design: missing data and the normal reads.)
+
+Second review round: the silent filters that were left, and the token-merge mutant.
+
+tests/stub-jq-loud.bats (41 tests, 7 failed):
+not ok 32 stub-gh: a broken posted-comments filter is loud, not a blank answer
+not ok 33 stub-gh: a broken own-comments filter is loud, not a blank answer
+not ok 34 stub-gh: a broken comments-join filter is loud, not a blank answer
+not ok 36 stub-gh: a broken head filter in pr merge is loud, not 'Head branch was modified'
+not ok 37 stub-gh: a broken merged-state filter in pr merge is loud, and merges nothing
+not ok 39 herdr stub: a broken get_pane_id filter (none) is loud, not an answer with no pane_id
+not ok 40 herdr stub: a broken get_pane_id filter (replacement) is loud
+(Tests 35, 38 and 41 passed by design: the normal answers.)
+The herdr_loud assertion now needs the message that names the filter ("jq failed in the ") and refuses the exit-code message of jq_test ("jq failed (exit"). It does not turn a test RED against the fix commit: it is there for the mutants. With the token-merge mutant (|| exit 1 to || true) the stub still stops on jq 1.7, but through jq_test's exit-4 message, so the new assertion fails test 18 and the mutant is killed; before it, that mutant survived on jq 1.7.
