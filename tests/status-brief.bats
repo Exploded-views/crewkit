@@ -1573,3 +1573,195 @@ PY
   build
   refused_line 1
 }
+
+# ---- review-fix round 5 ----
+
+# refused_contain FILE LINE: refused, naming the containment file by number and its line.
+refused_contain() {
+  refused containment_dir || return 1
+  [[ $output == *"containment_dir file $1 line $2 matches the rendered input data"* ]] || { echo "does not name file $1 line $2: $output"; return 1; }
+}
+
+# split_notes A B: a bland page whose two notes are "x A" and "B y".
+split_notes() {
+  one_field title Bt
+  printf -- '- x %s\n- %s y\n' "$1" "$2" > "$T/notes.md"
+}
+
+# J1: containment terms go through the final pass too
+
+@test "a containment term that matches only the status class name built after redaction is refused" {
+  set_contain 'deny acme-corp'
+  one_field ps 'Acme Corp'
+  build
+  refused_contain 1 1
+  shopt -s nocasematch
+  [[ $output != *acme* ]]
+}
+
+@test "a containment term split across two adjacent list items is refused, with or without a space between" {
+  local term
+  for term in 'zqazqb' 'zqa zqb'; do
+    split_notes zqa zqb
+    set_contain "deny $term"
+    build
+    refused_contain 1 1 || { echo "term: $term"; return 1; }
+    [[ $output != *zqa* ]]
+  done
+}
+
+@test "a containment term split across fields is refused in another letter case, ASCII or not" {
+  split_notes ZQA ZQB
+  set_contain 'deny zqa zqb'
+  build
+  refused_contain 1 1
+  split_notes 'MÜLLER' ZQB
+  set_contain 'deny müller zqb'
+  build
+  refused_contain 1 1
+}
+
+@test "a containment term that matches only the escaped written form of input data is refused" {
+  cfg_set title '"zq&w"'
+  set_contain 'deny zq&amp;w'
+  build
+  refused_contain 1 1
+}
+
+@test "a containment match in the final pass is named by its file number and line, never by file name or term" {
+  mkdir -p "$T/containment/deep"
+  set_contain 'deny hooli'
+  printf '# c\n\ndeny zqa zqb\n' > "$T/containment/deep/acme-corp.md"
+  split_notes zqa zqb
+  build
+  refused_contain 2 3
+  [[ $output != *zqa* ]]
+  [[ $output != *acme* ]]
+}
+
+@test "a containment term that matches only the tool's fixed markup does not refuse" {
+  local term
+  for term in 'prefers-color-scheme' 'Recent activity' 'brief-data' 'getElementById' '"since_last"'; do
+    set_contain "deny $term"
+    one_field title ok
+    rm -f "$OUT"
+    build
+    [ "$status" -eq 0 ] || { echo "$term: exit $status: $output"; return 1; }
+    [ -f "$OUT" ]
+  done
+}
+
+# J2: the final pass folds case, in the C locale and in a UTF-8 one
+
+@test "a denylist match split across fields is refused in another letter case" {
+  split_notes ZQA ZQB
+  printf '# c\nzqa zqb\n' > "$T/deny-terms.txt"
+  build
+  refused_line 2
+}
+
+@test "a non-ASCII denylist match split across fields is refused in another letter case" {
+  utf8_or_skip
+  split_notes 'MÜLLER' ZQB
+  printf '# c\nmüller zqb\n' > "$T/deny-terms.txt"
+  build
+  refused_line 2
+}
+
+# J3: every line that puts only markup before the word deny, and is not a deny line, is refused
+
+@test "a containment line with only markup before the word deny is refused, in every near-miss form" {
+  local line
+  for line in '- [ ] deny zqterm' '- [x] deny zqterm' '* [X] deny zqterm' '<!-- deny zqterm -->' \
+    '| deny | zqterm |' '[deny] zqterm' '_deny_ zqterm' '__deny__ zqterm' '~~deny~~ zqterm' '# deny zqterm' \
+    '## Deny zqterm' '(deny) zqterm' '"deny" zqterm' '• deny zqterm' $'deny\xc2\xa0zqterm' \
+    $'\xe2\x80\x8bdeny zqterm' 'deny  zqterm' 'deny=zqterm' 'deny2 zqterm' 'deny'; do
+    set_contain "$line"
+    one_field notes "x zqterm y"
+    build
+    refused containment_dir || { echo "line: $line"; return 1; }
+    [[ $output == *"looks like a deny line"* ]] || { echo "$line: other refusal: $output"; return 1; }
+  done
+}
+
+@test "prose with words before deny, and longer words, stay accepted, and a term may hold the word" {
+  printf '%s\n' '# containment list' 'Terms we deny are below.' 'not a deny line' 'Denylist notes' \
+    '- denied requests are listed elsewhere' 'denying nothing here' 'deny zq-deny-term' > "$T/containment/list.md"
+  one_field notes "x zq-deny-term y"
+  build
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
+  page
+  [[ $PAGE == *"<li>x [redacted] y</li>"* ]]
+}
+
+# J4: a refusal never prints a denied term through a containment file's name
+
+# near_miss_hidden WORD: refused as a near miss at line 1, and WORD is nowhere in the message.
+near_miss_hidden() {
+  refused containment_dir || return 1
+  [[ $output == *"looks like a deny line"* ]] || { echo "other refusal: $output"; return 1; }
+  [[ $output == *"line 1"* ]] || { echo "no line number: $output"; return 1; }
+  shopt -s nocasematch
+  if [[ $output == *"$1"* ]]; then shopt -u nocasematch; echo "term in the message: $output"; return 1; fi
+  shopt -u nocasematch
+}
+
+@test "a containment file name that the denylist matches is not printed" {
+  local name
+  for name in acme-corp.md ACME-Corp.md acme/notes.md; do
+    cp -R "$FIX/." "$T/"
+    rm -rf "$T/containment"
+    mkdir -p "$T/containment/$(dirname "$name")"
+    printf -- '- deny x9q\n' > "$T/containment/$name"
+    set_deny 'acme'
+    build
+    near_miss_hidden acme || { echo "name: $name"; return 1; }
+  done
+}
+
+@test "a containment file name that matches a denylist line with other separators is not printed" {
+  rm "$T/containment/list.md"
+  printf -- '- deny x9q\n' > "$T/containment/acme_corp.md"
+  set_deny 'acme corp'
+  build
+  near_miss_hidden acme
+}
+
+@test "a containment file name that holds a containment term is not printed, even a term read later" {
+  local term
+  for term in 'acme' 'Acme Corp'; do
+    cp -R "$FIX/." "$T/"
+    rm -rf "$T/containment"
+    mkdir -p "$T/containment/zz"
+    printf -- '- deny x9q\n' > "$T/containment/acme-corp.md"
+    printf 'deny %s\n' "$term" > "$T/containment/zz/last.md"
+    build
+    near_miss_hidden acme || { echo "term: $term"; return 1; }
+  done
+  rm -rf "$T/containment"
+  mkdir -p "$T/containment"
+  printf -- '- deny x9q\ndeny ++\n' > "$T/containment/zq++.md"
+  build
+  near_miss_hidden '++'
+}
+
+@test "a containment file name that holds what a near-miss line tried to deny is not printed" {
+  local line
+  for line in '- deny acme' '<!-- deny Acme -->' '| deny | acme corp |'; do
+    cp -R "$FIX/." "$T/"
+    rm -rf "$T/containment"
+    mkdir -p "$T/containment"
+    printf '%s\n' "$line" > "$T/containment/acme-corp.md"
+    build
+    near_miss_hidden acme || { echo "line: $line"; return 1; }
+  done
+}
+
+@test "a withheld containment file name is given as the file's number in reading order" {
+  mkdir -p "$T/containment/deep"
+  printf -- '- deny x9q\n' > "$T/containment/deep/acme-corp.md"
+  set_deny 'acme'
+  build
+  near_miss_hidden acme
+  [[ $output == *"file number 2 "* ]] || { echo "no file number: $output"; return 1; }
+}

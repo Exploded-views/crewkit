@@ -16,10 +16,22 @@ of C.UTF-8, en_US.UTF-8, en_GB.UTF-8 under which grep folds case beyond ASCII, i
 matches of the two unioned; what grep calls a match is what is found; blank lines and `#`
 comment lines and a `#class=...` suffix are ignored, and a leading UTF-8 byte-order mark is ignored),
 containment_dir (every .md or .markdown file, any case, under it, symlinked directories followed,
-adds its `deny TERM` lines; a line that looks like a deny line but is not exactly `deny`, one space,
-a term is refused, naming the file: `- deny x`, `deny: x`, `1. deny x`, `> deny x`, `**deny** x`, a
-backquoted one, a first word of any letter case, a tab, and `deny x #class=C`; the files must be
-UTF-8, as the denylist, and a leading byte-order mark is ignored), outputs (list of files; none may be
+adds its `deny TERM` lines: exactly `deny`, one space, a term, with white space around the line
+allowed. Any other line is refused as a near miss when it holds the word deny (any letter case, no
+letter right after it) and only markup comes before the word: white space, punctuation, symbols,
+digits, marks, invisible characters other than a byte-order mark, and task boxes `[ ]` or `[x]`.
+So `- deny x`, `- [ ] deny x`, `# deny x`, `<!-- deny x -->`, `| deny | x |`, `[deny] x`, `_deny_ x`,
+`~~deny~~ x`, `deny: x`, `1. deny x`, `**deny** x`, `deny x #class=C`, a first word of another letter
+case and a tab are all refused. LIMIT: a line with any other letter before the word is read as prose
+and skipped without a word (`not a deny line`, `<li>deny x`, `| client | deny | x |`), and so is a
+line with a byte-order mark before it anywhere but the start of the file. The files must be UTF-8, as
+the denylist, and a leading byte-order mark is ignored. The near-miss refusal names the file by its
+path under containment_dir and the line number; the path is withheld, and the file's number given,
+when a denylist line matches it (as it is, or with each run of characters that are not letters or
+digits read as one space), when it holds a containment term, or when it holds the text that follows
+deny on any near-miss line (those last two compare letters and digits only, ignoring case; a term
+without any is compared as it is). Files are numbered from 1 in reading order: a directory's files by
+name, then its subdirectories by name), outputs (list of files; none may be
 an input, lie inside containment_dir, or repeat another output, compared by file identity: hard
 links, symlinks and case variants count).
 A source file that does not exist renders as "None."; one that exists but cannot be read, or an
@@ -37,16 +49,19 @@ term, is then redacted at every occurrence, case-insensitively, in every rendere
 that grep matched in one field is also hidden where it stands alone in another (over-redaction is
 possible and accepted; hiding too little is the failure). Redaction is one pass: the spans of every
 term are collected on the original string, overlapping or adjacent spans are merged, and each merged
-span becomes one `[redacted]`. Final pass: once the page is fully rendered, every denylist pattern is
-run with grep (C and the UTF-8 locale) over what came from input data: (1) each input-derived string
-after redaction, as plain text and as written (HTML-escaped, or JSON-escaped in the script copy),
-one per line: the HTML title, the heading and header, every list item and cell, the status class
-attribute value, every string value of the JSON copy and the time in the stale script; and (2) the
-visible text of the elements that hold input data, joined in page order, once with nothing and once
-with one space at every tag and between elements, white space runs read as one space. Any match
-refuses, naming the denylist line number, and nothing is written. A match in a string that holds the
-`[redacted]` marker counts too.
-LIMIT: the tool's fixed markup, which holds no input data, is not checked: tags, attribute names and
+span becomes one `[redacted]`. Final pass: once the page is fully rendered, both lists are checked
+over what came from input data: (1) each input-derived string after redaction, as plain text and as
+written (HTML-escaped, or JSON-escaped in the script copy): the HTML title, the heading and header,
+every list item and cell, the status class attribute value (built after redaction), every string
+value of the JSON copy and the time in the stale script; and (2) the visible text of the elements
+that hold input data, joined in page order, once with nothing and once with one space at every tag
+and between elements, white space runs read as one space. Every denylist pattern is run over these
+with grep -aEiq (C and the UTF-8 locale). Every containment term is searched for in the same strings
+and readings as literal text, not through grep, with both sides case-folded (Python casefold, so the
+locale does not matter). Any match refuses, naming the denylist line number, or the containment
+file's number and the line number, never a file name or a term, and nothing is written. A match in a
+string that holds the `[redacted]` marker counts too.
+LIMIT, for both lists: the tool's fixed markup, which holds no input data, is not checked: tags, attribute names and
 fixed attribute values, style, script code, JSON keys, section headings, `None.` and the stale
 warning text after the header. A pattern that matches only there does not refuse, and neither does a
 match that needs fixed text together with input data, except where the fixed text is in a checked
@@ -58,7 +73,8 @@ tried, and the HTML title, attribute values and script copy are checked one stri
 Everything is loaded and rendered before anything is written; each
 output is then written through a temp file in its own directory and renamed. On any refusal the tool
 prints `status-brief: <message naming the key>` to stderr (never file or pattern contents; a bad
-denylist pattern is named by its line number), writes nothing, leaves existing outputs alone, and
+denylist pattern is named by its line number, and a containment file's path is printed only by the
+near-miss refusal, under the rule above), writes nothing, leaves existing outputs alone, and
 exits 2; so does an unexpected error (`status-brief: internal error`). A clean run exits 0.
 grep is found on PATH at the start; grep missing or not executable, a call that runs longer than 20
 seconds, an exit 2 (a pattern grep cannot compile) and any exit other than 0 or 1 are all refusals.
@@ -191,9 +207,46 @@ def find_grep():
     return path
 
 
+def near_miss(line):
+    """What follows the word deny (no letter right after it) when only markup comes before it on LINE:
+    white space, punctuation, symbols, digits, marks, invisible characters other than a byte-order
+    mark, and Markdown task boxes. None for any other line."""
+    m = re.search(r"deny(?![^\W\d_])", line, re.I)
+    if m is None:
+        return None
+    before = re.sub(r"\[[ xX]\]", " ", line[:m.start()])
+    if all(c != BOM and (c.isspace() or unicodedata.category(c)[0] in "PSNMC") for c in before):
+        return line[m.end():]
+    return None
+
+
+def squash(s):
+    """The letters and digits of S, case-folded."""
+    return re.sub(r"[\W_]+", "", s.casefold())
+
+
+def name_is_safe(name, denies, terms, attempts):
+    """Whether the containment file name NAME can be printed: no denylist line matches it (as it is, or
+    with each run of other characters read as one space), it holds no containment term, and it does not
+    hold what a near-miss line (ATTEMPTS, the text after its deny) tried to deny. The last two compare
+    letters and digits only; a term without any is compared as it is."""
+    flat = squash(name)
+    for term in terms:
+        want = squash(term)
+        if (want in flat) if want else (term.casefold() in name.casefold()):
+            return False
+    if any(want and want in flat for want in map(squash, attempts)):
+        return False
+    name_data = (name + "\n" + re.sub(r"[\W_]+", " ", name) + "\n").encode("utf-8", "surrogateescape")
+    grep = find_grep()
+    return not any(run_grep(grep, n, pat, "-aEiq", name_data, loc).returncode == 0
+                   for loc in find_locales(grep) for n, pat in denies)
+
+
 def load_patterns(base, cfg):
-    """(denies, terms, inputs): denylist (line number, pattern) pairs, containment literal terms,
-    and the real paths read under containment_dir."""
+    """(denies, terms, inputs): denylist (line number, pattern) pairs, containment literal terms, each
+    mapped to the (file number, line number) it was first read at, and the real paths read under
+    containment_dir. Files are numbered from 1 in reading order."""
     denies = []
     text = read_text(os.path.join(base, cfg["denylist"]), "denylist", False, True)
     if text.startswith(BOM):
@@ -213,7 +266,9 @@ def load_patterns(base, cfg):
     root = os.path.join(base, cfg["containment_dir"])
     if not os.path.isdir(root):
         raise Refusal("containment_dir is missing or not a directory")
-    terms = []
+    terms = {}
+    near = []  # (file number, line number, file name, text after deny) of each near-miss line
+    number = 0
     inputs = set()
     seen = {os.path.realpath(root)}
     try:
@@ -229,22 +284,31 @@ def load_patterns(base, cfg):
                 if not name.lower().endswith((".md", ".markdown")):
                     continue
                 inputs.add(os.path.realpath(os.path.join(d, name)))
+                number += 1
                 with open(os.path.join(d, name), encoding="utf-8") as f:
                     content = f.read()
                 if content.startswith(BOM):
                     content = content[1:]
-                for line in content.splitlines():
+                for at, line in enumerate(content.splitlines(), 1):
                     line = line.strip()
                     m = re.fullmatch(r"deny (\S.*)", line)
                     if m and not re.search(r"\s#class=\S*$", line):
-                        terms.append(m.group(1))
-                    elif re.match(r"[\s\-*+>`0-9.]*deny\b", line, re.I):
-                        raise Refusal("containment_dir file %s has a line that looks like a deny line but is not one"
-                                      % os.path.relpath(os.path.join(d, name), root))
+                        terms.setdefault(m.group(1), (number, at))
+                        continue
+                    attempt = near_miss(line)
+                    if attempt is not None:
+                        near.append((number, at, os.path.relpath(os.path.join(d, name), root), attempt))
     except UnicodeDecodeError:
         raise Refusal("containment_dir holds a file that is not valid UTF-8")
     except OSError:
         raise Refusal("containment_dir cannot be read")
+    if near:  # refused only now: a term read after the line may be in the name of its file
+        number, at, name, _attempt = near[0]
+        if name_is_safe(name, denies, terms, [a for _number, _at, _name, a in near]):
+            shown = "file %s" % name
+        else:
+            shown = "file number %d (name withheld)" % number
+        raise Refusal("containment_dir %s line %d looks like a deny line but is not one" % (shown, at))
     return denies, terms, inputs | seen
 
 
@@ -331,11 +395,17 @@ def visible_text(elements):
     return readings
 
 
-def final_pass(grep, denies, strings, elements, locales):
-    """Refuse when any denylist pattern matches one of STRINGS (what render took from input data) or
-    the joined visible text of ELEMENTS, naming the line number only."""
+def final_pass(grep, denies, strings, elements, locales, terms):
+    """Refuse when any denylist pattern or containment term matches one of STRINGS (what render took
+    from input data) or the joined visible text of ELEMENTS, naming line (and file) numbers only."""
+    readings = visible_text(elements)
     each = "".join(s + "\n" for s in strings).encode("utf-8")
-    joined = "".join(t + "\n" for t in visible_text(elements)).encode("utf-8")
+    joined = "".join(t + "\n" for t in readings).encode("utf-8")
+    folded = [t.casefold() for t in strings + readings]
+    for term, where in terms.items():
+        want = term.casefold()
+        if any(want in text for text in folded):
+            raise Refusal("containment_dir file %d line %d matches the rendered input data" % where)
     for n, pat in denies:
         for loc in locales:
             for data in (each, joined):
@@ -694,7 +764,7 @@ def main(argv):
         check_outputs(base, cfg_path, cfg, tree, paths)
         locales = find_locales(grep)
         page, checked, elements = render(cfg, base, now, denies, terms, grep, locales)
-        final_pass(grep, denies, checked, elements, locales)
+        final_pass(grep, denies, checked, elements, locales, terms)
         for p in paths:
             d = os.path.dirname(p)
             if not os.path.isdir(d) or not os.access(d, os.W_OK):

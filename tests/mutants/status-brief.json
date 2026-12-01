@@ -208,18 +208,113 @@
     },
     {
       "name": "a near-miss deny line is not refused",
-      "old": "elif re.match(r\"[\\s\\-*+>`0-9.]*deny\\b\", line, re.I):",
-      "new": "elif False:"
+      "old": "if attempt is not None:",
+      "new": "if False:"
     },
     {
       "name": "the near-miss word is compared case-sensitively",
-      "old": "deny\\b\", line, re.I):",
-      "new": "deny\\b\", line):"
+      "old": "re.search(r\"deny(?![^\\W\\d_])\", line, re.I)",
+      "new": "re.search(r\"deny(?![^\\W\\d_])\", line)"
     },
     {
       "name": "only bullets are stripped before the near-miss check, not quotes, numbers or backquotes",
-      "old": "[\\s\\-*+>`0-9.]*deny\\b",
-      "new": "[\\s\\-*+]*deny\\b"
+      "old": "(c.isspace() or unicodedata.category(c)[0] in \"PSNMC\")",
+      "new": "(c.isspace() or c in \"-*+\")"
+    },
+    {
+      "name": "a task box before deny hides a near miss",
+      "old": "re.sub(r\"\\[[ xX]\\]\", \" \", line[:m.start()])",
+      "new": "line[:m.start()]"
+    },
+    {
+      "name": "an underscore or a digit after deny hides a near miss",
+      "old": "r\"deny(?![^\\W\\d_])\"",
+      "new": "r\"deny\\b\""
+    },
+    {
+      "name": "an invisible character before deny hides a near miss",
+      "old": "in \"PSNMC\"",
+      "new": "in \"PSNM\""
+    },
+    {
+      "name": "prose before the word deny is refused too",
+      "old": "if all(c != BOM and (c.isspace() or unicodedata.category(c)[0] in \"PSNMC\") for c in before):",
+      "new": "if True:"
+    },
+    {
+      "name": "a byte-order mark in the middle of a file is read as markup",
+      "old": "c != BOM and ",
+      "new": ""
+    },
+    {
+      "name": "a containment file name is printed even when it should be withheld",
+      "old": "if name_is_safe(name, denies, terms, [a for _number, _at, _name, a in near]):",
+      "new": "if True:"
+    },
+    {
+      "name": "the denylist is not asked about a containment file name",
+      "old": "for n, pat in denies)",
+      "new": "for n, pat in [])"
+    },
+    {
+      "name": "a containment file name is matched against the denylist case-sensitively",
+      "old": "run_grep(grep, n, pat, \"-aEiq\", name_data, loc)",
+      "new": "run_grep(grep, n, pat, \"-aEq\", name_data, loc)"
+    },
+    {
+      "name": "other separators in a containment file name are not read as spaces",
+      "old": "(name + \"\\n\" + re.sub(r\"[\\W_]+\", \" \", name) + \"\\n\")",
+      "new": "(name + \"\\n\")"
+    },
+    {
+      "name": "containment terms are not looked for in a containment file name",
+      "old": "    for term in terms:\n        want = squash(term)\n",
+      "new": "    for term in []:\n        want = squash(term)\n"
+    },
+    {
+      "name": "a containment term with no letters or digits is not looked for in a file name",
+      "old": "else (term.casefold() in name.casefold()):",
+      "new": "else False:"
+    },
+    {
+      "name": "what a near-miss line tried to deny is not looked for in a file name",
+      "old": "map(squash, attempts)",
+      "new": "map(squash, [])"
+    },
+    {
+      "name": "containment terms get no final pass",
+      "old": "for term, where in terms.items():",
+      "new": "for term, where in {}.items():"
+    },
+    {
+      "name": "the final pass compares containment terms case-sensitively",
+      "old": "    folded = [t.casefold() for t in strings + readings]\n    for term, where in terms.items():\n        want = term.casefold()\n",
+      "new": "    folded = strings + readings\n    for term, where in terms.items():\n        want = term\n"
+    },
+    {
+      "name": "containment terms are not checked in the joined visible text",
+      "old": "t.casefold() for t in strings + readings",
+      "new": "t.casefold() for t in strings"
+    },
+    {
+      "name": "containment terms are checked only in the joined visible text",
+      "old": "t.casefold() for t in strings + readings",
+      "new": "t.casefold() for t in readings"
+    },
+    {
+      "name": "the final pass matches the denylist case-sensitively",
+      "old": "run_grep(grep, n, pat, \"-aEiq\", data, loc)",
+      "new": "run_grep(grep, n, pat, \"-aEq\", data, loc)"
+    },
+    {
+      "name": "the final pass runs the denylist only in the C locale",
+      "old": "        for loc in locales:\n            for data in (each, joined):",
+      "new": "        for loc in locales[:1]:\n            for data in (each, joined):"
+    },
+    {
+      "name": "no UTF-8 locale is ever found",
+      "old": "found.append(loc)",
+      "new": "pass"
     },
     {
       "name": "a deny line with a class suffix is taken as a term",
@@ -313,7 +408,7 @@
     },
     {
       "name": "there is no final pass",
-      "old": "        final_pass(grep, denies, checked, elements, locales)\n",
+      "old": "        final_pass(grep, denies, checked, elements, locales, terms)\n",
       "new": "        pass\n"
     },
     {
