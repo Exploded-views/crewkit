@@ -32,6 +32,14 @@ setup() {
   [ ! -e "$STUB/comments/7" ]
 }
 
+@test "gh-write stops (1) when the campaign_dir read fails, and posts nothing" {
+  fail_awk campaign_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/gh-write" issue-comment 7 "Lane fix-login: opened" "$BODY"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$STUB/comments/7" ]
+}
+
 @test "an issue comment is posted with its header as an H3" {
   run "$BIN/gh-write" issue-comment 7 "Lane fix-login: opened" "$BODY"
   [ "$status" -eq 0 ]

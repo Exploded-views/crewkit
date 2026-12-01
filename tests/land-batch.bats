@@ -37,6 +37,17 @@ verdict() { # verdict PR SHA [AUTHOR]: an independent verdict comment on PR nami
   [ -z "$(merged)" ]
 }
 
+@test "records: a failed review.verdict_dir read stops the lander (1), and nothing lands" {
+  settings 'high_risk_areas.billing.paths: "src/billing/**"' 'review.source: records'
+  mkpr 11; mkpr 12 --file src/billing/charge.ts
+  record 12 "$(cat "$STUB/pr/12/head")"
+  fail_awk review.verdict_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/land-batch" --yes 11 12
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ -z "$(merged)" ]
+}
+
 @test "1 all green: merged in order, batch branch deleted, batch PR closed" {
   for n in 11 12 13; do mkpr $n; done
   lb 11 12 13
