@@ -33,6 +33,14 @@ ck_setup() {
   cd "$HOME" || return 1
 }
 
+# fail_awk KEY: an awk in $BATS_TEST_TMPDIR/failawk that fails only for a settings lookup of KEY
+# (crew_setting calls awk -v k=KEY ...); a test puts that directory first on PATH for one command.
+fail_awk() {
+  mkdir -p "$BATS_TEST_TMPDIR/failawk"
+  printf '#!/bin/sh\ncase "$*" in *k=%s\\ *) exit 1 ;; esac\nexec "%s" "$@"\n' "$1" "$(command -v awk)" > "$BATS_TEST_TMPDIR/failawk/awk"
+  chmod +x "$BATS_TEST_TMPDIR/failawk/awk"
+}
+
 # ck ARGS...: the crewkit command of the test tree.
 ck() { "$TREE/bin/crewkit" "$@"; }
 
@@ -209,6 +217,30 @@ join_homebox() {
   [[ -f $BATS_TEST_TMPDIR/registry/registry.json ]] || fd_hub_init || return 1
   fd_remote homebox "$FD_HOMEBOX" || return 1
   fd_commit
+}
+
+# lock_holder NAME READY: a background process that takes the ck_lock NAME (with the test HOME's
+# settings), creates READY, then becomes a sleep (so the process holding the lock is the one we
+# kill). Sets HOLDER; fails if it never got the lock. End it with lock_release.
+lock_holder() {
+  bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock "$2" || exit 1; : > "$3"; exec /bin/sleep 60' \
+    _ "$TREE" "$1" "$2" 3>&- &
+  HOLDER=$!
+  local i
+  # /bin/sleep and command -p: a suite may put a stub sleep first on PATH.
+  for ((i = 0; i < 100; i++)); do
+    [[ -e $2 ]] && return 0
+    command -p sleep 0.1
+  done
+  return 1
+}
+
+# lock_release: end the holder lock_holder started, which releases its lock.
+lock_release() {
+  [[ -n ${HOLDER-} ]] || return 0
+  kill "$HOLDER" 2>/dev/null || true
+  wait "$HOLDER" 2>/dev/null || true
+  HOLDER=
 }
 
 # as_spoke: this machine becomes homebox. It has its own state_dir (the node state of homebox, no report

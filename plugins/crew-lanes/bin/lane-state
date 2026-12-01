@@ -62,7 +62,13 @@ def setting(key, default):
     # Key and default go in as arguments, never as shell text: a value can hold quotes or $(...).
     out = subprocess.run(["bash", "-c", 'source "$1" && crew_setting "$2" "$3"', "bash",  # settings-keys: campaign_dir lock_wait_seconds
                           str(HERE.parent / "lib" / "settings.sh"), key, default], capture_output=True, text=True)
-    return os.path.expanduser(out.stdout.rstrip("\n")) if out.returncode == 0 else default
+    if out.returncode != 0:
+        # A failed read is an error, never the default: the default is another directory, and a
+        # writer there would not share the lock of one whose read succeeded.
+        sys.stderr.write(out.stderr)
+        print(f"lane-state: cannot read the {key} setting", file=sys.stderr)
+        sys.exit(1)
+    return os.path.expanduser(out.stdout.rstrip("\n"))
 
 
 def campaign_dir():
