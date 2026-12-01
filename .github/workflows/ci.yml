@@ -133,6 +133,7 @@ jobs:
           - install-bitc-record.json
           - install-hooks.json
           - kcov-dockerfile.json
+          - land-ask-check.json
           - land-batch-merge.json
           - land-batch.json
           - landing-lib-ci.json

@@ -1,0 +1,19 @@
+a review name with a newline is refused and not echoed
+a review name with a CR is refused and not echoed
+a review name with a tab is refused and not echoed
+a review name with an ESC is refused and not echoed
+a review name with a C1 character (U+0085) is refused and not echoed
+a review name with a semicolon is refused and not echoed
+a review name with stars inside verdict is refused and not echoed
+a review name with a soft hyphen (U+00AD) inside verdict is refused and not echoed
+a review name with a BOM (U+FEFF) inside verdict is refused and not echoed
+a review name with a Greek question mark (U+037E) is refused and not echoed
+a review name with Cyrillic lookalike letters spelling verdict is refused and not echoed
+a review name with a leading dash is refused and not echoed
+a review name with a leading dot is refused and not echoed
+a review name with a space is refused and not echoed
+a review name with a plus is refused
+a review name with an at sign is refused
+a missing bare name with a space, LAND_ASK_REVIEWS_DIR unset, is refused as a name
+the verdict and semicolon checks apply to the base name, not the directory part
+18 failing of 279
