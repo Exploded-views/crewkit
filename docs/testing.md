@@ -415,11 +415,35 @@ Shard 1 also does work that is not a bats file: in the `tests` job the Python un
 that time, in seconds, for each job (`{"tests": {"1": 330}, "coverage-py": {"1": 650}}`), and
 `tests/run.sh --shard` and `tools/coverage-py.sh --shard` start that shard with it (`--extra K=SECONDS` of
 `tools/bats-shards.py`), so the bats files go to the other shards until the totals are even. When the extra is
-longer than an even share, the shard gets no bats files and only does its extra work. To refresh it, read the
-durations of a CI run's four shards for the job and set the extra to the shard 1 duration minus the mean of the
-other three, in seconds, rounded (the first values are 10.1 against 4.2, 4.2 and 5.5 minutes, and 17.9 against
-6.7, 6.0 and 8.4); `python3 tools/bats-shards.py check` validates the file, and `totals 4 --extra 1=SECONDS`
-shows the split. A shard that other jobs use without extra work (the kcov shards) passes none.
+longer than an even share, the shard gets no bats files and only does its extra work (so a local
+`tests/run.sh --shard 1/4` runs nothing and says so, by design). A shard that other jobs use without extra
+work (the kcov shards) passes none.
+
+To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
+bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
+whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The per-shard overhead is the
+setup that every shard pays, the mean of D minus bats seconds over shards 2 to 4:
+
+    overhead = mean(D2 - bats2, D3 - bats3, D4 - bats4)
+    extra    = D1 - overhead - bats1
+
+This does not depend on how the files are split, so a refresh after the split changed gives the same value.
+Worked from the first run, before the extra existed (`tests` job; bats seconds 210, 209, 209, 209; durations
+10.1, 4.2, 4.2 and 5.5 minutes, which is 606, 252, 252 and 330 s): overhead = mean(43, 43, 121) = 69, extra =
+606 - 69 - 210 = 327, kept as 330. Worked from a run after it (shard 1 has 0 bats seconds, shards 2 to 4 have
+279; durations about 400, 348, 348 and 348 s): overhead = 69, extra = 400 - 69 - 0 = 331, so the table stays at
+330. (Taking only shard 1 minus the mean of the others would give 400 - 348 = 52 here, and would pull the
+table the wrong way.)
+
+The `coverage-py` value is in seconds of the coverage run, but the planner adds it to the table's plain bats
+seconds, and under coverage the bats files run slower (about 1.7 times in the first run: the other three shards
+took a mean of 7.0 minutes, of which about a minute was setup, for 209 table seconds each). To use the formula
+for coverage.py, take the bats part of D1 to be `ratio * bats1`, and divide the result by that ratio to get table
+seconds. This does not matter while the value, in table seconds (650 / 1.7 is about 380), is above the even
+share (the table's total plus the extra, over 4: about 300): shard 1 then gets no bats files whichever way it is
+counted, and the extra only needs to stay above that. Convert it before refreshing if the unit tests become
+fast enough that this stops being true. `python3 tools/bats-shards.py check` validates the file, and `totals 4
+--extra 1=SECONDS` shows the split.
 
 The kcov shards need the derived image (git, jq, procps, openssh-client), built from a dated Debian
 snapshot, which has timed out and stalled. So the recipe gives apt retries and timeouts, the hosted job

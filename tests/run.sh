@@ -7,7 +7,9 @@
 #                                          the hosted tests job (tests/shard-extra.json: the unit tests
 #                                          and performance budgets that its shard 1 also runs); exit 64
 #                                          on a bad K/N. This script itself runs no unit tests, and
-#                                          only the hosted job shards it.
+#                                          only the hosted job shards it. With the extra seconds
+#                                          counted, shard 1 of 4 gets no bats files: a local
+#                                          `--shard 1/4` runs nothing, by design.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 args=() shard=""
@@ -34,7 +36,7 @@ if [[ -n $shard ]]; then
     # A shard whose extra work is longer than an even share of the bats files gets none of them: that
     # is the split working, and the shard's job is the extra work. Without an extra it is a mistake.
     [[ $'\n'$extra == *$'\n'"$((10#${shard%%/*}))="* ]] || { echo "run.sh: shard $shard has no bats files" >&2; exit 64; }
-    echo "run.sh: shard $shard has no bats files: its time is the extra work counted for it (tests/shard-extra.json)"
+    echo "run.sh: shard $shard has no bats files, so nothing is run (skipped): its time is the extra work counted for it (tests/shard-extra.json)"
     exit 0
   fi
 fi

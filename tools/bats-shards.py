@@ -91,6 +91,21 @@ def take_extras(args):
     return rest, extra
 
 
+def good_seconds(secs):
+    """A row of the extra table: a finite positive number (not a bool, not an integer too big for a float)."""
+    if isinstance(secs, bool) or not isinstance(secs, (int, float)):
+        return False
+    try:
+        return math.isfinite(secs) and secs > 0
+    except OverflowError:
+        return False
+
+
+def plain_seconds(secs):
+    """Seconds as a plain decimal, never an exponent, so that --extra K=<it> accepts what `extra` prints."""
+    return str(secs) if isinstance(secs, int) else format(secs, "f").rstrip("0").rstrip(".")
+
+
 def load_extra(root):
     """({mode: {K: seconds}}, [problems]) from tests/shard-extra.json; a missing file is no extra."""
     try:
@@ -112,7 +127,7 @@ def load_extra(root):
             for k, secs in rows.items():
                 if not k.isascii() or shard_count(k) is None:
                     problems.append(f"{EXTRA_FILE}: {mode}: {k}: the shard must be a number from 1 to {MAX_SHARDS}")
-                elif isinstance(secs, bool) or not isinstance(secs, (int, float)) or not math.isfinite(secs) or not secs > 0:
+                elif not good_seconds(secs):
                     problems.append(f"{EXTRA_FILE}: {mode}: {k}: seconds must be a positive number")
                 else:
                     table[mode][int(k)] = secs
@@ -165,7 +180,7 @@ def main(argv):
             print("bats-shards: " + "\nbats-shards: ".join(problems), file=sys.stderr)
             return 1
         for k, secs in sorted(table.get(rest[0], {}).items()):
-            print(f"{k}={secs}")
+            print(f"{k}={plain_seconds(secs)}")
         return 0
     if verb in ("files", "totals"):
         taken = take_extras(rest)
