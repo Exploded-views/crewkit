@@ -437,6 +437,24 @@ fake_tool() {
   grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
 }
 
+@test "an unguarded read with a failing awk gets the default, status 1 and one warning naming the key" {
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  fake_tool awk 'exit 1'
+  run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; v=\$(crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'); rc=\$?; echo \"\$v:\$rc\""
+  [ "$output" = "dflt:1" ]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/err" | tr -d ' ')" = 1 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/err")" = "crewkit: cannot read settings (the lookup of poll_seconds failed); using the default for poll_seconds" ]
+}
+
+@test "an unguarded read with a failing find gets the default, status 1 and one warning naming the key" {
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  fake_tool find 'exit 1'
+  run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh' 2>/dev/null; v=\$(crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'); rc=\$?; echo \"\$v:\$rc\""
+  [ "$output" = "dflt:1" ]
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/err" | tr -d ' ')" = 1 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/err")" = "crewkit: cannot read settings (the permission check of the settings files failed); using the default for poll_seconds" ]
+}
+
 @test "sourcing under set -e survives a failed permission check of the settings files" {
   file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
   fake_tool find 'exit 1'
