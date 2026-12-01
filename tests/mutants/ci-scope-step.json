@@ -1,0 +1,41 @@
+{
+  "target": ".github/workflows/ci.yml",
+  "suite": ["python3", "-m", "unittest", "tests.test_ci_scope.ScopeStep", "tests.test_ci_ok.CiOkScope", "tests.test_check_workflows"],
+  "mutants": [
+    {
+      "name": "the base copy is replaced by the checkout's copy",
+      "old": "            python3 -I \"$RUNNER_TEMP/ci-scope.py\"",
+      "new": "            python3 -I tools/ci-scope.py"
+    },
+    {
+      "name": "the base copy runs without -I",
+      "old": "            python3 -I \"$RUNNER_TEMP/ci-scope.py\"",
+      "new": "            python3 \"$RUNNER_TEMP/ci-scope.py\""
+    },
+    {
+      "name": "the head's copy is shown instead of the base's",
+      "old": "git show \"$BASE:tools/ci-scope.py\"",
+      "new": "git show \"$HEAD:tools/ci-scope.py\""
+    },
+    {
+      "name": "the fallback to full when the base has no copy is removed",
+      "old": "          elif ! git show \"$BASE:tools/ci-scope.py\" > \"$RUNNER_TEMP/ci-scope.py\"; then",
+      "new": "          elif false; then"
+    },
+    {
+      "name": "a base that is not a full SHA is not refused",
+      "old": "          elif ! printf '%s' \"$BASE\" | grep -Eqx '[0-9a-f]{40}|[0-9a-f]{64}'; then",
+      "new": "          elif false; then"
+    },
+    {
+      "name": "the fallback writes install false",
+      "old": "printf 'scope=full\\ninstall=true\\n'",
+      "new": "printf 'scope=full\\ninstall=false\\n'"
+    },
+    {
+      "name": "the shell job gets a scope guard again",
+      "old": "    name: shellcheck and install dry run\n    needs: scope\n",
+      "new": "    name: shellcheck and install dry run\n    needs: scope\n    if: ${{ needs.scope.outputs.scope == 'full' }}\n"
+    }
+  ]
+}

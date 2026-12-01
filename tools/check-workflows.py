@@ -16,6 +16,10 @@ Fails on:
     must report on every pull request, so a workflow is gated per job, never by a trigger
     filter), or whose `types` don't include `ready_for_review` (a draft marked ready would never
     start its CI), or one written inline (`on: [pull_request]`), which can't carry `types`;
+  - a workflow that runs tools/ci-scope.py from the checkout, or whose `scope` job doesn't run the
+    BASE commit's copy of it: a pull request that edits the script would otherwise decide its own
+    scope. The scope job writes the base's copy (`git show "$BASE:tools/ci-scope.py"`) to a file
+    and runs that file with `python3 -I`;
   - a line it can't follow: a quoted, anchored or flow-style job key, or a flow mapping
     in a matrix (`- {os: ...}`), which would otherwise hide a job or a matrix value.
 
@@ -23,8 +27,8 @@ Usage: check-workflows.py [workflow files...]   (default: .github/workflows/*.ym
 Exit 0 = clean, 1 = findings (printed as file:line: message), 2 = usage.
 
 job_guards() also names the scope guards a job may carry as its whole `if:` (tools/ci-ok.py
-reads them): `needs.scope.outputs.scope == 'full'`, `... != 'docs'`,
-`needs.scope.outputs.install == 'true'`, and the private-and-full one above.
+reads them): `needs.scope.outputs.scope == 'full'`, `needs.scope.outputs.install == 'true'`, and
+the private-and-full one above.
 
 Stdlib only and self-contained, so other repos can vendor this one file (pin it by sha256).
 It reads workflows line by line rather than as full YAML; constructs it can't follow are
@@ -43,12 +47,17 @@ PRIVATE_GUARD = re.compile(r"^\s*if:\s*([\"']?)\$\{\{\s*!\s*github\.event\.repos
 SCOPE_OUT = r"needs\.scope\.outputs\."
 SCOPE_GUARDS = {
     "full": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*" + SCOPE_OUT + r"scope\s*==\s*'full'\s*\}\}\1\s*$"),
-    "not-docs": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*" + SCOPE_OUT + r"scope\s*!=\s*'docs'\s*\}\}\1\s*$"),
     "install": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*" + SCOPE_OUT + r"install\s*==\s*'true'\s*\}\}\1\s*$"),
     "private-full": re.compile(r"^\s*if:\s*(\"?)\$\{\{\s*[!]\s*github\.event\.repository\.private\s*&&\s*"
                                + SCOPE_OUT + r"scope\s*==\s*'full'\s*\}\}\1\s*$"),
 }
 FILTER_KEYS = ("paths", "paths-ignore", "branches-ignore")
+# The scope job runs the base commit's tools/ci-scope.py (never the checkout's, which a pull request
+# can edit): `git show "$BASE:tools/ci-scope.py"` into a file, then `python3 -I` on that file.
+CHECKOUT_TOOL = re.compile(r"(?<![:\w/-])(?:\./)?tools/ci-scope\.py")
+BASE_SHOW = re.compile(r"git\s+show\s+[\"']?\$\{?BASE\}?:tools/ci-scope\.py")
+BASE_RUN = re.compile(r"python3?\s+-I\s+[\"']?[^\s\"']*ci-scope\.py")
+NAME_KEY = re.compile(r"^\s*(?:-\s+)?name:")
 
 
 def strip_comment(line):
@@ -225,6 +234,28 @@ def pull_request_findings(lines, i, inline):
     return out
 
 
+def scope_tool_findings(lines, found):
+    """[(line index, message)] for a run of the checkout's tools/ci-scope.py (anywhere), and for a
+    `scope` job that doesn't run the base commit's copy under python3 -I."""
+    out = []
+    for i, line in enumerate(lines):
+        if not NAME_KEY.match(line) and CHECKOUT_TOOL.search(line):
+            out.append((i, "runs tools/ci-scope.py from the checkout, which a pull request can edit; "
+                           "run the base commit's copy instead (git show \"$BASE:tools/ci-scope.py\" into "
+                           "$RUNNER_TEMP, then python3 -I on that file)"))
+    for name, first, end in found:
+        if name != "scope":
+            continue
+        body = [l for l in lines[first:end] if l.strip()]
+        if not any(BASE_SHOW.search(l) for l in body):
+            out.append((first - 1, "the scope job must run the base commit's copy of tools/ci-scope.py: "
+                                   "git show \"$BASE:tools/ci-scope.py\" into a file under $RUNNER_TEMP"))
+        elif not any(BASE_RUN.search(l) for l in body):
+            out.append((first - 1, "the scope job must run the base commit's copy of tools/ci-scope.py "
+                                   "with python3 -I on the file it wrote"))
+    return out
+
+
 def check_label(label, matrix, report, guarded=True):
     m = MATRIX_REF.match(label)
     if m:
@@ -257,6 +288,8 @@ def check(path):
     if not unfollowed:
         guarded |= {name for name, kind in job_guards(lines).items() if kind == "private-full"}
     job_at = {i: name for name, first, end in found for i in range(first, end)}
+    for n, msg in scope_tool_findings(lines, found):
+        findings.append(f"{path}:{n + 1}: {msg}")
 
     for i, line in enumerate(lines):
         def report(msg, n=i):

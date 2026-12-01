@@ -19,11 +19,13 @@ concurrency:
 jobs:
   scope:
     # What this run needs (tools/ci-scope.py): scope is draft (nothing heavy; ci-ok fails until the PR is
-    # ready), docs (only Markdown under docs/ that no test or tool names: the always-on jobs only) or full;
-    # install says whether the install.sh mutation check must run. A push to main is always full with
-    # install. Any error in the script fails closed (full, install). ci-ok judges the skips from these
-    # outputs (tools/ci-ok.py), so each guarded job's `if:` is exactly one of the forms
-    # tools/check-workflows.py knows.
+    # ready) or full; there is no docs scope. install says whether the install.sh mutation check must run.
+    # A pull request runs the BASE commit's copy of the script, never its own (a pull request that edits
+    # the script would otherwise pick its own scope). Whenever that can't be done (a push, a base that is
+    # empty or not a full SHA, a base with no such file, a failed git show), this job writes full and
+    # install itself and says why. Any error in the script fails closed (full, install). ci-ok judges the
+    # skips from these outputs (tools/ci-ok.py), so each guarded job's `if:` is exactly one of the forms
+    # tools/check-workflows.py knows, and that lint refuses a scope job that runs the checkout's copy.
     name: scope (what this change needs)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -35,14 +37,27 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: scope and install (tools/ci-scope.py)
+      - name: scope and install (tools/ci-scope.py as of the base commit)
         id: scope
         env:
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python3 tools/ci-scope.py
+        run: |
+          full() {
+            echo "ci-scope: $1; running everything"
+            printf 'scope=full\ninstall=true\n' >> "$GITHUB_OUTPUT"
+          }
+          if [ "$EVENT" != pull_request ]; then
+            full "not a pull request"
+          elif ! printf '%s' "$BASE" | grep -Eqx '[0-9a-f]{40}|[0-9a-f]{64}'; then
+            full "BASE is not a full lowercase hex commit SHA"
+          elif ! git show "$BASE:tools/ci-scope.py" > "$RUNNER_TEMP/ci-scope.py"; then
+            full "git show $BASE:tools/ci-scope.py failed (the base commit has no such file)"
+          else
+            python3 -I "$RUNNER_TEMP/ci-scope.py"
+          fi
 
   scrub:
     name: scrub (secret rules)
@@ -102,7 +117,7 @@ jobs:
   mutants:
     name: mutation check ${{ matrix.spec }}
     # Off while the repo is private (Actions minutes); ci-ok accepts the skip only then. Also off unless
-    # the scope is full (a draft or a docs-only change).
+    # the scope is full (a draft).
     # Run locally: crew-heavy run 3600 python3 tools/mutate.py tests/mutants/<spec>.json (see docs/testing.md).
     # mutate.py runs the mutants one at a time, so a big spec is split: an entry NAME.json@KofN runs the
     # Kth of N interleaved slices (mutate.py --slice K/N), and a spec is listed as all N of its slices.
@@ -125,6 +140,7 @@ jobs:
           - bats-shards.json
           - ci-ok.json
           - ci-scope.json
+          - ci-scope-step.json
           - coverage-py-sh.json
           - crewkit-acceptance-cli.json
           - crewkit-acceptance-doctor.json
@@ -244,7 +260,7 @@ jobs:
 
   install-mutants:
     # About 27 minutes a run: only when the change could touch install.sh or what tools/mutate.sh reads
-    # (the scope job's install output; tools/ci-scope.py lists them).
+    # (the scope job's install output; tools/ci-scope.py lists them, and this file is one of them).
     name: mutation check on install.sh's key lines
     needs: scope
     if: ${{ needs.scope.outputs.install == 'true' }}
@@ -258,9 +274,9 @@ jobs:
         run: tools/mutate.sh
 
   shell:
+    # Runs on every pull request, draft or not, and on a push: no scope guard.
     name: shellcheck and install dry run
     needs: scope
-    if: ${{ needs.scope.outputs.scope != 'docs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -566,7 +582,7 @@ jobs:
   macos:
     name: install.sh on macOS (stock bash 3.2)
     # Off while the repo is private (macOS minutes bill at 10x); bash32 covers bash 3.2 meanwhile.
-    # Also off unless the scope is full.
+    # Also off unless the scope is full (a draft).
     needs: scope
     if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
     runs-on: macos-latest

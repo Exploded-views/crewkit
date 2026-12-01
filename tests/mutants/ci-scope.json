@@ -8,29 +8,14 @@
       "new": "    if False:"
     },
     {
-      "name": "the docs/ prefix check is removed",
-      "old": "path.startswith(\"docs/\") and ",
-      "new": ""
+      "name": "a pull request is given a docs scope",
+      "old": "    return \"full\", \"true\" if any(needs_install(p) for p in paths) else \"false\"",
+      "new": "    return \"docs\", \"true\" if any(needs_install(p) for p in paths) else \"false\""
     },
     {
-      "name": "the .md check is removed",
-      "old": " and path.endswith(\".md\")",
-      "new": ""
-    },
-    {
-      "name": "the named-by-a-test-or-tool check is removed",
-      "old": " and not any(is_named(p, head) for p in paths)",
-      "new": ""
-    },
-    {
-      "name": "an empty diff gives docs",
-      "old": "    if paths and all(",
-      "new": "    if all("
-    },
-    {
-      "name": "fail-closed writes docs instead of full",
+      "name": "fail-closed writes draft instead of full",
       "old": "        scope, install = \"full\", \"true\"\n    print(",
-      "new": "        scope, install = \"docs\", \"false\"\n    print("
+      "new": "        scope, install = \"draft\", \"false\"\n    print("
     },
     {
       "name": "the install path list is missing install.sh",
@@ -39,13 +24,18 @@
     },
     {
       "name": "the files install.bats loads are not install paths",
-      "old": "path in BATS_LOADS or ",
+      "old": " or path in BATS_LOADS",
       "new": ""
     },
     {
-      "name": "install is true on a docs scope",
-      "old": "        return \"docs\", \"false\"",
-      "new": "        return \"docs\", \"true\""
+      "name": "a change to ci.yml does not turn install on",
+      "old": "path == CI_WORKFLOW or ",
+      "new": ""
+    },
+    {
+      "name": "the workflow that defines the install job is another file",
+      "old": "CI_WORKFLOW = \".github/workflows/ci.yml\"",
+      "new": "CI_WORKFLOW = \".github/workflows/ci.yaml\""
     },
     {
       "name": "install is always true on a full scope",
@@ -66,16 +56,6 @@
       "name": "renames are no longer listed as a delete and an add",
       "old": "\"--name-only\", \"--no-renames\", ",
       "new": "\"--name-only\", "
-    },
-    {
-      "name": "a docs name with a newline counts as docs",
-      "old": " and \"\\n\" not in path",
-      "new": ""
-    },
-    {
-      "name": "the naming check skips .github",
-      "old": "NAMING_DIRS = (\"tests\", \"tools\", \".github\")",
-      "new": "NAMING_DIRS = (\"tests\", \"tools\")"
     },
     {
       "name": "an uppercase sha is accepted",

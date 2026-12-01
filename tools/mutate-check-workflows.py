@@ -47,6 +47,18 @@ MUTANTS = [
     ("the private-and-full guard does not count", 'kind == "private-full"}', 'kind == "none"}'),
     ("the full guard counts as the macOS guard", 'kind == "private-full"}', 'kind in ("private-full", "full")}'),
     ("a step-level scope guard counts", "indent(l) == indent(body[0]) and l.lstrip()", "l.lstrip()"),
+    ("the scope tool checks are not run",
+     '    for n, msg in scope_tool_findings(lines, found):\n        findings.append(f"{path}:{n + 1}: {msg}")\n', ""),
+    ("a run of the checkout's scope tool is allowed", "        if not NAME_KEY.match(line) and CHECKOUT_TOOL.search(line):",
+     "        if False:"),
+    ("a step name naming the scope tool counts as a run", "        if not NAME_KEY.match(line) and CHECKOUT_TOOL.search(line):",
+     "        if CHECKOUT_TOOL.search(line):"),
+    ("every job needs the base copy, not only scope", '        if name != "scope":\n            continue',
+     '        if False:\n            continue'),
+    ("the scope job needs no git show of the base copy", "        if not any(BASE_SHOW.search(l) for l in body):",
+     "        if False:"),
+    ("the scope job may run the base copy without -I", "        elif not any(BASE_RUN.search(l) for l in body):",
+     "        elif False:"),
 ]
 
 

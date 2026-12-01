@@ -72,19 +72,9 @@
       "new": "    if scope == \"draft\":\n        scope = \"full\""
     },
     {
-      "name": "docs allows a skip of an unguarded job",
-      "old": "            return kind in DOCS_MAY_SKIP",
-      "new": "            return True"
-    },
-    {
-      "name": "docs allows a skip under the private-repo guard alone",
-      "old": "DOCS_MAY_SKIP = (\"full\", \"not-docs\", \"install\", \"private-full\")",
-      "new": "DOCS_MAY_SKIP = (\"full\", \"not-docs\", \"install\", \"private-full\", \"private\")"
-    },
-    {
-      "name": "docs does not allow the not-docs guard",
-      "old": "DOCS_MAY_SKIP = (\"full\", \"not-docs\", \"install\", \"private-full\")",
-      "new": "DOCS_MAY_SKIP = (\"full\", \"install\", \"private-full\")"
+      "name": "docs is accepted as a scope",
+      "old": "SCOPES = (\"draft\", \"full\")",
+      "new": "SCOPES = (\"draft\", \"docs\", \"full\")"
     },
     {
       "name": "an install skip is allowed whatever install says",
@@ -98,7 +88,7 @@
     },
     {
       "name": "an unknown scope is treated as full",
-      "old": "    if scope not in SCOPES:\n        print(f\"ci-ok: the scope job's scope output is {scope!r}, not draft, docs or full\")\n        return 1",
+      "old": "    if scope not in SCOPES:\n        print(f\"ci-ok: the scope job's scope output is {scope!r}, not draft or full\")\n        return 1",
       "new": "    if scope not in SCOPES:\n        scope = \"full\""
     }
   ]

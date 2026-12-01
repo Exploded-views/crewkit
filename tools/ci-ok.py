@@ -6,13 +6,10 @@ Reads RESULTS, `toJSON(needs)` ({job: {"result": ..., "outputs": {...}}}). A pla
 results can't carry the scope job's output, so it fails. Every job needs a result.
 
 The scope job (tools/ci-scope.py) must be in RESULTS with result "success" and a `scope` output
-of draft, docs or full; anything else fails. What may be skipped then depends on the scope:
+of draft or full; anything else fails (there is no docs scope: `docs` is an unknown scope). What
+may be skipped then depends on the scope:
 
   - draft: fails always ("the full CI has not run"): a draft pull request is not checked.
-  - docs: every other job must be "success", except that a job may be "skipped" if its own `if:`
-    is one of the scope guards (tools/check-workflows.py, job_guards): `needs.scope.outputs.scope
-    == 'full'`, `... != 'docs'`, `needs.scope.outputs.install == 'true'`, or
-    `!github.event.repository.private && needs.scope.outputs.scope == 'full'`.
   - full: every other job must be "success", except that a job guarded by the install guard may
     be "skipped" when the scope job's `install` output is "false", and a job guarded by the
     private-repo guard (`${{ !github.event.repository.private }}`, alone or with the full scope)
@@ -29,9 +26,7 @@ import os
 import pathlib
 import sys
 
-SCOPES = ("draft", "docs", "full")
-# The guard forms a job may carry to be skipped under scope docs (tools/check-workflows.py).
-DOCS_MAY_SKIP = ("full", "not-docs", "install", "private-full")
+SCOPES = ("draft", "full")
 
 
 def job_guards(workflow):
@@ -79,7 +74,7 @@ def main():
     outputs = outputs if isinstance(outputs, dict) else {}
     scope, install = outputs.get("scope"), outputs.get("install")
     if scope not in SCOPES:
-        print(f"ci-ok: the scope job's scope output is {scope!r}, not draft, docs or full")
+        print(f"ci-ok: the scope job's scope output is {scope!r}, not draft or full")
         return 1
     if scope == "draft":
         print("ci-ok: draft: the full CI has not run (mark the PR ready)")
@@ -103,8 +98,6 @@ def main():
 
     def may_skip(job):
         kind = guards.get(job)
-        if scope == "docs":
-            return kind in DOCS_MAY_SKIP
         if kind == "install":
             return install == "false"
         return kind in ("private", "private-full") and private
