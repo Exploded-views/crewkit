@@ -15,7 +15,8 @@ as a list mark or a backtick.
 HARD RULES must declare one dispatch type on a line `dispatch-type: NAME` (a leading `- ` is
 allowed), and no section may declare a second. NAME is crew-builder or crew-reviewer (bare, or
 after `crew-orchestrator:`). Another single name passes only if HARD RULES also has a line
-`test-runner exception: REASON`. This checks the brief's words only: it does not see the type
+`test-runner exception: REASON`. `crew-role: builder` or `crew-role: reviewer` is the same
+declaration in another form and counts as the one; no exception allows another role. This checks the brief's words only: it does not see the type
 the agent is really dispatched with, or the tools that type has.
 The part of a test command after `cd PATH && ` must be one plain command. This is a lint,
 not a sandbox. It rejects shell control characters; the common directory-change words; a
@@ -56,7 +57,9 @@ KNOWN_SECTIONS = REQUIRED_SECTIONS + ("TASK",)
 # The crew agent types, whose tool lists are fixed in their definitions; a plugin may name them.
 CREW_TYPES = ("crew-builder", "crew-reviewer")
 CREW_PLUGIN = "crew-orchestrator:"
-DISPATCH = re.compile(r"\s*(?:- )?dispatch-type:(?P<name>.*)")
+# `crew-role: ROLE` is the other way to declare the same type: builder or reviewer.
+CREW_ROLES = ("builder", "reviewer")
+DISPATCH = re.compile(r"\s*(?:- )?(?P<key>dispatch-type|crew-role):(?P<name>.*)")
 # A reason is required; a template placeholder such as <why> is not one.
 EXCEPTION = re.compile(r"\s*(?:- )?test-runner exception:\s*[^\s<].*")
 PLACEHOLDER = "<worktree>"
@@ -193,10 +196,15 @@ def dispatch_findings(sections, where, excepted):
             declared.append(number)
             in_rules = in_rules or name == "HARD RULES"
             kind = match.group("name").strip()
-            # A type is one word, so an exception can't excuse an empty name or a list.
-            if len(kind.split()) != 1 or not (
-                excepted or kind.removeprefix(CREW_PLUGIN) in CREW_TYPES
-            ):
+            if match.group("key") == "crew-role":
+                # No exception widens this form.
+                refused = kind not in CREW_ROLES
+            else:
+                # A type is one word, so an exception can't excuse an empty name or a list.
+                refused = len(kind.split()) != 1 or not (
+                    excepted or kind.removeprefix(CREW_PLUGIN) in CREW_TYPES
+                )
+            if refused:
                 findings.append((number, "dispatch-type-not-allowed"))
     findings += [(number, "dispatch-type-repeated") for number in declared[1:]]
     if not in_rules:

@@ -515,6 +515,21 @@
       "name": "crew reviewer type refused",
       "old": "CREW_TYPES = (\"crew-builder\", \"crew-reviewer\")",
       "new": "CREW_TYPES = (\"crew-builder\",)"
+    },
+    {
+      "name": "crew-role line not read",
+      "old": "(?P<key>dispatch-type|crew-role)",
+      "new": "(?P<key>dispatch-type)"
+    },
+    {
+      "name": "any crew role accepted",
+      "old": "refused = kind not in CREW_ROLES",
+      "new": "refused = False"
+    },
+    {
+      "name": "reviewer crew role refused",
+      "old": "CREW_ROLES = (\"builder\", \"reviewer\")",
+      "new": "CREW_ROLES = (\"builder\",)"
     }
   ]
 }

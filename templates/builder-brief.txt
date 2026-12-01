@@ -6,6 +6,7 @@
 == HARD RULES ==
 # The agent type this brief is dispatched as: crew-builder or crew-reviewer. Another type also needs
 # a line here, "test-runner exception: " followed by why, for a command the crew types don't allow.
+# "crew-role: builder" or "crew-role: reviewer" may declare it instead; declare it only once.
 - dispatch-type: crew-builder
 - Edit and Write only for repo files. A shell heredoc, redirect, tee or sed -i that writes a repo file is a breach.
 - Use no rm and no pkill, and no process listing.

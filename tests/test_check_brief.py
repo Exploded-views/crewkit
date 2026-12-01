@@ -937,6 +937,28 @@ class CheckBrief(unittest.TestCase):
                 )
                 self.assert_findings(lines, f"{number}: [dispatch-type-not-allowed]")
 
+    # 65
+    def test_a_crew_role_line_declares_the_matching_crew_type(self):
+        for line in ("crew-role: builder", "crew-role: reviewer", "- crew-role: builder"):
+            with self.subTest(line=line):
+                lines, _, _ = self.with_types(line)
+                self.assert_findings(lines)
+
+    # 66
+    def test_a_crew_role_line_takes_only_builder_or_reviewer(self):
+        for role in ("tester", "crew-builder", "general-purpose", "builder reviewer", ""):
+            for extra in ((), ("test-runner exception: a reason",)):
+                with self.subTest(role=role, extra=extra):
+                    lines, number, _ = self.with_types(f"crew-role: {role}", extra=extra)
+                    self.assert_findings(lines, f"{number}: [dispatch-type-not-allowed]")
+
+    # 67
+    def test_a_crew_role_line_and_a_dispatch_type_are_two_declarations(self):
+        lines, number, _ = self.with_types(
+            "crew-role: builder", "dispatch-type: crew-builder"
+        )
+        self.assert_findings(lines, f"{number + 1}: [dispatch-type-repeated]")
+
 
 if __name__ == "__main__":
     unittest.main()
