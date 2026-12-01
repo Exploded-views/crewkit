@@ -1,0 +1,9 @@
+# RED: tests/docs.bats, the lint for u and U escapes in dollar-quoted strings, before its matcher u_escapes existed (3 of 7 fail)
+not ok 5 no bats file has a u or U escape in a dollar-single-quoted string (spell the bytes in hex)
+#   `[ "$status" -eq 0 ]' failed
+# u_escapes: command not found
+not ok 6 the u-escape lint reports the file and line of every form of the escape
+#   `[ "$status" -eq 0 ]' failed
+not ok 7 the u-escape lint passes comments, a literal backslash before u, hex bytes and other quotes
+#   `[ "$status" -eq 0 ]' failed
+# What it shows: the tree test and both sample-file tests fail with no matcher; the 4 older tests pass. With the matcher all 7 pass.
