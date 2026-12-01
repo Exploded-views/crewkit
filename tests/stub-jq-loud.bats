@@ -68,6 +68,7 @@ gh_pr() { # gh_pr N: a PR with one comment and no labels file
 
 @test "stub gh: a broken labels filter in pr view exits non-zero and names the stub" {
   gh_pr 5
+  echo bug > "$STUB/pr/5/labels"
   run broken '{name: .}' "$REPO/$GH" pr view 5
   [ "$status" -ne 0 ]
   [[ $output == *"stub gh"* ]]

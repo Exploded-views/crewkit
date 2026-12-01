@@ -96,8 +96,13 @@ case "$1 $2" in
   "pr list")
     head=$(arg --head); q=$(arg --jq)
     shopt -s nullglob
-    out=$(jq -s --arg h "$head" '[.[] | select($h == "" or .headRefName == $h)]' "$STUB"/pr/*.json 2>/dev/null || echo '[]')
-    [[ -n $out ]] || out='[]'
+    # No PR files is missing data: an empty list. A jq error in the filter is not.
+    prs=("$STUB"/pr/*.json)
+    out='[]'
+    if ((${#prs[@]})); then
+      out=$(jq -s --arg h "$head" '[.[] | select($h == "" or .headRefName == $h)]' "${prs[@]}") ||
+        { echo "stub-gh: jq failed in the pr list filter" >&2; exit 1; }
+    fi
     if [[ -n $q ]]; then jq -r "$q" <<<"$out"; else echo "$out"; fi ;;
   "pr merge")
     fail_write && exit 1

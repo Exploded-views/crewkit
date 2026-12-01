@@ -18,6 +18,7 @@ MUTANTS = [
     ("docker tag allowed", "                if not DIGEST.match(ref):", "                if False:"),
     ("runner group allowed", '            if v.startswith("{"):\n                report(',
      '            if v.startswith("{"):\n                (lambda *a: None)('),
+    ("floating -latest label allowed", '    elif label.endswith("-latest"):', "    elif False:"),
     ("macOS guard check removed", '    elif label.startswith("macos-") and not guarded:', "    elif False:"),
     ("every job counts as guarded", "            ok = job_at.get(i) in guarded", "            ok = True"),
     ("a guard anywhere in the file counts", "            ok = job_at.get(i) in guarded", "            ok = bool(guarded)"),

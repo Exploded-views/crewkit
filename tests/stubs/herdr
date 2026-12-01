@@ -84,6 +84,17 @@ if [ -d "$PSTUB/herdr" ]; then
   }
   running() { [ -d "$sdir" ] && [ ! -e "$sdir/stopped" ]; }
   panes() { cat "$sdir/panes.json" 2>/dev/null || echo '[]'; }
+  # jq_test JSON ARGS...: jq -e on JSON as a yes/no question: 0 yes, 1 no. Any other exit is jq
+  # failing on the stub's own filter, which stops the stub instead of reading as a "no". (Called
+  # directly, not at the end of a pipeline, so its exit ends the stub, not a subshell.)
+  jq_test() {
+    local rc json=$1
+    shift
+    jq -e "$@" <<<"$json" > /dev/null
+    rc=$?
+    [ "$rc" -le 1 ] || { echo "herdr stub: jq failed (exit $rc) in the stub's own filter" >&2; exit 1; }
+    [ "$rc" -eq 0 ]
+  }
   save() { printf '%s\n' "$1" > "$sdir/panes.json.new" && mv "$sdir/panes.json.new" "$sdir/panes.json"; }
   INFO='{terminal_id: ("term-" + .pane_id), workspace_id, tab_id, pane_id, focused: false, revision: 1, agent, name, agent_status, cwd, tokens}
         | if (.tokens | length) == 0 then del(.tokens) else . end'
@@ -149,7 +160,8 @@ if [ -d "$PSTUB/herdr" ]; then
             shift
           done
           [ -n "$name" ] && [ -n "$kind" ] && [ -n "$pane" ] || { echo "usage: herdr agent start NAME --kind K --pane P" >&2; exit 2; }
-          panes | jq -e --arg p "$pane" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found
+          # shellcheck disable=SC2016  # $p is jq's variable (--arg), not the shell's
+          jq_test "$(panes)" --arg p "$pane" 'any(.[]; .pane_id == $p)' || herr pane_not_found
           [ ! -e "$sdir/start_not_ready" ] || herr agent_not_ready
           save "$(panes | jq -c --arg p "$pane" --arg n "$name" --arg k "$kind" \
             'map(if .pane_id == $p then .agent = $k | .name = $n | .agent_status = "idle" else . end)')"
@@ -185,7 +197,8 @@ if [ -d "$PSTUB/herdr" ]; then
           done
           [ -n "$pane" ] && [ -n "$source" ] || { echo "usage: herdr pane report-metadata --source ID PANE" >&2; exit 2; }
           [ "${#sets[@]}" -le 16 ] || herr invalid_metadata
-          panes | jq -e --arg p "$pane" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found
+          # shellcheck disable=SC2016  # $p is jq's variable (--arg), not the shell's
+          jq_test "$(panes)" --arg p "$pane" 'any(.[]; .pane_id == $p)' || herr pane_not_found
           upd="{}"
           for kv in ${sets[@]+"${sets[@]}"}; do
             case $kv in *=*) ;; *) herr invalid_metadata ;; esac
@@ -197,7 +210,7 @@ if [ -d "$PSTUB/herdr" ]; then
           clr=$(jq -cn '$ARGS.positional' --args ${clears[@]+"${clears[@]}"})
           new=$(panes | jq -c --arg p "$pane" --argjson u "$upd" --argjson c "$clr" \
             'map(if .pane_id == $p then .tokens = ((.tokens // {}) + $u | delpaths($c | map([.]))) else . end)')
-          echo "$new" | jq -e --arg p "$pane" 'all(.[]; (.tokens // {} | length) <= 32)' > /dev/null || herr invalid_metadata
+          jq_test "$new" --arg p "$pane" 'all(.[]; (.tokens // {} | length) <= 32)' || herr invalid_metadata
           save "$new"
           printf '{"id":"cli:pane","result":{"type":"ok"}}\n'
           ;;

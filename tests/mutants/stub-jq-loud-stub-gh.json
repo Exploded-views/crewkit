@@ -1,0 +1,20 @@
+{
+  "target": "tests/stub-gh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/stub-jq-loud.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a broken pr list filter falls back to an empty list",
+      "old": "        { echo \"stub-gh: jq failed in the pr list filter\" >&2; exit 1; }",
+      "new": "        echo '[]'"
+    },
+    {
+      "name": "no PR files is not an empty list",
+      "old": "    out='[]'\n    if ((${#prs[@]})); then",
+      "new": "    out='null'\n    if ((${#prs[@]})); then"
+    }
+  ]
+}

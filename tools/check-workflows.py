@@ -5,6 +5,8 @@ Fails on:
   - a `runs-on` that isn't a GitHub-hosted label (ubuntu-*, macos-*, windows-*). Lists,
     block lists and `${{ matrix.X }}` are resolved; a runner group or any other expression is
     refused, never guessed;
+    A floating `*-latest` label (ubuntu-latest, macos-latest, ...) is refused too: the image
+    behind it moves on GitHub's schedule, so pin a named one and change it in a PR;
   - a `pull_request_target` trigger, in any `on:` form;
   - a `uses:` not pinned to a full 40-hex commit SHA (local `./` actions are fine; docker
     images need an `@sha256:` digest);
@@ -158,6 +160,9 @@ def check_label(label, matrix, report, guarded=True):
         report(f"runs-on {label}: can't resolve this expression; use a GitHub-hosted label")
     elif not HOSTED.match(label):
         report(f"runs-on {label}: not a GitHub-hosted label (ubuntu-*, macos-*, windows-*); self-hosted runners are not allowed")
+    elif label.endswith("-latest"):
+        report(f"runs-on {label}: a floating image changes under a green tree; pin a named image "
+               "(ubuntu-24.04, macos-15) and move it in a PR")
     elif label.startswith("macos-") and not guarded:
         report(f"runs-on {label}: macOS bills 10x on a private repo; give the job "
                "`if: ${{ !github.event.repository.private }}`")

@@ -1,0 +1,35 @@
+{
+  "target": "tests/stubs/herdr",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/stub-jq-loud.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a jq failure reads as a no",
+      "old": "[ \"$rc\" -le 1 ] ||",
+      "new": "[ \"$rc\" -le 9 ] ||"
+    },
+    {
+      "name": "the pane-exists check in agent start is skipped",
+      "old": "          jq_test \"$(panes)\" --arg p \"$pane\" 'any(.[]; .pane_id == $p)' || herr pane_not_found\n          [ ! -e \"$sdir/start_not_ready\" ]",
+      "new": "          panes | jq -e --arg p \"$pane\" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found\n          [ ! -e \"$sdir/start_not_ready\" ]"
+    },
+    {
+      "name": "the pane-exists check in report-metadata is skipped",
+      "old": "          jq_test \"$(panes)\" --arg p \"$pane\" 'any(.[]; .pane_id == $p)' || herr pane_not_found\n          upd=",
+      "new": "          panes | jq -e --arg p \"$pane\" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found\n          upd="
+    },
+    {
+      "name": "the token-count check is skipped",
+      "old": "          jq_test \"$new\" --arg p",
+      "new": "          echo \"$new\" | jq -e --arg p"
+    },
+    {
+      "name": "the stub does not name itself",
+      "old": "echo \"herdr stub: jq failed",
+      "new": "echo \"jq failed"
+    }
+  ]
+}
