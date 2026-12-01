@@ -15,9 +15,11 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - `pins/herdr.env` moves the herdr pin to the Exploded-views fork release `v0.9.5-ev.3` (new per-target sha256 values; `HERDR_VERSION` stays 0.9.5).
 - `tools/export.py`: the refusal hint for a short `<repo>#N` reference names every repo on the public list, built from it. A `herdr#N` short reference passes the check (the check exempts a repo by name, whatever the owner), and the private-repos list can't catch a private repo that shares a public repo's name.
 - README: the quickstart clones the `v0.1.0` tag.
+- CI: every `runs-on` names a pinned image (`ubuntu-24.04`, matching the local Linux gate, and `macos-26`) instead of `ubuntu-latest` or `macos-latest`, so a runner image can't change `jq` under a green tree. `tools/check-workflows.py` refuses any floating `-latest` label (`ubuntu-LATEST` and `macos-latest-xlarge` too), naming the file and line; `docs/testing.md` says how the pin moves and what it leaves uncovered (`jq` 1.8).
 
 ### Fixed
 
+- The test stubs (`tests/stubs/gh`, `tests/stub-gh`, `tests/stubs/herdr`) stop with a message naming the stub when a jq filter of their own fails, instead of falling back to an empty answer (`[]`, no labels, `agent_not_found`, a pane that "isn't there"). Fallbacks for a missing data file are kept. `tests/stub-jq-loud.bats` breaks each filter through a jq shim, and three mutation specs pin the fixes.
 - `docs/tdd/pane-ask-mutants.txt` lists the 63 mutants of the current `tests/mutants/pane-ask.json` spec (63 mutants, 63 killed, 0 survived, from a prior run at 27c6f7bb) in place of the stale older set (issue 180).
 - `pane-ask` waits for, prompts and reads the `pane_id` herdr resolved for the lead check, not the typed target, so an agent renamed between the check and the send can't redirect the send, or the reply read, to a lead pane (a missing or unusable `pane_id` refuses the send, exit 1).
 - `lib/checks.py` prints the `attempt:` line only for a whole-number `run_attempt`, and `ci_state` in `plugins/crew-orchestrator/lib/landing.sh` reads any attempt that is not a whole number as 0, so API text never reaches `land-batch`'s bash arithmetic (hardening, issue 56).

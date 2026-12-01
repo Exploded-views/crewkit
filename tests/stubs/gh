@@ -75,13 +75,15 @@ case "$1 $2" in
     if [[ -e $STUB/runs/$s.json ]]; then
       jq --arg s "$s" '.workflow_runs |= map({head_sha: $s, status: "completed", run_attempt: 1} + .)' \
         "$STUB/runs/$s.json" > "$STUB/runs/$s.filled" || { echo "stub gh: jq failed in the runs filter" >&2; exit 1; }
+      ids=$(jq -r '.workflow_runs[].id' "$STUB/runs/$s.json") || { echo "stub gh: jq failed in the run ids filter" >&2; exit 1; }
       while read -r id; do
         f=$STUB/jobs/$id.json
         [[ -e $f ]] || continue
         jq --arg id "$id" --slurpfile j "$f" '.workflow_runs |= map(if (.id | tostring) == $id then
           {conclusion: (if all($j[0].jobs[]; .conclusion == "success") then "success" else "failure" end)} + . else . end)' \
-          "$STUB/runs/$s.filled" > "$STUB/runs/$s.tmp" && mv "$STUB/runs/$s.tmp" "$STUB/runs/$s.filled"
-      done < <(jq -r '.workflow_runs[].id' "$STUB/runs/$s.json")
+          "$STUB/runs/$s.filled" > "$STUB/runs/$s.tmp" || { echo "stub gh: jq failed in the jobs-fill filter" >&2; exit 1; }
+        mv "$STUB/runs/$s.tmp" "$STUB/runs/$s.filled"
+      done <<<"$ids"
       cat "$STUB/runs/$s.filled"; exit 0
     fi
     # The run and its jobs come from one poll: the jobs read below takes this poll's state.

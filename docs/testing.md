@@ -340,7 +340,17 @@ gate's image (`docker/bases.txt`), and the lint refuses any `*-latest` label. Th
 Images" table in GitHub's runner-images README says
 `macos-latest` now points to the macOS 26 Arm64 image (`macos-26`), so that is the macOS pin.
 The same table says `ubuntu-latest` is now Ubuntu 26.04; CI pins `ubuntu-24.04` on purpose, to
-match the local gate's image.
+match the local gate's image. The lint refuses the larger-runner forms (`macos-latest-xlarge`)
+and any capitalisation too.
+
+What the pin leaves uncovered: CI runs the bats suites and the shipped scripts only under
+Ubuntu 24.04's `jq` 1.7.1, and the `macos-26` job runs `install.sh` alone. Nothing in CI runs
+them under `jq` 1.8, which users get on Ubuntu 26.04 and from Homebrew, and `jq` 1.8 is where
+`_nwise` went away. Today that is covered by the `_nwise` fix released in v0.1.0 and by the test
+stubs, which now stop with a message naming themselves when a filter of their own fails, so a
+filter a newer `jq` rejects shows up as a failure and not as a fallback. The way to test a newer
+`jq` in CI is to move the pin in a PR (the pin's own move is the test), or to run the suites on a
+host that has `jq` 1.8 before then.
 
 ## Waiter lint
 

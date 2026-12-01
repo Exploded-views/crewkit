@@ -28,6 +28,7 @@ import re
 import sys
 
 HOSTED = re.compile(r"^(ubuntu|macos|windows)-[A-Za-z0-9.-]+$")
+FLOATING = re.compile(r"-latest(-|$)", re.IGNORECASE)  # ubuntu-latest, macos-latest-xlarge, ubuntu-LATEST
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIGEST = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
 MATRIX_REF = re.compile(r"^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$")
@@ -160,9 +161,9 @@ def check_label(label, matrix, report, guarded=True):
         report(f"runs-on {label}: can't resolve this expression; use a GitHub-hosted label")
     elif not HOSTED.match(label):
         report(f"runs-on {label}: not a GitHub-hosted label (ubuntu-*, macos-*, windows-*); self-hosted runners are not allowed")
-    elif label.endswith("-latest"):
+    elif FLOATING.search(label):
         report(f"runs-on {label}: a floating image changes under a green tree; pin a named image "
-               "(ubuntu-24.04, macos-15) and move it in a PR")
+               "(ubuntu-24.04, macos-26) and move it in a PR")
     elif label.startswith("macos-") and not guarded:
         report(f"runs-on {label}: macOS bills 10x on a private repo; give the job "
                "`if: ${{ !github.event.repository.private }}`")

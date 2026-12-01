@@ -30,6 +30,16 @@
       "name": "a missing comments file is not an empty list",
       "old": "    else echo '[]'; fi ;;",
       "new": "    else echo 'null'; fi ;;"
+    },
+    {
+      "name": "a broken run-id filter leaves a loop that runs zero times",
+      "old": "|| { echo \"stub gh: jq failed in the run ids filter\" >&2; exit 1; }",
+      "new": "|| true"
+    },
+    {
+      "name": "a broken jobs-fill filter serves the run without its conclusion",
+      "old": "|| { echo \"stub gh: jq failed in the jobs-fill filter\" >&2; exit 1; }",
+      "new": "|| continue"
     }
   ]
 }

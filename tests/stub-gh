@@ -52,7 +52,8 @@ case "$1 $2" in
     path=${2%%\?*} n=""
     ci_read() { # ci_read KIND JQ_FILTER: print $STUB/ci/KIND.json through the filter, or fail
       [[ -e $STUB/ci/fail_$1 ]] && { echo "stub-gh: simulated $1 read failure" >&2; exit 1; }
-      jq "${@:3}" "$2" "$STUB/ci/$1.json"; exit 0
+      jq "${@:3}" "$2" "$STUB/ci/$1.json" || { echo "stub-gh: jq failed in the $1 filter" >&2; exit 1; }
+      exit 0
     }
     if [[ $path =~ /actions/runs$ ]]; then ci_read runs '{workflow_runs: .}'
     elif [[ $path =~ /actions/runs/([0-9]+)/jobs$ ]]; then

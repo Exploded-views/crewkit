@@ -15,6 +15,11 @@
       "name": "no PR files is not an empty list",
       "old": "    out='[]'\n    if ((${#prs[@]})); then",
       "new": "    out='null'\n    if ((${#prs[@]})); then"
+    },
+    {
+      "name": "a broken ci_read filter exits 0",
+      "old": "|| { echo \"stub-gh: jq failed in the $1 filter\" >&2; exit 1; }",
+      "new": "|| true"
     }
   ]
 }
