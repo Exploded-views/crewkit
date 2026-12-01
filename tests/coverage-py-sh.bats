@@ -205,6 +205,39 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
   [ -f "$R/.cache/coverage-py/shard-3/done" ]
 }
 
+@test "a shard counts the table's coverage.py extra (the unit tests in shard 1), and not the tests job's" {
+  setup_shards a b c d e
+  printf '{"a.bats": 60, "b.bats": 50, "c.bats": 40, "d.bats": 30, "e.bats": 20}\n' > "$R/tests/bats-times.json"
+  printf '{"tests": {"2": 500}, "coverage-py": {"1": 60}}\n' > "$R/tests/shard-extra.json"
+  commit_all "times and extra"
+  shard --shard 1/2
+  [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$R/.cache/coverage-py/shard-1/bats.args")" = "b.bats e.bats " ]
+  shard --shard 2/2
+  [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$R/.cache/coverage-py/shard-2/bats.args")" = "a.bats c.bats d.bats " ]
+}
+
+@test "a shard with no extra table splits by the bats times alone" {
+  setup_shards a b c d e
+  printf '{"a.bats": 60, "b.bats": 50, "c.bats": 40, "d.bats": 30, "e.bats": 20}\n' > "$R/tests/bats-times.json"
+  commit_all "times"
+  shard --shard 1/2
+  [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$R/.cache/coverage-py/shard-1/bats.args")" = "a.bats d.bats e.bats " ]
+}
+
+@test "a shard with a bad extra table stops with exit 1 and runs nothing" {
+  setup_shards a b
+  printf '{"coverage-py": {"1": 0}}\n' > "$R/tests/shard-extra.json"
+  commit_all "bad extra"
+  shard --shard 1/2
+  [ "$status" -eq 1 ]
+  [[ $output == *shard-extra.json* ]]
+  [ ! -e "$R/.cache/coverage-py/shard-1/bats.args" ]
+  [ ! -e "$R/.cache/coverage-py/shard-1/done" ]
+}
+
 @test "the Python unit tests run in shard 1 only" {
   setup_shards a b c
   local k

@@ -19,6 +19,9 @@ setup() {
   user_setting "registry.dir: \"$R\"" "registry.remote: \"$SYNC\""
 }
 
+# A failed assertion between lock_holder and lock_release must not leave its sleep behind.
+teardown() { lock_release; }
+
 # rg ARGS...: run a registry function in a new bash.
 rg() {
   bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/registry.sh"; shift; "$@"' _ "$TREE" "$@"
@@ -477,18 +480,18 @@ SH
   [[ $stderr == *"crewkit: registry: "* ]]
   [[ $stderr == *HOOK-REFUSED-9f3e* ]]
   [ "$(commits)" -eq 1 ]
-  # The lock is released after the failure.
-  [ ! -e "$(rg ck_state_dir)/locks/registry.lock" ]
+  # The lock is released after the failure, checked in the process that made the call (which is still
+  # alive; an exiting process drops its flock anyway): no entry left, and a second ck_lock gets it.
+  user_setting 'lock_wait_seconds: "1"'
+  run rg eval 'ck_reg_commit x 2>/dev/null || true; [[ -z ${CK_LOCK_FD[registry]-} ]] || exit 9; ck_lock registry'
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
 }
 
 @test "fix1.3 commit, pull and push hold the registry lock (75 while it is held); two commits both succeed" {
   mkreg
   rg ck_reg_push
   user_setting 'lock_wait_seconds: "1"'
-  bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock registry; exec sleep 20' _ "$TREE" &
-  holder=$!
-  local i
-  for i in $(seq 1 50); do [ -L "$(rg ck_state_dir)/locks/registry.lock" ] && break; sleep 0.1; done
+  lock_holder registry "$BATS_TEST_TMPDIR/held"
   rg ck_reg_node_put "$(node $NA homebox)"
   run rg ck_reg_commit 'x'
   [ "$status" -eq 75 ]
@@ -496,7 +499,7 @@ SH
   [ "$status" -eq 75 ]
   run rg ck_reg_push
   [ "$status" -eq 75 ]
-  kill "$holder"; wait "$holder" 2>/dev/null || true
+  lock_release
   rg ck_reg_node_put "$(node $NB other)"
   user_setting 'lock_wait_seconds: "30"'
   rg ck_reg_commit 'a' & p1=$!
@@ -668,7 +671,10 @@ SH
   [ "$(commits)" -eq 2 ]
   [ -n "$(git -C "$R" diff --name-only | grep tokens.tsv)" ]
   git -C "$R" diff --cached --quiet
-  [ ! -e "$(rg ck_state_dir)/locks/registry.lock" ]
+  # the lock was released after a refusal, checked in the process that made the call
+  user_setting 'lock_wait_seconds: "1"'
+  run rg eval 'ck_reg_commit x 2>/dev/null || true; [[ -z ${CK_LOCK_FD[registry]-} ]] || exit 9; ck_lock registry'
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
 }
 
 @test "fix2.5 a control character in a label key or value is 65 and writes nothing" {

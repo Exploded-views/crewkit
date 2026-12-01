@@ -41,7 +41,7 @@ lane=$1
 # .claude/crewkit.local.md in its own worktree, and a lander run there would obey it.
 crew_cd_main_checkout || { echo "lane-land: can't find this repository's main checkout to read settings from; run lane-land there" >&2; exit 78; }
 repo=$(crew_require repo) || exit 78
-campaign=$(crew_setting campaign_dir "$HOME/.local/state/crewkit/campaign")
+campaign=$(crew_setting campaign_dir "$HOME/.local/state/crewkit/campaign") || exit 1
 campaign=${campaign/#\~/$HOME}
 # Fail closed on a state that doesn't parse or breaks the schema: read as empty, every gate
 # below (the pause, the owner gate) would quietly open.
@@ -61,9 +61,9 @@ for _n in ${_ign[@]+"${_ign[@]}"}; do
   _n=${_n#"${_n%%[![:space:]]*}"}; _n=${_n%"${_n##*[![:space:]]}"}
   [[ $_n != "$required" ]] || { echo "lane-land: ignored_checks names the required check '$required'; remove it from ignored_checks" >&2; exit 78; }
 done
-state_dir=$(crew_setting state_dir "$HOME/.local/state/crewkit")
+state_dir=$(crew_setting state_dir "$HOME/.local/state/crewkit") || exit 1
 state_dir=${state_dir/#\~/$HOME}
-wait_s=$(crew_setting lock_wait_seconds 3600)
+wait_s=$(crew_setting lock_wait_seconds 3600) || exit 1
 
 mkdir -p "$state_dir/locks" "$campaign"
 exec 9>"$state_dir/locks/land.lock"

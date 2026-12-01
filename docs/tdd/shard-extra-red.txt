@@ -1,0 +1,27 @@
+# RED: the fixed extra seconds of a shard (issue 7), tests/bats-shards.bats and tests/coverage-py-sh.bats before tools/bats-shards.py --extra / extra MODE / the extra table check, tests/shard-extra.json, and the extra in tests/run.sh and tools/coverage-py.sh exist
+# 10 of the 70 tests in the two files fail; the other 60 pass (3 of them new, guarding the unchanged no-extra behaviour)
+not ok 23 --extra 1=60 moves files off shard 1 and evens the totals (files and totals)
+not ok 24 --extra can sit before the shard argument, and may name a later shard
+not ok 26 a bad --extra is a usage error (64): no value, bad shard, bad seconds, a shard beyond N, a repeated shard
+not ok 27 extra MODE prints the table's entries for that mode as K=SECONDS, and nothing for a mode without any
+not ok 28 check: a good extra table passes; a bad one fails with exit 1 and names tests/shard-extra.json
+not ok 29 the repository's own extra table has a shard 1 entry for the tests job and for coverage.py
+not ok 30 run.sh --shard passes the table's extra for the tests job, and not the coverage.py one
+not ok 32 run.sh --shard with a bad extra table stops with exit 1 and runs nothing
+not ok 44 a shard counts the table's coverage.py extra (the unit tests in shard 1), and not the tests job's
+not ok 46 a shard with a bad extra table stops with exit 1 and runs nothing
+
+# Notes on the first fix commit, which changed the tests after the list above was recorded:
+# - Test 24 was corrected there. Its expected files and totals (written by hand) were wrong: with
+#   --extra 2=60 shard 2 is c.bats d.bats, and with 1=30 and 2=30 the totals are 140s and 120s.
+#   Listed as RED above only because the flag was unknown; it would also have failed against a correct tool.
+# - Test 26 gained the 400-digit seconds case there (it holds the "endless digits" mutant).
+# - The test "run.sh --shard: a shard whose extra work fills it gets no bats files, passes and runs nothing"
+#   was added there, not here: that need only showed once the seeded values were applied (shard 1 gets no
+#   bats files). At the parent commit `run.sh --shard 1/2` ignores the table and runs files, so it would fail.
+
+# RED, review round (tests/bats-shards.bats before the fixes for the review's nits): 3 of the 35 tests fail
+not ok 29 extra MODE prints plain decimals, never an exponent, so every line is accepted by --extra
+not ok 30 check: an absurdly large integer in the extra table is refused by name, without a crash
+not ok 33 run.sh --shard: a shard whose extra work fills it gets no bats files, passes and runs nothing
+# (33 is the existing test with a new assertion: the message says the shard is skipped)
