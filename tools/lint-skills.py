@@ -786,6 +786,35 @@ def check_conflict_markers():
                 err(path, f"conflict marker at line {n}; resolve the merge")
 
 
+VERB_GROUPS = ("registry", "node", "holder", "owner")   # bin/crewkit: these take a second word
+
+
+def check_verb_docs():
+    """Every libexec/crewkit-* script has an entry in the verb list of docs/crewkit.md (the `## Verbs`
+    section): a bullet starting with `crewkit <words>`, where the words are the script's name after
+    `crewkit-` (a group's second word after a space: crewkit-node-report is `node report`). An entry
+    that says "added by a later change" is for a verb with no script yet, so a script with one fails."""
+    libexec, doc = ROOT / "libexec", ROOT / "docs" / "crewkit.md"
+    if not libexec.is_dir() or not doc.exists():
+        return
+    section = re.search(r"^## Verbs\n(.*?)(?=^## |\Z)", doc.read_text(encoding="utf-8"), re.S | re.M)
+    if not section:
+        err(doc, "no `## Verbs` list; every libexec/crewkit-* script needs an entry in it")
+        return
+    bullets = [line for line in section.group(1).splitlines() if line.startswith("- `crewkit ")]
+    for script in sorted(libexec.glob("crewkit-*")):
+        if not script.is_file():
+            continue
+        first, _, rest = script.name[len("crewkit-"):].partition("-")
+        words = f"{first} {rest}" if first in VERB_GROUPS and rest else script.name[len("crewkit-"):]
+        entry = re.compile(r"^- `crewkit " + re.escape(words) + r"(?:[ `]|$)")
+        lines = [line for line in bullets if entry.match(line)]
+        if not lines:
+            err(doc, f"no entry for `crewkit {words}` (libexec/{script.name}) in the verb list")
+        elif any("added by a later change" in line for line in lines):
+            err(doc, f"the entry for `crewkit {words}` says it is added by a later change, but libexec/{script.name} exists")
+
+
 def main():
     plugin_names = {}
     for pdir in sorted((ROOT / "plugins").iterdir()):
@@ -803,6 +832,7 @@ def main():
     check_ci_ok()
     check_scrub_known_version()
     check_conflict_markers()
+    check_verb_docs()
     check_links()
     for w in warnings:
         print(f"warning: {w}")

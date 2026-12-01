@@ -1,0 +1,60 @@
+{
+  "target": "tools/lint-skills.py",
+  "suite": [
+    "bash",
+    "-c",
+    "git init -q . && python3 -m unittest tests.test_lint_verb_docs"
+  ],
+  "mutants": [
+    {
+      "name": "the lint skips the check",
+      "old": "    check_verb_docs()\n    check_links()",
+      "new": "    check_links()"
+    },
+    {
+      "name": "the first script is not checked",
+      "old": "    for script in sorted(libexec.glob(\"crewkit-*\")):",
+      "new": "    for script in sorted(libexec.glob(\"crewkit-*\"))[1:]:"
+    },
+    {
+      "name": "the last script is not checked",
+      "old": "    for script in sorted(libexec.glob(\"crewkit-*\")):",
+      "new": "    for script in sorted(libexec.glob(\"crewkit-*\"))[:-1]:"
+    },
+    {
+      "name": "a named script is exempt",
+      "old": "        if not script.is_file():\n            continue\n",
+      "new": "        if not script.is_file() or script.name == \"crewkit-zzz\":\n            continue\n"
+    },
+    {
+      "name": "a directory counts as a verb",
+      "old": "        if not script.is_file():\n            continue\n",
+      "new": "        if False:\n            continue\n"
+    },
+    {
+      "name": "a group verb is named without its space",
+      "old": "if first in VERB_GROUPS and rest else",
+      "new": "if False else"
+    },
+    {
+      "name": "an entry for a longer word counts",
+      "old": "r\"(?:[ `]|$)\"",
+      "new": "r\"\""
+    },
+    {
+      "name": "an entry outside the verb list counts",
+      "old": "(.*?)(?=^## |\\Z)\"",
+      "new": "(.*)\""
+    },
+    {
+      "name": "a script may say it is added later",
+      "old": "        elif any(\"added by a later change\" in line for line in lines):",
+      "new": "        elif False:"
+    },
+    {
+      "name": "a missing verb list passes",
+      "old": "        err(doc, \"no `## Verbs` list; every libexec/crewkit-* script needs an entry in it\")\n",
+      "new": "        pass\n"
+    }
+  ]
+}
