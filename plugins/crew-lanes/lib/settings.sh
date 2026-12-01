@@ -124,7 +124,13 @@ _crew_find_files() {
   done
   [[ -f $HOME/.claude/crewkit.md ]] && found+=("$HOME/.claude/crewkit.md")
   ((${#found[@]})) || return 0
-  bad=$'\n'$(find "${found[@]}" -perm -002 -print 2>/dev/null)$'\n'
+  if ! bad=$(find "${found[@]}" -perm -002 -print 2>/dev/null); then
+    # The check itself failed, which is not "the file is insecure": no file can be trusted. Forget
+    # the cache, so every later lookup tries again and fails the same way.
+    _CREW_FILES=() _CREW_FILES_FOR='' _CREW_ERR="the permission check of the settings files failed"
+    return 1
+  fi
+  bad=$'\n'$bad$'\n'
   for f in "${found[@]}"; do
     if [[ ! -O $f ]]; then
       echo "crewkit: skipping $f: not owned by you" >&2
@@ -137,7 +143,7 @@ _crew_find_files() {
 }
 
 crew_settings_files() {
-  _crew_find_files
+  _crew_find_files || { echo "crewkit: cannot read settings (${_CREW_ERR:-the settings files})" >&2; return 1; }
   ((${#_CREW_FILES[@]})) && printf '%s\n' "${_CREW_FILES[@]}"
   return 0
 }
@@ -175,17 +181,29 @@ _CREW_AWK='
 # crew_setting KEY [DEFAULT]: the environment only for keys in CREW_ENV_OK, then the files; a
 # key in CREW_USER_ONLY only from the user file.
 crew_setting() {
-  local key=$1 hit fo=1 files
+  local key=$1 hit='' fo=1 files err=''
   _crew_env_ok "$key" && fo=0
-  _crew_find_files   # in this shell, so the cache survives between lookups
-  files=(${_CREW_FILES[@]+"${_CREW_FILES[@]}"})
-  if _crew_user_only "$key"; then   # the environment still per CREW_ENV_OK (never, per the lint)
-    files=()
-    # The user file comes last in _CREW_FILES when it exists and passed the ownership checks.
-    [[ ${#_CREW_FILES[@]} -gt 0 && ${_CREW_FILES[${#_CREW_FILES[@]} - 1]} == "$HOME/.claude/crewkit.md" ]] &&
-      files=("$HOME/.claude/crewkit.md")
+  # In this shell, so the cache survives between lookups. A read that fails prints the default
+  # (so an unguarded $(crew_setting ...) still gets a value), one warning naming the key, and
+  # returns 1: a caller that checks the status stops, one that does not carries on knowingly.
+  if ! _crew_find_files; then
+    err=${_CREW_ERR:-the settings files}
+  else
+    files=(${_CREW_FILES[@]+"${_CREW_FILES[@]}"})
+    if _crew_user_only "$key"; then   # the environment still per CREW_ENV_OK (never, per the lint)
+      files=()
+      # The user file comes last in _CREW_FILES when it exists and passed the ownership checks.
+      [[ ${#_CREW_FILES[@]} -gt 0 && ${_CREW_FILES[${#_CREW_FILES[@]} - 1]} == "$HOME/.claude/crewkit.md" ]] &&
+        files=("$HOME/.claude/crewkit.md")
+    fi
+    hit=$(awk -v k="$key" -v fo="$fo" "$_CREW_AWK" ${files[@]+"${files[@]}"} </dev/null) ||
+      err="the lookup of $key failed"
   fi
-  hit=$(awk -v k="$key" -v fo="$fo" "$_CREW_AWK" ${files[@]+"${files[@]}"} </dev/null)
+  if [[ -n $err ]]; then
+    echo "crewkit: cannot read settings ($err); using the default for $key" >&2
+    if (($# > 1)); then printf '%s\n' "$2"; fi
+    return 1
+  fi
   case $hit in
     E=*) printf '%s\n' "${hit#E=}"; return 0 ;;   # environment values are taken as they are
     F=*) _crew_clean "${hit#F=}"; printf '\n'; return 0 ;;
@@ -228,5 +246,5 @@ crew_keys() {
 
 # Find the settings files and split the key lists once when sourced; lookups in $(...)
 # subshells inherit both caches.
-_crew_find_files
+_crew_find_files || true   # a failure is not cached: crew_setting tries again and reports it
 _crew_flatten_lists

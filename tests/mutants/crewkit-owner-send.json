@@ -192,6 +192,16 @@
       "new": "ask='Open <id>@<rev> on the board'"
     },
     {
+      "name": "a failed owner_send.ask read stops the adapter",
+      "old": "on the board') || true",
+      "new": "on the board')"
+    },
+    {
+      "name": "a failed owner_send.yo_human read stops the adapter",
+      "old": "yh=$(crew_setting owner_send.yo_human yo-human) || true",
+      "new": "yh=$(crew_setting owner_send.yo_human yo-human)"
+    },
+    {
       "name": "ask length limit 201",
       "old": "((${#ask} <= 200))",
       "new": "((${#ask} <= 201))"

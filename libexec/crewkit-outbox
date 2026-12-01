@@ -11,7 +11,8 @@
 # line again appends nothing and sends again; the same ID with another line or owner flag is 65.
 #
 # Without --yes it shows what it would do and does nothing. Exit: 0, 64 usage, 65 a bad id, owner
-# flag or line (one line, 200 characters at most, no control characters), 78 a bad setting.
+# flag or line (one line, 200 characters at most, no control characters), 78 a bad setting, 1 a settings read failed
+# (nothing is recorded).
 set -euo pipefail
 : "${CK_ROOT:?crewkit-outbox is run by bin/crewkit}"
 # shellcheck source=/dev/null

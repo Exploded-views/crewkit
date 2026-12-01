@@ -1,0 +1,10 @@
+RED record: tools/mutate.py showing what a failing unmutated suite said. 8 tests were added to
+tests/test_mutate.py and run before the tool changed with `python3 -m unittest tests.test_mutate`:
+"Ran 80 tests", "FAILED (failures=7)". The 7 that failed are those that expect the report. The eighth (a
+passing baseline and a kill show no suite output) passed at once. In one test the expected lines were then
+corrected: the suite's output is read as text, so a lone carriage return already ends a line. After the
+change: "Ran 80 tests", "OK".
+
+The first version of the change repeated lines of the test-name cleaner, so three existing mutants' `old`
+strings occurred twice; the new code was reworded and every `old` occurs exactly once again. No existing
+mutant was edited. The mutants spec was not run locally.

@@ -75,6 +75,11 @@
       "name": "check reads settings from the current directory",
       "old": "f'source \"$1\" && {{ crew_cd_main_checkout || exit 78; }} && crew_setting \"$2\" \"$3\"'",
       "new": "f'source \"$1\" && crew_setting \"$2\" \"$3\"'"
+    },
+    {
+      "name": "a failed settings read gives the default",
+      "old": "    if out.returncode != 0:",
+      "new": "    if False:"
     }
   ]
 }

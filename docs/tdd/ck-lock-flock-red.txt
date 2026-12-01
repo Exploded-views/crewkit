@@ -1,0 +1,29 @@
+RED record: ck_lock on flock (tests/crewkit.bats, tests/crewkit-owner-send.bats).
+
+Run: tests/crewkit.bats against the code before the flock lock (RED commit b8d43e6), by the operator.
+Counts: 51 tests, 45 ok, 6 failing (the free-lock test, the inherited-descriptor test (see the note), the
+exclusivity test, the leftovers test, and the two NAME.flock path tests). In the exclusivity test six callers
+held the lock at once. After the fix: tests/crewkit.bats 55 ok of 55, tests/crewkit-registry.bats 46 ok of 46.
+
+The six that failed on the old symlink-and-reap code:
+- the exclusivity test (a stand-in mkdir and ln that exit 0 on an existing target, as uutils coreutils mkdir did
+  under a race, let several holders in at once);
+- the free-lock test (a NAME.flock file another process waits on);
+- the earlier-versions' leftovers test (the old code reaps and replaces them);
+- the directory at the NAME.flock path, and the symlink at the NAME.flock path;
+- the inherited-descriptor test, which failed with exit 127, not on the property (see the note).
+
+Passing on the old code, as guards for the new: the flock-invocation test (the flock on PATH takes, times out and
+releases with -x, -n, -u and -w), ck_unlock releasing only our own lock (the old code did that with symlinks),
+the live-holder wait (75), the dead-holder takeover, and the owner-send bark-form test with no awk (held by the
+two new mutants).
+
+Four tests came in with the GREEN commit, so they are not among the 51 of the RED run: ck_lock without flock on
+PATH (78 naming flock), the descriptor open in the caller and in a child after ck_lock, lock_wait_seconds 0 (75
+at once), and ck_unlock of another name leaving our lock held.
+
+Note: the inherited-descriptor test's first version failed in the RED run with exit 127 (its helper ran a new
+bash in which ck_lock was not defined), not on the property it checks; it was rewritten to run in a script that
+sources the libraries, and it now also checks that the child really holds the descriptor while ck_unlock runs.
+
+owner-send: 62 ok of 62, at RED and after the fix.
