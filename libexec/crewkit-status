@@ -140,6 +140,7 @@ if ((have_reg)); then
     ck_lock status
     locked=1
   fi
+  # This pull's stderr is discarded: on a spoke the check at the top (lock_wait_seconds) is what names a failed read.
   if ck_reg_pull > /dev/null 2>&1; then pull_ok=1; fi
   if compgen -G "$regdir/nodes/n-*.json" > /dev/null; then
     recs=$(jq -sc '[ .[] | select(type == "object" and (.node_id | type == "string" and test("\\An-[a-z2-7]{10}\\z"))
