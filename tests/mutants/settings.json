@@ -83,7 +83,7 @@
     },
     {
       "name": "not primed at source time",
-      "old": "\n_crew_find_files\n",
+      "old": "\n_crew_find_files || true   # a failure is not cached: crew_setting tries again and reports it\n",
       "new": "\n:\n"
     },
     {
@@ -200,6 +200,36 @@
       "name": "heavy_lock not user-only (a project could redirect the heavy lock)",
       "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'",
       "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* watch.trusted_authors'"
+    },
+    {
+      "name": "a failed awk read is swallowed (the default is printed)",
+      "old": "    { echo \"crewkit: cannot read settings (the lookup of $key failed)\" >&2; return 1; }",
+      "new": "    :"
+    },
+    {
+      "name": "a failed awk read returns success",
+      "old": "(the lookup of $key failed)\" >&2; return 1; }",
+      "new": "(the lookup of $key failed)\" >&2; return 0; }"
+    },
+    {
+      "name": "a failed permission check of the settings files is taken for no insecure file",
+      "old": "  if ! bad=$(find \"${found[@]}\" -perm -002 -print 2>/dev/null); then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a failed permission check stays cached as a success",
+      "old": "    _CREW_FILES=() _CREW_FILES_FOR='' _CREW_ERR=\"the permission check of the settings files failed\"",
+      "new": "    _CREW_ERR=\"the permission check of the settings files failed\""
+    },
+    {
+      "name": "crew_setting carries on when the settings files cannot be checked",
+      "old": "  # default: a caller would carry on with a value nobody set.\n  _crew_find_files || { echo \"crewkit: cannot read settings (${_CREW_ERR:-the settings files})\" >&2; return 1; }",
+      "new": "  # default: a caller would carry on with a value nobody set.\n  _crew_find_files"
+    },
+    {
+      "name": "crew_keys lists nothing without saying the settings files cannot be checked",
+      "old": "crew_settings_files() {\n  _crew_find_files || { echo \"crewkit: cannot read settings (${_CREW_ERR:-the settings files})\" >&2; return 1; }",
+      "new": "crew_settings_files() {\n  _crew_find_files"
     }
   ]
 }

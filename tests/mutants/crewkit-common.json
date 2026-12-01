@@ -100,6 +100,16 @@
       "name": "a symlink to a directory is followed",
       "old": "    ln -sn \"$$\" \"$lock\" 2>/dev/null && return 0",
       "new": "    ln -s \"$$\" \"$lock\" 2>/dev/null && return 0"
+    },
+    {
+      "name": "ck_state_dir carries on with the default when the state_dir read fails",
+      "old": "  d=$(crew_setting state_dir \"$HOME/.local/state/crewkit\") || ck_die 1 \"cannot read the state_dir setting\"",
+      "new": "  d=$(crew_setting state_dir \"$HOME/.local/state/crewkit\")"
+    },
+    {
+      "name": "ck_lock carries on when the lock_wait_seconds read fails",
+      "old": "  wait=$(crew_setting lock_wait_seconds 30) || ck_die 1 \"cannot read the lock_wait_seconds setting\"",
+      "new": "  wait=$(crew_setting lock_wait_seconds 30)"
     }
   ]
 }

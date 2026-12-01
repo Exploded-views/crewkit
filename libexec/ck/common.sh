@@ -103,7 +103,7 @@ ck_sq() { local q="'\\''"; printf "'%s'" "${1//\'/$q}"; }
 
 ck_state_dir() {
   local d
-  d=$(crew_setting state_dir "$HOME/.local/state/crewkit")
+  d=$(crew_setting state_dir "$HOME/.local/state/crewkit") || ck_die 1 "cannot read the state_dir setting"
   # shellcheck disable=SC2088  # the literal text ~/ is what is matched
   case $d in
     '~') d=$HOME ;;
@@ -142,7 +142,7 @@ ck_lock() {
   dir=$(ck_state_dir) || exit $?
   dir=$dir/locks
   mkdir -p "$dir" || ck_die 1 "cannot create $dir"
-  wait=$(crew_setting lock_wait_seconds 30)
+  wait=$(crew_setting lock_wait_seconds 30) || ck_die 1 "cannot read the lock_wait_seconds setting"
   [[ $wait =~ ^[0-9]+$ ]] || ck_die 78 "lock_wait_seconds must be a whole number: $wait"
   lock=$dir/$name.lock reap=$dir/$name.reap
   while :; do
