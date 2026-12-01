@@ -41,7 +41,7 @@ lane=$1
 # .claude/crewkit.local.md in its own worktree, and a lander run there would obey it.
 crew_cd_main_checkout || { echo "lane-land: can't find this repository's main checkout to read settings from; run lane-land there" >&2; exit 78; }
 repo=$(crew_require repo) || exit 78
-campaign=$(crew_setting campaign_dir "$HOME/.local/state/crewkit/campaign")
+campaign=$(crew_setting campaign_dir "$HOME/.local/state/crewkit/campaign") || exit 1
 campaign=${campaign/#\~/$HOME}
 # Fail closed on a state that doesn't parse or breaks the schema: read as empty, every gate
 # below (the pause, the owner gate) would quietly open.

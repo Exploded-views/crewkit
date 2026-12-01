@@ -47,11 +47,13 @@ crew_land_init() {
   BPFX=$(crew_setting branch_prefix.batch batch/)
   v=$(crew_setting state_dir "$HOME/.local/state/crewkit") || exit 1
   STATE=$(crew_land_home "$v")
-  CAMPAIGN=$(crew_land_home "$(crew_setting campaign_dir "$STATE/campaign")")/state.json
+  v=$(crew_setting campaign_dir "$STATE/campaign") || exit 1
+  CAMPAIGN=$(crew_land_home "$v")/state.json
   POLL=$(crew_setting poll_seconds 60)
   MAXPOLLS=$(crew_setting poll_max 90)
   RETRIES=$(crew_setting merge_retries 3)
-  LOCK_WAIT=${2:-$(crew_setting lock_wait_seconds 3600)}
+  LOCK_WAIT=${2:-}
+  [[ -n $LOCK_WAIT ]] || LOCK_WAIT=$(crew_setting lock_wait_seconds 3600) || exit 1
   MARKERS=$(crew_setting review.markers "Verdict: MERGE")
   REQUIRE_SHA=$(crew_setting review.require_sha true)
   HONOR_PAUSE=$(crew_setting land.honor_merge_pause true)
