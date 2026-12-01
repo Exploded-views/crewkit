@@ -12,7 +12,12 @@
 #   line of <home>/.ssh/authorized_keys whose key (field 2 of its ssh-... part) equals field 2 of KEY.pub
 #   is required, else exit 255 "Permission denied (publickey)"; its command="..." (no escaped quotes)
 #   runs instead of the requested command, with the request in SSH_ORIGINAL_COMMAND. Fault toggles
-#   (files in the host's home): down (exit 255), corrupt_stdin (flips one byte of stdin).
+#   (files in the host's home): down (exit 255), corrupt_stdin (flips one byte of stdin), stall (the
+#   call sleeps before it runs the command: the file holds the seconds, 20 when it is empty. The stub
+#   writes "<its pid> <its sleep's pid>" to <home>/stall.pid, and, while it sleeps, keeps one file
+#   $PSTUB/stall.live.<pid>; each time a call starts to sleep it appends the number of calls asleep at
+#   that moment to $PSTUB/stall.count, so a test can read the most calls in flight at once). A call
+#   that is stopped by TERM while it sleeps appends "TERM" to $PSTUB/stall.sig and exits 143.
 # Portable to bash 3.2: the fake remote's PATH may find macOS's stock bash.
 printf '%s\n' "$*" >> "$PSTUB/ssh.log"
 nostdin=0 key=""
@@ -86,6 +91,19 @@ if [[ -n $key ]]; then
     envs+=("SSH_ORIGINAL_COMMAND=$cmd")
     cmd=$forced
   fi
+fi
+if [[ -e $home/stall ]]; then
+  secs=$(cat "$home/stall" 2>/dev/null)
+  [[ $secs =~ ^[0-9]+$ ]] || secs=20
+  : > "$PSTUB/stall.live.$$"
+  set -- "$PSTUB"/stall.live.*
+  echo "$#" >> "$PSTUB/stall.count"
+  sleep "$secs" &
+  # a TERM stop leaves a record; KILL cannot be trapped, so a run ended by KILL leaves none
+  trap 'echo TERM >> "$PSTUB/stall.sig"; rm -f "$PSTUB/stall.live.$$"; exit 143' TERM
+  echo "$$ $!" > "$home/stall.pid"
+  wait "$!"
+  rm -f "$PSTUB/stall.live.$$"
 fi
 if [[ -f $home/.stubenv ]]; then
   while IFS= read -r line || [[ -n $line ]]; do

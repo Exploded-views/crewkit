@@ -1,0 +1,501 @@
+#!/usr/bin/env bash
+# crewkit status [NODE] [--json]: what the crew looks like from this machine, one row per node.
+#
+#   crewkit status                 a table, one row per registry node, then the bridge-only rows
+#   crewkit status NODE            the same for one node
+#   crewkit status [NODE] --json   one crewkit.status/v1 document (docs/json.md)
+#
+# On the registry holder (the machine whose node state names the registry's holder, and that has
+# report keys) it takes the status lock, pulls the registry (a failure is noted), pulls every node's
+# report at once, at most 4 at a time (the holder's own node by `crewkit node report`, the others by
+# ck_reach_report over the node's own key), stores each report in its node file, commits (a change
+# of the report time alone waits registry.sync_min_seconds) and pushes (a failure is noted: the
+# commit stays and the next run pushes it). Anywhere else it pulls the registry and shows the synced
+# state with the note "not the registry holder (<name>); showing synced state", and makes no ssh call
+# for a report.
+#
+# Then one bridge-only row for each `nodes.<name>.bridge` in the user settings that has no
+# `nodes.<name>.node_id` and is no registry node: `pane-ask --status --node <name>`, the status word
+# only (it never reads the screen).
+#
+# Every pull is bounded: its whole job is stopped (the job and every process under it, by exact PIDs
+# from one snapshot of the process table, never by name) after 3 x registry.report_timeout_seconds,
+# and a reply over 1 MiB is refused (ck_reach_report still holds the reply in memory until then, so
+# the time bound is what limits a node that streams without end). Such a node is `unreachable`
+# and shows its last stored report; it is never an error of the run. The settings the run depends on
+# (state_dir, registry.report_timeout_seconds, registry.sync_min_seconds, lock_wait_seconds) are
+# checked once, before the first pull: one bad one is one line and exit 78, never one per node.
+#
+# A table row is `NODE ROLE STATE AGE HERDR AGENTS BRIDGE NOTES`. STATE is the node's registry state,
+# or `unreachable` for a node whose pull failed this run, or `bridge-only`. AGE is ck_age of the
+# time since the report that is shown. NOTES holds only crewkit's own words and sanitized session
+# names. What a node reports reaches the table and the document only through the patterns of
+# docs/json.md: a name that does not fit is `unnamed`, a status outside herdr's is `unknown`, and
+# nothing else of a report is printed. `reach` is in the document only where this machine's user
+# settings say how to reach a node (nodes.<name>.host, .machine, .node_id or .bridge), and is never
+# stored or reported.
+#
+# Exit (docs/exit-codes.md): 0 whenever it printed (an unreachable node or sync repo, a failed push
+# and a failed commit are shown, not errors); 64 usage (an argument, or a NODE that is not here); 78
+# a setting is wrong, or there is no registry and no nodes.* setting (with --json, no registry at
+# all). With --json stdout is empty on every exit but 0.
+set -uo pipefail
+
+root=${CK_ROOT:?crewkit status is run by bin/crewkit}
+# shellcheck source=lib/settings.sh
+source "$root/lib/settings.sh"
+# shellcheck source=libexec/ck/common.sh
+source "$root/libexec/ck/common.sh"
+# shellcheck source=libexec/ck/registry.sh
+source "$root/libexec/ck/registry.sh"
+# shellcheck source=libexec/ck/json.sh
+source "$root/libexec/ck/json.sh"
+# shellcheck source=libexec/ck/reach.sh
+source "$root/libexec/ck/reach.sh"
+# shellcheck source=libexec/ck/herdr.sh
+source "$root/libexec/ck/herdr.sh"
+
+st_usage() {
+  echo "usage: crewkit status [NODE] [--json]" >&2
+  exit 64
+}
+only='' want_json=0
+for a in "$@"; do
+  case $a in
+    --json) want_json=1 ;;
+    -*) st_usage ;;
+    *)
+      [[ -z $only ]] || st_usage
+      only=$a
+      ;;
+  esac
+done
+((want_json)) && CK_JSON=1
+
+# ---- what the user settings say about reaching nodes ------------------------------------------
+mapfile -t nkeys < <(crew_keys nodes.)
+has_reach=0
+declare -A bridge_named=()
+for k in ${nkeys[@]+"${nkeys[@]}"}; do
+  [[ $k =~ ^nodes\.([a-z0-9_][a-z0-9_-]*)\.(host|machine|node_id|bridge)$ ]] || continue
+  has_reach=1
+  [[ ${BASH_REMATCH[2]} != bridge ]] || bridge_named[${BASH_REMATCH[1]}]=1
+done
+
+regdir=$(ck_reg_dir) || exit $?
+have_reg=1
+if [[ ! -f $regdir/registry.json ]]; then
+  have_reg=0
+  ((${#nkeys[@]})) || ck_reg_require   # exit 78: no registry and no nodes.* setting
+  ((!want_json)) || ck_die 78 "no registry at $regdir: status --json needs one (run 'crewkit init' or join a crew)"
+fi
+
+# ---- settings, once, before any pull -----------------------------------------------------------
+sd=$(ck_state_dir) || exit $?
+t=$(crew_setting registry.report_timeout_seconds 10)
+if [[ ! $t =~ ^[0-9]{1,4}$ ]] || ((10#$t < 1 || 10#$t > 3600)); then
+  ck_die 78 "registry.report_timeout_seconds must be a whole number from 1 to 3600: $t"
+fi
+sm=$(crew_setting registry.sync_min_seconds 300)
+[[ $sm =~ ^[0-9]+$ ]] || ck_die 78 "registry.sync_min_seconds must be a whole number: $sm"
+lw=$(crew_setting lock_wait_seconds 30)
+[[ $lw =~ ^[0-9]+$ ]] || ck_die 78 "lock_wait_seconds must be a whole number: $lw"
+bound=$((3 * 10#$t))
+
+now=$(ck_now)
+now_iso=$(ck_json_now) || ck_die 1 "cannot read the time"
+
+# ---- this machine's own nodes: node id -> herdr session (from <state_dir>/node/*.json) -----------
+declare -A localsess=()
+if compgen -G "$sd/node/*.json" > /dev/null; then
+  while IFS=$'\t' read -r id file; do
+    s=${file##*/}
+    s=${s%.json}
+    if [[ $id =~ ^n-[a-z2-7]{10}$ && $s =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]]; then localsess[$id]=$s; fi
+  done < <(jq -r 'select(type == "object" and (.node_id | type == "string")) | [.node_id, input_filename] | @tsv' "$sd"/node/*.json 2> /dev/null)
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/ckstatus.XXXXXX") || ck_die 1 "cannot make a scratch directory"
+locked=0
+declare -a running=()
+declare -a tk_kind=() tk_id=() tk_name=() tk_arg=() tk_pid=() tk_t0=() tk_to=() tk_rc=()
+# shellcheck disable=SC2329  # run by the EXIT trap
+st_cleanup() {
+  local i
+  for i in ${running[@]+"${running[@]}"}; do st_kill TERM "${tk_pid[i]}"; done
+  ((!locked)) || ck_unlock status
+  rm -rf "$work"
+}
+trap st_cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# ---- the registry --------------------------------------------------------------------------------
+pull_ok=0 is_holder=0 rid='' holder_id='' recs='[]' holder_name=unnamed no_keys=0
+if ((have_reg)); then
+  rid=$(ck_reg_id) || exit $?
+  holder_id=$(ck_reg_holder) || exit $?
+  [[ -z ${localsess[$holder_id]-} ]] || is_holder=1
+  if ((is_holder)); then
+    ck_lock status
+    locked=1
+  fi
+  if ck_reg_pull > /dev/null 2>&1; then pull_ok=1; fi
+  if compgen -G "$regdir/nodes/n-*.json" > /dev/null; then
+    recs=$(jq -sc '[ .[] | select(type == "object" and (.node_id | type == "string" and test("\\An-[a-z2-7]{10}\\z"))
+        and (.name | type == "string" and test("\\A[a-z][a-z0-9-]{0,31}\\z"))) ] | sort_by(.name)' "$regdir"/nodes/n-*.json 2> /dev/null) || recs='[]'
+  fi
+  holder_name=$(ck_json_name "$(jq -r --arg h "$holder_id" 'first(.[] | select(.node_id == $h) | .name) // ""' <<< "$recs")")
+fi
+
+# the registry nodes to show: ids and names, in name order
+declare -a nid=() nname=()
+while IFS=$'\t' read -r id name; do
+  [[ -n $id ]] || continue
+  [[ -z $only || $name == "$only" ]] || continue
+  nid+=("$id")
+  nname+=("$name")
+done < <(jq -r '.[] | [.node_id, .name] | @tsv' <<< "$recs")
+
+# no report key anywhere: a holder with remote nodes cannot pull them
+if ((is_holder)); then
+  nremote=0
+  for id in ${nid[@]+"${nid[@]}"}; do [[ -n ${localsess[$id]-} ]] || nremote=$((nremote + 1)); done
+  if ((nremote > 0)) && ! compgen -G "$sd/registry/keys/n-*" > /dev/null; then
+    is_holder=0 no_keys=1
+  fi
+fi
+
+# the bridge-only rows
+declare -a bname=()
+declare -A regnames=()
+for name in ${nname[@]+"${nname[@]}"}; do regnames[$name]=1; done
+while IFS=$'\t' read -r name; do [[ -n $name ]] && regnames[$name]=1; done < <(jq -r '.[].name' <<< "$recs")
+for name in $(printf '%s\n' ${bridge_named[@]+"${!bridge_named[@]}"} | LC_ALL=C sort); do
+  [[ -z ${regnames[$name]-} ]] || continue
+  [[ -z $only || $name == "$only" ]] || continue
+  [[ -z $(crew_setting "nodes.$name.node_id" '') ]] || continue # settings-keys: nodes.<name>.node_id
+  bname+=("$name")
+done
+
+if [[ -n $only && ${#nid[@]} -eq 0 && ${#bname[@]} -eq 0 ]]; then
+  echo "crewkit: status: no node named $only" >&2
+  exit 64
+fi
+
+# ---- the pulls -----------------------------------------------------------------------------------
+# One task per report to pull and per bridge to probe. A task runs in a subshell of its own (a die
+# in it ends only that job), and a stuck one is stopped with everything it started.
+for ((i = 0; i < ${#nid[@]}; i++)); do
+  if [[ -n ${localsess[${nid[i]}]-} ]]; then
+    ((!is_holder)) || { tk_kind+=(local); tk_id+=("${nid[i]}"); tk_name+=("${nname[i]}"); tk_arg+=("${localsess[${nid[i]}]}"); }
+  elif ((is_holder)); then
+    tk_kind+=(remote) tk_id+=("${nid[i]}") tk_name+=("${nname[i]}") tk_arg+=("")
+  fi
+done
+for name in ${bname[@]+"${bname[@]}"}; do
+  tk_kind+=(probe) tk_id+=("") tk_name+=("$name") tk_arg+=("")
+done
+
+# st_start I: start task I in the background.
+st_start() {
+  local i=$1 f=$work/$1
+  case ${tk_kind[i]} in
+    remote) (trap 'exit 143' TERM; ck_reach_report "${tk_name[i]}") > "$f.out" 2> "$f.err" < /dev/null & ;;
+    local) (trap 'exit 143' TERM; "$BASH" "$root/libexec/crewkit-node-report" --session "${tk_arg[i]}") > "$f.out" 2> "$f.err" < /dev/null & ;;
+    probe) (trap 'exit 143' TERM; "$BASH" "$root/plugins/crew-nodes/bin/pane-ask" --status --node "${tk_name[i]}") > "$f.out" 2> "$f.err" < /dev/null & ;;
+  esac
+  tk_pid[i]=$!
+  tk_t0[i]=$SECONDS
+  tk_to[i]=0
+  tk_rc[i]=0
+}
+
+# st_tree PID: PID and every process under it, one per line, from one snapshot of the process table (if
+# ps fails, PID alone). A process started while the snapshot is used can escape.
+st_tree() {
+  local table
+  table=$(ps -A -o pid= -o ppid= 2> /dev/null) || table=''
+  awk -v root="$1" '
+    NF == 2 { pid[++np] = $1; parent[$1] = $2 }
+    END {
+      keep[root] = 1
+      do {
+        grew = 0
+        for (i = 1; i <= np; i++) {
+          q = pid[i]
+          if (!(q in keep) && (parent[q] in keep)) { keep[q] = 1; grew = 1 }
+        }
+      } while (grew)
+      for (k in keep) print k
+    }' <<< "$table"
+}
+# st_kill SIGNAL PID: the signal to PID and to every process under it.
+st_kill() {
+  local p
+  for p in $(st_tree "$2"); do kill "-$1" "$p" 2> /dev/null; done
+}
+
+# st_pool: run every task, at most 4 at once, each for at most $bound seconds.
+st_pool() {
+  local n=${#tk_kind[@]} next=0 fin=0 i pid live el
+  local -a keep=()
+  while ((fin < n)); do
+    while ((${#running[@]} < 4 && next < n)); do
+      st_start "$next"
+      running+=("$next")
+      next=$((next + 1))
+    done
+    live=" $(jobs -pr | tr '\n' ' ') "
+    keep=()
+    for i in ${running[@]+"${running[@]}"}; do
+      pid=${tk_pid[i]}
+      if [[ $live != *" $pid "* ]]; then
+        wait "$pid" 2> /dev/null
+        tk_rc[i]=$?
+        fin=$((fin + 1))
+        continue
+      fi
+      el=$((SECONDS - tk_t0[i]))
+      if ((el > bound)); then
+        # The job and everything under it, by exact PIDs from one snapshot of the process table:
+        # never a search by name.
+        if ((tk_to[i] == 0)); then
+          tk_to[i]=1
+          st_kill TERM "$pid"
+        elif ((el > bound + 3)); then
+          st_kill KILL "$pid"
+        fi
+      fi
+      keep+=("$i")
+    done
+    running=(${keep[@]+"${keep[@]}"})
+    ((fin >= n)) || sleep 0.02
+  done
+}
+if ((${#tk_kind[@]})); then st_pool; fi
+
+# ---- what the pulls say ----------------------------------------------------------------------
+# A cleaned report: this node's own, only the report keys, no time and no token hash (the node file
+# has report_at), no control character anywhere.
+# shellcheck disable=SC2016  # a jq program
+ST_CLEAN='
+  def strip: if type == "string" then (explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode)
+    elif type == "array" then map(strip)
+    elif type == "object" then with_entries(.key |= strip | .value |= strip)
+    else . end;
+  def pick($ks): if type == "object" then with_entries(select(.key as $k | $ks | index($k))) else . end;
+  def sub($k; $ks): if has($k) then .[$k] |= (if type == "array" then map(pick($ks)) else pick($ks) end) else . end;
+  if type == "object" and .node_id == $id
+  then (with_entries(select(.key as $k | ($keys | split(" ") | index($k)))) | del(.at, .join_token_sha256)
+        | sub("herdr"; ["version", "protocol", "server_running"]) | sub("platform"; ["os", "arch"]) | sub("bridge"; ["name", "status"])
+        | sub("agents"; ["pane_id", "name", "status", "role", "project", "access"]) | sub("other_sessions"; ["name", "running"])
+        | strip)
+  else error("not this node") end'
+st_re() {
+  local r=$1
+  r="\\A${r#^}"
+  printf '%s' "${r%\$}\\z"
+}
+re_ver=$(st_re "$_ck_re_ver")
+
+# st_text I: the first line of task I's stdout.
+st_text() { local l=''; read -r l < "$work/$1.out" 2> /dev/null || true; printf '%s' "$l"; }
+
+declare -a rows=()
+changed=0
+for ((i = 0; i < ${#nid[@]}; i++)); do
+  id=${nid[i]} name=${nname[i]} contact=none note='' islocal=false
+  [[ -z ${localsess[$id]-} ]] || islocal=true
+  rec=$(jq -c --arg id "$id" 'first(.[] | select(.node_id == $id))' <<< "$recs")
+  for ((k = 0; k < ${#tk_kind[@]}; k++)); do
+    [[ ${tk_id[k]} == "$id" ]] || continue
+    contact=unreachable
+    sz=$(wc -c < "$work/$k.out" 2> /dev/null)
+    sz=${sz//[[:space:]]/}
+    if ((tk_to[k] == 1)); then
+      note='pull timed out'
+    elif ((tk_rc[k] != 0)); then
+      note='pull failed'
+    elif ((${sz:-0} > 1048576)); then
+      note='report too large'
+    elif ! clean=$(jq -c --arg id "$id" --arg keys "$CK_REPORT_KEYS" "$ST_CLEAN" "$work/$k.out" 2> /dev/null); then
+      note='report invalid'
+    else
+      newrec=$(jq -c --argjson rep "$clean" --arg at "$now_iso" --arg rever "$re_ver" '
+        .report = $rep | .report_at = $at
+        | .versions = {crewkit: ($rep.crewkit | if type == "string" and test($rever) then . else null end),
+                       herdr: (($rep.herdr // {}) | if type == "object" then .version else null end | if type == "string" and test($rever) then . else null end)}' <<< "$rec")
+      if [[ -n $newrec ]] && (ck_reg_node_put "$newrec") > /dev/null 2>&1; then
+        rec=$newrec contact=reported changed=1
+      else
+        note='report refused'
+      fi
+    fi
+    break
+  done
+  machine=''
+  if ((has_reach)); then machine=$(crew_setting "nodes.$name.machine" ''); fi # settings-keys: nodes.<name>.machine
+  rows+=("$(jq -cn --argjson rec "$rec" --arg contact "$contact" --argjson local "$islocal" --arg machine "$machine" --arg note "$note" '
+    {node_id: $rec.node_id, name: $rec.name, role: $rec.role, labels: $rec.labels, boundary: $rec.boundary, state: $rec.state,
+     contact: $contact, local: $local, report: $rec.report, report_at: $rec.report_at, versions: $rec.versions,
+     machine: (if $machine == "" then null else $machine end), note: $note, bridge: null, probe: null}')")
+done
+for name in ${bname[@]+"${bname[@]}"}; do
+  probe=unreachable
+  for ((k = 0; k < ${#tk_kind[@]}; k++)); do
+    [[ ${tk_kind[k]} == probe && ${tk_name[k]} == "$name" ]] || continue
+    if ((tk_to[k] == 0 && tk_rc[k] == 0)); then probe=$(st_text "$k"); fi
+    break
+  done
+  target=$(crew_setting "nodes.$name.bridge" '') # settings-keys: nodes.<name>.bridge
+  rows+=("$(jq -cn --arg name "$name" --arg bridge "$target" --arg probe "$probe" '
+    {node_id: null, name: $name, role: null, labels: {}, boundary: "client", state: "bridge-only", contact: "none", local: false,
+     report: null, report_at: null, versions: null, machine: null, note: "", bridge: $bridge, probe: $probe}')")
+done
+
+# ---- commit and push (the holder only) ---------------------------------------------------------
+commit_failed=0 push_failed=0
+if ((is_holder && changed)); then
+  ck_reg_commit "status: node reports" > /dev/null 2>&1 || commit_failed=1
+fi
+# st_ahead: the number of commits this registry has that its remote does not; 0 with no remote set.
+st_ahead() {
+  local url br n
+  ((have_reg)) || { echo 0; return; }
+  url=$(crew_setting registry.remote "")
+  [[ -n $url ]] || { echo 0; return; }
+  br=$(git -C "$regdir" symbolic-ref --short HEAD 2> /dev/null) || { echo 0; return; }
+  n=$(git -C "$regdir" rev-list --count "origin/$br..HEAD" 2> /dev/null) || n=1
+  echo "${n:-1}"
+}
+push_pending=false
+if ((is_holder)) && (($(st_ahead) > 0)); then
+  ck_reg_push > /dev/null 2>&1 || push_failed=1
+fi
+if ((have_reg)) && (($(st_ahead) > 0)); then push_pending=true; fi
+
+synced=$(ck_reg_synced_at) || synced=''
+synced_iso=''
+[[ -z $synced ]] || synced_iso=$(ck_iso "$synced")
+
+# ---- the document, and the table from it -------------------------------------------------------
+# shellcheck disable=SC2016  # a jq program
+ST_DOC='
+  def en($set; d): . as $v | if ($set | any(. == $v)) then $v else d end;
+  def code: if type == "string" and test($re_code) then . else null end;
+  def ver: if type == "string" and test($re_ver) then . else null end;
+  def proto: (if type == "number" and . == floor and . >= 0 then tostring else . end) | if type == "string" and test($re_proto) then . else null end;
+  def ts: if type == "string" and test($re_ts) then . else null end;
+  def rolemap: if . == null or . == "" then null else en(["lead", "bridge", "watcher", "worker", "other"]; "other") end;
+  ($sts | split(" ")) as $st
+  | def node:
+      . as $r
+      | ($r.report | if type == "object" then . else {} end) as $rp
+      | ($r.labels | if type == "object" then with_entries(select((.key | test($re_lkey)) and (.value | code) != null)) else {} end) as $labels
+      | ($r.boundary | en(["owner", "client"]; "owner")) as $b
+      | {
+          node_id: ($r.node_id | if type == "string" and test($re_nid) then . else null end),
+          name: ($r.name | code // "unnamed"),
+          crew: ($labels.crew // null),
+          role: ($r.role | code // "other"),
+          labels: $labels,
+          state: ($r.state | en(["joining", "ready", "paused", "draining", "gone", "bridge-only"]; "gone")),
+          contact: ($r.contact | en(["reported", "unreachable", "none"]; "none")),
+          boundary: $b,
+          quiet: null,
+          placement: {kind: (if $r["local"] == true then "local" else "ssh" end), provider: null},
+          versions: {
+            crewkit: (($rp.crewkit // ($r.versions | if type == "object" then .crewkit else null end)) | ver),
+            herdr: ((($rp.herdr | if type == "object" then .version else null end) // ($r.versions | if type == "object" then .herdr else null end)) | ver),
+            herdr_protocol: (($rp.herdr | if type == "object" then .protocol else null end) | proto)
+          },
+          limits: [],
+          spend: null,
+          report_at: ($r.report_at | ts),
+          agents: (if $r.state == "bridge-only"
+            then [{name: ($r.bridge | code // "unnamed"), kind: "unknown", role: "bridge", access: "unknown", status: ($r.probe | en($st; "unknown")), since: null}]
+            else ($rp.agents | if type == "array" then .[:256] else [] end)
+              | map(select(type == "object") | {name: (.name | code // "unnamed"), kind: "unknown", role: (.role | rolemap),
+                  access: (.access | en(["reader", "writer"]; "unknown")), status: (.status | en($st; "unknown")), since: null})
+            end),
+          outbox: []
+        } + (if $has_reach then {reach: {herdr_machine: (if $b == "client" then null else ($r.machine | code) end)}} else {} end);
+    def line:
+      . as $r | ($r.report | if type == "object" then . else {} end) as $rp | node as $n
+      | {n: $n,
+         age: (try ($now - ($n.report_at | fromdateiso8601)) catch null),
+         bridge: (if $n.state == "bridge-only" then ($r.probe | en($st + ["unreachable"]; "unknown"))
+                  else ($rp.bridge | if type == "object" then .status else null end | en($st + ["absent"]; "-")) end),
+         notes: ([ ($r.note | en(["pull timed out", "pull failed", "report too large", "report invalid", "report refused"]; empty)),
+                   ($rp.other_sessions | if type == "array" then [.[] | select(type == "object") | .name | select(type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\z"))] | .[:5] else [] end
+                     | if length > 0 then "other herdr sessions: " + join(",") else empty end),
+                   ($rp.push_gate | if . == "absent" then "push gate absent" elif . == "no-denylist" then "push gate has no denylist" else empty end) ])};
+    [ $rows[] | line ] as $lines
+    | ($lines | map(.n)) as $nodes
+    | {doc: {
+         schema: "crewkit.status/v1", generated_at: $now_iso,
+         registry: {id: $rid, holder: $holder, synced_at: (if $synced_iso == "" then null else $synced_iso end), reachable: $reachable, push_pending: $push_pending},
+         crews: [ $nodes | map(select(.crew != null and .node_id != null)) | group_by(.crew)[]
+                  | {name: .[0].crew,
+                     state: (if all(.[]; .state == "ready" and .contact == "reported") then "ready"
+                             elif any(.[]; .state == "ready" and .contact == "reported") then "partial" else "stopped" end),
+                     nodes: map(.node_id)} ],
+         nodes: $nodes,
+         services: [{id: "registry", health: (if $reachable and ($push_pending | not) then "ok" elif $reachable then "warn" else "fail" end), checked_at: $now_iso}]
+       },
+       table: [ $lines[] | [ .n.name, .n.role,
+           (if .n.contact == "unreachable" then "unreachable" else .n.state end),
+           (.age // "-"), (.n.versions.herdr // "-"),
+           (if .n.state == "bridge-only" then "-"
+            else "\(.n.agents | length) (\([.n.agents[] | select(.status == "working")] | length)w \([.n.agents[] | select(.status == "blocked")] | length)b)" end),
+           .bridge, (if (.notes | length) > 0 then .notes | join("; ") else "-" end) ] ] }'
+
+rows_json='[]'
+((${#rows[@]})) && rows_json=$(printf '%s\n' "${rows[@]}" | jq -sc .)
+out=$(jq -nc \
+  --argjson rows "$rows_json" --arg sts "$CK_HERDR_STATUSES" --argjson has_reach "$( ((has_reach)) && echo true || echo false)" \
+  --arg re_code "$(st_re "$_ck_re_code")" --arg re_ver "$re_ver" --arg re_proto "$(st_re "$_ck_re_proto")" --arg re_lkey "$(st_re "$_ck_re_lkey")" \
+  --arg re_nid '\An-[a-z2-7]{10}\z' --arg re_ts '\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z\z' \
+  --argjson now "$now" --arg now_iso "$now_iso" --arg rid "$rid" --arg holder "$holder_name" --arg synced_iso "$synced_iso" \
+  --argjson reachable "$( ((pull_ok)) && echo true || echo false)" --argjson push_pending "$push_pending" \
+  "$ST_DOC") || ck_die 1 "cannot build the status document (jq failed)"
+
+if ((want_json)); then
+  jq -c .doc <<< "$out"
+  exit 0
+fi
+
+# ---- text ----------------------------------------------------------------------------------------
+if ((!have_reg)); then
+  echo "no registry on this machine; only the bridge rows of the user settings"
+else
+  if [[ -z $synced ]]; then
+    sync_says='never synced'
+    ((pull_ok)) || sync_says='sync repo unreachable; never synced'
+  elif ((pull_ok)); then
+    sync_says="synced $(ck_age "$((now - synced))") ago"
+  else
+    sync_says="sync repo unreachable; last synced $(ck_age "$((now - synced))") ago"
+  fi
+  echo "registry $rid · $sync_says"
+  if ((no_keys)); then
+    echo "no report keys on this machine; showing synced state"
+  elif ((!is_holder)); then
+    echo "not the registry holder ($holder_name); showing synced state"
+  fi
+  ((!commit_failed)) || echo "the registry commit failed; the reports above are not stored"
+  ((!push_failed)) || echo "the push to the sync repo failed; the commit is kept and the next status pushes it"
+fi
+{
+  printf 'NODE\tROLE\tSTATE\tAGE\tHERDR\tAGENTS\tBRIDGE\tNOTES\n'
+  while IFS=$'\t' read -r c_name c_role c_state c_age c_herdr c_agents c_bridge c_notes; do
+    [[ $c_age == - ]] || c_age=$(ck_age "$c_age")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$c_name" "$c_role" "$c_state" "$c_age" "$c_herdr" "$c_agents" "$c_bridge" "$c_notes"
+  done < <(jq -r '.table[] | @tsv' <<< "$out")
+} | awk -F'\t' '
+  { for (i = 1; i <= NF; i++) if (length($i) > w[i]) w[i] = length($i); r[NR] = $0 }
+  END { for (n = 1; n <= NR; n++) { m = split(r[n], f, "\t"); l = ""
+          for (i = 1; i <= m; i++) l = l (i < m ? sprintf("%-" w[i] "s  ", f[i]) : f[i])
+          print l } }'
+exit 0

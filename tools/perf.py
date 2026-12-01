@@ -30,8 +30,13 @@ shared runners are noisier than a workstation. Scenarios:
                                wrapper's timeout (500 ms here) plus the kill, under timeout + 300 ms
   crewkit-node-report          crewkit node report with the stub herdr, three agents and a node
                                state: settings, sourcing the libraries, the herdr calls, one jq
+  crewkit-status-3-nodes       crewkit status on a hub with three nodes (its own, read directly,
+                               and two spokes, pulled over the stub ssh), the registry synced
+                               from a local bare repo
 
-Usage: tools/perf.py [--runs N]
+Usage: tools/perf.py [--runs N] [--only SCENARIO]
+  --only crewkit-status-3-nodes measures and checks that one scenario (its budget alone; the others
+  are not run).
 Exit 0 = every p95 within budget, 1 = over budget or budgets out of sync, 2 = usage.
 """
 import json
@@ -47,7 +52,7 @@ SCENARIOS = ["shared-index-150-notes", "changes-hook-absent-overhead", "install-
              "install-plugins-rerun", "settings-lookup", "settings-lookup-10", "lane-hygiene-clean",
              "land-batch-checks-one-pr", "pane-ask-read",
              "changes-hook-present-fast", "changes-hook-timeout",
-             "crewkit-node-report"]
+             "crewkit-node-report", "crewkit-status-3-nodes"]
 
 
 def p95(samples):
@@ -93,12 +98,15 @@ def timed(cmd, runs, **kw):
     return samples
 
 
-def measure(runs, n_trials=3):
+def measure(runs, n_trials=3, only=None):
     def bp(cmd, **kw):
         return best_p95([timed(cmd, runs, **kw) for _ in range(n_trials)])
 
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="crewkit-perf-"))
     out = {}
+    if only == "crewkit-status-3-nodes":
+        cmd, kw = crewkit_status(tmp)
+        return {only: bp(cmd, **kw)}
 
     sync = tmp / "sync" / "distilled"
     sync.mkdir(parents=True)
@@ -171,7 +179,85 @@ def measure(runs, n_trials=3):
     out["changes-hook-timeout"] = best_p95([timed(cmd, 5, **kw)])
     cmd, kw = node_report(tmp)
     out["crewkit-node-report"] = bp(cmd, **kw)
+    cmd, kw = crewkit_status(tmp)
+    out["crewkit-status-3-nodes"] = bp(cmd, **kw)
     return out
+
+
+def crewkit_status(tmp):
+    """crewkit status on a hub with three nodes: its own (read directly, with the stub herdr) and two
+    spokes (pulled over the stub ssh, with a report key each and a forced command that prints a canned
+    report). The registry is a local clone with a local bare repo as its remote."""
+    root = tmp / "st"
+    home, pstub, bindir = root / "home", root / "pstub", root / "bin"
+    state, reg, sync = home / ".local" / "state" / "crewkit", root / "registry", root / "sync.git"
+    sess = pstub / "herdr" / "local" / "default"
+    for d in (sess, bindir, state / "node", state / "registry" / "keys", home / ".claude", pstub / "hosts"):
+        d.mkdir(parents=True)
+    (bindir / "ssh").symlink_to(ROOT / "tests" / "stubs" / "ssh")
+    (bindir / "herdr").symlink_to(ROOT / "tests" / "stubs" / "herdr")
+    (sess / "default").touch()
+    panes = [{"pane_id": f"w1:p{i}", "workspace_id": "w1", "tab_id": "w1:t1", "agent": "claude", "name": n,
+              "agent_status": "idle", "tokens": {"role": r}, "cwd": "/work/project"}
+             for i, (n, r) in enumerate((("lead", "lead"), ("bridge", "bridge")), 1)]
+    (sess / "panes.json").write_text(json.dumps(panes))
+    (pstub / "herdr.log").touch()
+    (pstub / "ssh.log").touch()
+    rid = "r-aaaaaaaaaa"
+    ids = {"laptop": "n-laptopaaaa", "boxa": "n-boxaaaaaaa", "boxb": "n-boxbbbbbbb"}
+    (state / "node" / "default.json").write_text(json.dumps({
+        "schema": 1, "node_id": ids["laptop"], "registry_id": rid, "name": "laptop", "session": "default",
+        "join_token_sha256": "a" * 64, "lead": "w1:p1", "bridge": "w1:p2", "joined_at": "2026-10-27T00:00:00Z"}))
+    settings = ["---", f"state_dir: \"{state}\"", f"registry.dir: \"{reg}\"", f"registry.remote: \"{sync}\""]
+    settings_file = home / ".claude" / "crewkit.md"
+    settings_file.write_text("\n".join(settings + ["---", ""]))
+    env = dict(os.environ, HOME=str(home), PSTUB=str(pstub), PATH=f"{bindir}:{os.environ['PATH']}", CK_ROOT=str(ROOT),
+               GIT_AUTHOR_NAME="p", GIT_AUTHOR_EMAIL="p@example.com", GIT_COMMITTER_NAME="p", GIT_COMMITTER_EMAIL="p@example.com")
+    subprocess.run(["git", "init", "-q", "--bare", str(sync)], check=True, env=env)
+    records = {}
+
+    def record(name, report):
+        keep = {k: v for k, v in report.items() if k not in ("at", "join_token_sha256")}
+        records[name] = {"schema": 1, "node_id": ids[name], "name": name, "role": "hub" if name == "laptop" else "spoke",
+                         "labels": {"crew": "ev"}, "boundary": "owner", "state": "ready", "expires": None, "cap": None,
+                         "joined_at": "2026-10-27T00:00:00Z",
+                         "versions": {"crewkit": report["crewkit"], "herdr": report["herdr"]["version"]},
+                         "report": keep, "report_at": "2026-10-27T00:00:00Z"}
+
+    out = subprocess.run([str(ROOT / "bin" / "crewkit"), "node", "report", "--session", "default"], cwd=root,
+                         env=env, capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(f"crewkit-status-3-nodes scenario: the hub's own report fails: {out.stderr.strip()}")
+    record("laptop", json.loads(out.stdout))
+    for name in ("boxa", "boxb"):
+        host = pstub / "hosts" / name
+        (host / ".ssh").mkdir(parents=True)
+        key = state / "registry" / "keys" / ids[name]
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+        pub = " ".join(key.with_name(key.name + ".pub").read_text().split()[:2])
+        (host / ".ssh" / "authorized_keys").write_text(f'command="cat report.json" {pub}\n')
+        report = {"schema": 1, "node_id": ids[name], "name": name, "session": "default", "at": "2026-10-27T00:00:00Z",
+                  "crewkit": "0.1.0", "herdr": {"version": "0.9.5", "protocol": 22, "server_running": True},
+                  "platform": {"os": "linux", "arch": "arm64"}, "boot_start": "enabled", "push_gate": "installed",
+                  "bridge": {"name": "bridge", "status": "idle"},
+                  "agents": [{"pane_id": "w1:p1", "name": "lead", "status": "working", "role": "lead", "project": None, "access": "writer"},
+                             {"pane_id": "w1:p2", "name": "bridge", "status": "idle", "role": "bridge", "project": None, "access": "reader"}],
+                  "other_sessions": [], "join_token_sha256": "b" * 64}
+        (host / "report.json").write_text(json.dumps(report) + "\n")
+        record(name, report)
+        settings += [f"nodes.{name}.host: \"{name}\"", f"nodes.{name}.node_id: {ids[name]}"]
+    settings_file.write_text("\n".join(settings + ["---", ""]))
+    setup = ('source "$CK_ROOT/lib/settings.sh"; source "$CK_ROOT/libexec/ck/common.sh"; source "$CK_ROOT/libexec/ck/registry.sh"; '
+             'ck_reg_create "$1" "$2" "$3" || exit 1; shift 3; for r in "$@"; do ck_reg_node_put "$r" || exit 1; done; '
+             'ck_reg_commit fixture || exit 1; ck_reg_push || exit 1')
+    subprocess.run(["bash", "-c", setup, "_", str(reg), rid, ids["laptop"]] + [json.dumps(r) for r in records.values()],
+                   check=True, env=env, capture_output=True)
+    cmd = [str(ROOT / "bin" / "crewkit"), "status"]
+    # Once before timing: a fast failure must not be measured as a fast status.
+    r = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
+    if r.returncode != 0 or "unreachable" in r.stdout or r.stdout.count(" ready ") != 3:
+        raise SystemExit(f"crewkit-status-3-nodes scenario: the command does not show three ready nodes: {r.stdout.strip()} {r.stderr.strip()}")
+    return cmd, {"cwd": root, "env": env}
 
 
 def changes_hook(tmp, hangs):
@@ -259,17 +345,24 @@ def land_batch_dry_run(tmp):
 def main(argv):
     cfg = json.loads((ROOT / "perf-budgets.json").read_text())
     runs = int(cfg.get("runs", 20))
-    if argv[:1] == ["--runs"] and len(argv) == 2 and argv[1].isdigit():
-        runs = int(argv[1])
-    elif argv:
-        print(__doc__.strip(), file=sys.stderr)
-        return 2
+    only = None
+    rest = list(argv)
+    while rest:
+        if rest[0] == "--runs" and len(rest) >= 2 and rest[1].isdigit():
+            runs = int(rest[1])
+        elif rest[0] == "--only" and len(rest) >= 2 and rest[1] == "crewkit-status-3-nodes":
+            only = rest[1]
+        else:
+            print(__doc__.strip(), file=sys.stderr)
+            return 2
+        rest = rest[2:]
     factor = headroom(cfg, os.environ)
-    measured = measure(runs, trials(cfg))
-    for name in SCENARIOS:
+    measured = measure(runs, trials(cfg), only)
+    for name in (SCENARIOS if only is None else [only]):
         budget = cfg["budgets"].get(name, {}).get("p95_ms", "?")
         print(f"  {name:30} p95 {measured[name]:7.1f} ms   budget {budget} ms")
-    fails = over_budget(measured, cfg["budgets"], factor)
+    budgets = cfg["budgets"] if only is None else {k: v for k, v in cfg["budgets"].items() if k == only}
+    fails = over_budget(measured, budgets, factor)
     for f in fails:
         print(f"FAIL {f}")
     print(f"perf: best of {trials(cfg)} trials of {runs} runs, headroom x{factor}: " + ("over budget" if fails else "within budget"))

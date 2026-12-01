@@ -123,3 +123,103 @@ herdr_agent() {
     '. + [{pane_id: $p, workspace_id: ($p | split(":")[0]), tab_id: (($p | split(":")[0]) + ":t1"), agent: "claude", name: (if $n == "" then null else $n end), agent_status: $st, tokens: $t, cwd: "/work/project"}]' "$f" > "$f.new"
   mv "$f.new" "$f"
 }
+
+# ---- joined state for `crewkit status`, built directly (no join verb is called) ----
+# join_homebox and as_spoke are the names the join task will give real bodies to; until then they
+# build the state a join leaves behind:
+#   - the registry (registry.dir, with the sync repo $SYNC as its remote), one node file each for
+#     the hub node "laptop" (this machine, role hub) and the spoke "homebox", through ck_reg_node_put;
+#   - the hub's user settings: state_dir, registry.dir, registry.remote and nodes.homebox.host and
+#     nodes.homebox.node_id;
+#   - the hub's node state (<state_dir>/node/default.json) and a local herdr session with a lead and
+#     a bridge, so `crewkit node report` works on the hub;
+#   - a report key at <state_dir>/registry/keys/<node_id>, made with the local ssh-keygen;
+#   - the fake host's authorized_keys: that key, with a forced command that prints
+#     $PSTUB/hosts/<name>/report.json (fd_reply changes what it prints).
+# The directories are $BATS_TEST_TMPDIR/state (state_dir) and $BATS_TEST_TMPDIR/registry.
+FD_RID='r-aaaaaaaaaa'
+FD_LAPTOP='n-laptopaaaa'
+FD_HOMEBOX='n-homeboxaaa'
+
+# fd_lib ARGS...: run a function of the registry library in a new bash, with the test HOME's settings.
+fd_lib() {
+  bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; source "$1/libexec/ck/registry.sh"; shift; "$@"' _ "$TREE" "$@"
+}
+
+# fd_put NAME ID ROLE REPORT: write NAME's node file, the way a pull leaves it: the report without its
+# own time and token hash, and report_at the current $CK_NOW.
+fd_put() {
+  local rec at
+  at=$(jq -rn --argjson t "$CK_NOW" '$t | todate')
+  rec=$(jq -cn --arg id "$2" --arg name "$1" --arg role "$3" --arg at "$at" --argjson rep "$4" '
+    {schema: 1, node_id: $id, name: $name, role: $role, labels: {crew: "ev"}, boundary: "owner", state: "ready",
+     expires: null, cap: null, joined_at: "2026-10-27T00:00:00Z",
+     versions: {crewkit: $rep.crewkit, herdr: $rep.herdr.version},
+     report: ($rep | del(.at, .join_token_sha256)), report_at: $at}') || return 1
+  fd_lib ck_reg_node_put "$rec"
+}
+
+# fd_commit: commit what changed in the registry and push it to $SYNC.
+fd_commit() {
+  fd_lib ck_reg_commit "fixture" || return 1
+  fd_lib ck_reg_push
+}
+
+# fd_hub_init: the registry and the hub node "laptop".
+fd_hub_init() {
+  local sd=$BATS_TEST_TMPDIR/state r=$BATS_TEST_TMPDIR/registry rep
+  user_setting "state_dir: \"$sd\"" "registry.dir: \"$r\"" "registry.remote: \"$SYNC\""
+  mkdir -p "$sd/node"
+  herdr_session local default 1 1
+  herdr_agent local default w1:p1 lead working role=lead
+  herdr_agent local default w1:p2 bridge idle role=bridge
+  jq -cn --arg id "$FD_LAPTOP" --arg rid "$FD_RID" --arg t "$(printf 'a%.0s' {1..64})" \
+    '{schema: 1, node_id: $id, registry_id: $rid, name: "laptop", session: "default", join_token_sha256: $t,
+      lead: "w1:p1", bridge: "w1:p2", joined_at: "2026-10-27T00:00:00Z"}' > "$sd/node/default.json"
+  fd_lib ck_reg_create "$r" "$FD_RID" "$FD_LAPTOP" || return 1
+  rep=$("$TREE/bin/crewkit" node report --session default) || return 1
+  fd_put laptop "$FD_LAPTOP" hub "$rep"
+}
+
+# fd_remote NAME ID: a joined spoke: report key, fake host, node file, nodes.NAME.* settings. Not committed.
+fd_remote() {
+  local sd=$BATS_TEST_TMPDIR/state key home rep
+  key=$sd/registry/keys/$2
+  mkdir -p "${key%/*}"
+  ssh-keygen -q -t ed25519 -N '' -C test -f "$key" || return 1
+  fake_host "$1" Linux arm64
+  home=$PSTUB/hosts/$1
+  rep=$(jq -cn --arg id "$2" --arg name "$1" --arg at "$(jq -rn --argjson t "$CK_NOW" '$t | todate')" --arg t "$(printf 'b%.0s' {1..64})" '
+    {schema: 1, node_id: $id, name: $name, session: "default", at: $at, crewkit: "0.1.0",
+     herdr: {version: "0.9.5", protocol: 22, server_running: true}, platform: {os: "linux", arch: "arm64"},
+     boot_start: "enabled", push_gate: "installed", bridge: {name: "bridge", status: "idle"},
+     agents: [{pane_id: "w1:p1", name: "lead", status: "working", role: "lead", project: null, access: "writer"},
+              {pane_id: "w1:p2", name: "bridge", status: "idle", role: "bridge", project: null, access: "reader"}],
+     other_sessions: [{name: "scratch", running: true}], join_token_sha256: $t}') || return 1
+  printf '%s\n' "$rep" > "$home/report.json"
+  printf 'command="cat report.json" %s\n' "$(cut -d' ' -f1,2 "$key.pub")" > "$home/.ssh/authorized_keys"
+  user_setting "nodes.$1.host: \"$1\"" "nodes.$1.node_id: $2"
+  fd_put "$1" "$2" spoke "$rep"
+}
+
+# fd_reply NAME JSON: what NAME's forced command prints from now on.
+fd_reply() { printf '%s\n' "$2" > "$PSTUB/hosts/$1/report.json"; }
+
+join_homebox() {
+  [[ -f $BATS_TEST_TMPDIR/registry/registry.json ]] || fd_hub_init || return 1
+  fd_remote homebox "$FD_HOMEBOX" || return 1
+  fd_commit
+}
+
+# as_spoke: this machine becomes homebox. It has its own state_dir (the node state of homebox, no report
+# keys), a clone of the sync repo as its registry, and no nodes.* settings at all.
+as_spoke() {
+  local sp=$BATS_TEST_TMPDIR/spoke
+  mkdir -p "$sp/state/node"
+  jq -cn --arg id "$FD_HOMEBOX" --arg rid "$FD_RID" --arg t "$(printf 'b%.0s' {1..64})" \
+    '{schema: 1, node_id: $id, registry_id: $rid, name: "homebox", session: "default", join_token_sha256: $t,
+      lead: null, bridge: "bridge", joined_at: "2026-10-27T00:00:00Z"}' > "$sp/state/node/default.json"
+  git clone -q -b main "$SYNC" "$sp/registry" || return 1
+  printf -- '---\nstate_dir: "%s"\nregistry.dir: "%s"\nregistry.remote: "%s"\n---\n' "$sp/state" "$sp/registry" "$SYNC" > "$HOME/.claude/crewkit.md"
+  _CREW_FILES_FOR=''
+}
