@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   a:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@{SHA} # v7.0.1
       - uses: ./.github/actions/local
@@ -59,22 +59,22 @@ class CheckWorkflows(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_self_hosted_label_fails(self):
-        self.assertFails(GOOD.replace("runs-on: ubuntu-latest", "runs-on: self-hosted"), "runs-on")
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: self-hosted"), "runs-on")
 
     def test_self_hosted_in_a_flow_list_fails(self):
-        self.assertFails(GOOD.replace("runs-on: ubuntu-latest", "runs-on: [self-hosted, linux]"), "self-hosted")
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: [self-hosted, linux]"), "self-hosted")
 
     def test_self_hosted_in_a_block_list_fails(self):
         self.assertFails(GOOD.replace("- ubuntu-24.04-arm", "- self-hosted"), "self-hosted")
 
     def test_custom_label_fails(self):
-        self.assertFails(GOOD.replace("runs-on: ubuntu-latest", "runs-on: my-big-box"), "my-big-box")
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: my-big-box"), "my-big-box")
 
     def test_runner_group_fails(self):
-        self.assertFails(GOOD.replace("runs-on: ubuntu-latest", "runs-on:\n      group: private"), "group")
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on:\n      group: private"), "group")
 
     def test_inline_runner_group_fails(self):
-        self.assertFails(GOOD.replace("runs-on: ubuntu-latest", "runs-on: { group: private, labels: big }"), "group")
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: { group: private, labels: big }"), "group")
 
     def test_matrix_value_that_is_self_hosted_fails(self):
         self.assertFails(GOOD.replace("windows-2022", "self-hosted"), "self-hosted")
@@ -85,7 +85,7 @@ class CheckWorkflows(unittest.TestCase):
         self.assertFails(text, "build-farm")
 
     def test_unresolvable_expression_is_refused(self):
-        self.assertFails(GOOD.replace("runs-on: ubuntu-latest", "runs-on: ${{ inputs.runner }}"), "resolve")
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ${{ inputs.runner }}"), "resolve")
 
     def test_pull_request_target_fails_in_every_form(self):
         self.assertFails(GOOD.replace("  pull_request:", "  pull_request_target:"), "pull_request_target")
@@ -122,11 +122,11 @@ class CheckWorkflows(unittest.TestCase):
         on: [pull_request]
         jobs:
           linux:
-            runs-on: ubuntu-latest
+            runs-on: ubuntu-24.04
             steps:
               - run: true
           mac:
-            runs-on: macos-latest
+            runs-on: macos-15
             steps:
               - run: true
     """
@@ -150,8 +150,8 @@ class CheckWorkflows(unittest.TestCase):
         self.assertFails(self.guard(self.MAC, job="linux"), "github.event.repository.private")
 
     def test_guard_on_a_step_does_not_count(self):
-        text = self.MAC.replace("        runs-on: macos-latest\n            steps:\n              - run: true",
-                                "        runs-on: macos-latest\n            steps:\n              - run: true\n                if: ${{ !github.event.repository.private }}")
+        text = self.MAC.replace("        runs-on: macos-15\n            steps:\n              - run: true",
+                                "        runs-on: macos-15\n            steps:\n              - run: true\n                if: ${{ !github.event.repository.private }}")
         self.assertIn("    if:", text)
         self.assertFails(text, "github.event.repository.private")
 
@@ -163,7 +163,7 @@ class CheckWorkflows(unittest.TestCase):
         self.assertFails(GOOD.replace("    if: ${{ !github.event.repository.private }}\n", ""), "macos-14")
 
     def test_macos_in_a_block_list_without_the_guard_fails(self):
-        self.assertFails(self.MAC.replace("runs-on: macos-latest", "runs-on:\n              - macos-14"), "macos-14")
+        self.assertFails(self.MAC.replace("runs-on: macos-15", "runs-on:\n              - macos-14"), "macos-14")
 
     def test_linux_job_needs_no_guard(self):
         r = self.run_on(self.guard(self.MAC))
@@ -187,7 +187,7 @@ class CheckWorkflows(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("check_workflows", SCRIPT)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        lines = (textwrap.dedent(self.guard(self.MAC)) + '  "x":\n    runs-on: ubuntu-latest\n').splitlines()
+        lines = (textwrap.dedent(self.guard(self.MAC)) + '  "x":\n    runs-on: ubuntu-24.04\n').splitlines()
         with self.assertRaises(ValueError):
             mod.guarded_jobs(lines)
 
@@ -197,10 +197,39 @@ class CheckWorkflows(unittest.TestCase):
                                 "        os: [ubuntu-24.04]\n" + ("        include:\n" + item if item.startswith("          -") else item))
             self.assertFails(text, "can't follow")
 
+    def test_floating_ubuntu_label_fails_naming_file_and_line(self):
+        r = self.run_on(GOOD.replace("runs-on: ubuntu-24.04\n", "runs-on: ubuntu-latest\n", 1))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"ci\.yml:\d+: .*ubuntu-latest.*pin")
+
+    def test_floating_macos_label_fails_even_when_guarded(self):
+        self.assertFails(self.guard(self.MAC).replace("macos-15", "macos-latest"), "macos-latest")
+
+    def test_floating_windows_label_fails(self):
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: windows-latest", 1), "windows-latest")
+
+    def test_floating_label_in_a_flow_list_fails(self):
+        self.assertFails(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: [ubuntu-latest]", 1), "ubuntu-latest")
+
+    def test_floating_label_in_a_block_list_fails(self):
+        self.assertFails(GOOD.replace("- ubuntu-24.04-arm", "- ubuntu-latest"), "ubuntu-latest")
+
+    def test_floating_label_in_a_matrix_fails(self):
+        self.assertFails(GOOD.replace("windows-2022", "ubuntu-latest"), "ubuntu-latest")
+
+    def test_a_pinned_label_passes(self):
+        r = self.run_on(GOOD.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-22.04", 1))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_real_workflows_pass(self):
+        root = SCRIPT.parent.parent
+        r = subprocess.run([sys.executable, str(SCRIPT)], cwd=root, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_default_scans_github_workflows(self):
         d = pathlib.Path(tempfile.mkdtemp())
         (d / ".github" / "workflows").mkdir(parents=True)
-        (d / ".github" / "workflows" / "x.yaml").write_text(textwrap.dedent(GOOD).replace("ubuntu-latest", "self-hosted", 1))
+        (d / ".github" / "workflows" / "x.yaml").write_text(textwrap.dedent(GOOD).replace("ubuntu-24.04", "self-hosted", 1))
         r = subprocess.run([sys.executable, str(SCRIPT)], cwd=d, capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 

@@ -1,0 +1,18 @@
+tests.test_check_workflows, against the lint before it refused a floating -latest label (41 tests, 6 failed):
+FAIL test_floating_label_in_a_block_list_fails
+FAIL test_floating_label_in_a_flow_list_fails
+FAIL test_floating_label_in_a_matrix_fails
+FAIL test_floating_macos_label_fails_even_when_guarded
+FAIL test_floating_ubuntu_label_fails_naming_file_and_line
+FAIL test_floating_windows_label_fails
+(test_a_pinned_label_passes and test_the_real_workflows_pass passed: they hold on the old lint too, and keep the pin and the pinned workflows from being refused.)
+
+tests/stub-jq-loud.bats, against the stubs with their jq fallbacks (11 tests, 7 failed):
+not ok 1 stub gh: a broken comments filter exits non-zero and names the stub
+not ok 3 stub gh: a broken labels filter in pr view exits non-zero and names the stub
+not ok 5 stub gh: a broken runs filter exits non-zero and names the stub
+not ok 6 stub-gh: a broken pr list filter exits non-zero and names the stub
+not ok 8 herdr stub: a broken pane-exists filter in agent start exits non-zero and names the stub
+not ok 9 herdr stub: a broken pane-exists filter in report-metadata exits non-zero and names the stub
+not ok 10 herdr stub: a broken token-count filter exits non-zero and names the stub
+(tests 2, 4, 7 and 11 passed: missing data still gets its fallback, and a missing pane is still pane_not_found.)
