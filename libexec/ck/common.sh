@@ -15,8 +15,9 @@
 #   ck_age SECONDS              0s, 59s, 1m, 2h, 2d
 #   ck_sq STRING                POSIX single-quoted
 #   ck_state_dir                the state_dir setting, ~ expanded, created mode 700, printed
-#   ck_lock NAME / ck_unlock NAME   a lock under <state_dir>/locks; a dead holder's lock is taken
-#                               over (a symlink to the holder's pid), otherwise wait lock_wait_seconds (30), then exit 75
+#   ck_lock NAME / ck_unlock NAME   an flock lock under <state_dir>/locks (NAME.flock, held on a
+#                               descriptor, released by the kernel when its holder dies); waits
+#                               lock_wait_seconds (30), then exit 75; needs flock (78 without)
 #   ck_name_ok NAME             a codename: ^[a-z][a-z0-9-]{0,31}$
 #   ck_label_ok KEY=VALUE       a herdr token: dot-free key, plain value
 #   CK_PUSH_GATE_REL            the push gate's script, relative to the tree (CK_ROOT)
@@ -103,7 +104,7 @@ ck_sq() { local q="'\\''"; printf "'%s'" "${1//\'/$q}"; }
 
 ck_state_dir() {
   local d
-  d=$(crew_setting state_dir "$HOME/.local/state/crewkit")
+  d=$(crew_setting state_dir "$HOME/.local/state/crewkit") || ck_die 1 "cannot read the state_dir setting"
   # shellcheck disable=SC2088  # the literal text ~/ is what is matched
   case $d in
     '~') d=$HOME ;;
@@ -118,70 +119,67 @@ ck_state_dir() {
   printf '%s\n' "$d"
 }
 
-# A pid is alive if kill -0 says so, or ps still lists it (kill -0 fails on another user's
-# process). Anything but digits is not a pid.
-ck_pid_alive() {
-  local LC_ALL=C
-  [[ ${1-} =~ ^[1-9][0-9]*$ ]] || return 1
-  kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
-}
-
-# ck_lock NAME: take <state_dir>/locks/NAME.lock, a symlink whose target is our pid. `ln -s`
-# creates it atomically with its content, so a lock is never without its pid. A dead holder's lock
-# is removed only while holding the reap mutex (NAME.reap, a directory), after reading the link
-# again and finding the same dead pid; then the loop retries. A link that cannot be read (it
-# vanished) is never reaped: an empty read is not a dead pid. Any other lock is waited for,
-# lock_wait_seconds (30), then exit 75. Pid reuse between the liveness check and the re-read, and
-# the clearing of a stale reap mutex, can in theory still let two holders in. Pid reuse needs a
-# holder to die and its pid to be reused between the check and the re-read; the reap-mutex case
-# needs a reaper to crash, and a fresh mutex to replace the stale one before it is cleared. A link
-# with an empty target (crewkit never makes one) is never reaped, and waits out to exit 75.
+# ck_lock NAME: take <state_dir>/locks/NAME.flock, an flock(1) lock on a file we hold open on a
+# descriptor bash picks (`exec {fd}>>file`; CK_LOCK_FD[NAME] remembers it).
+# The kernel decides who holds it, so exclusivity does not depend on mkdir or ln: on one CI image
+# /usr/bin/mkdir was uutils coreutils, whose `mkdir DIR` exited 0 for several racing callers, and
+# the old mkdir reap mutex and `ln -s` lock let two holders in. The kernel also drops the lock when
+# its holder dies, so there is nothing to reap. The wait is `flock -x -w lock_wait_seconds` (30),
+# or `-n` when that is 0; any failure to get it is exit 75, "held by another process". Only the
+# short forms both util-linux's and Homebrew's flock take are used: -x, -n, -u and -w with whole
+# seconds, on an fd. flock is a declared dependency (docs/install.md); without it: exit 78.
+# A child that inherits the descriptor shares the open file description, so closing it in the
+# holder would not release the lock: ck_unlock runs `flock -u` first, which releases it for every
+# sharer. If a holder crashes while a long-lived child still has the descriptor, the lock stays
+# held until that child exits (bash cannot open a descriptor close-on-exec). Call ck_lock and
+# ck_unlock in the same shell, not in a subshell: the descriptor belongs to the process that opened it.
+# The NAME.lock symlinks, NAME.reap and NAME.lock directories of earlier versions are ignored and
+# never touched: an old and a new crewkit do not exclude each other during an upgrade. Anything at
+# NAME.flock that exists and is not a regular file (a directory, a symlink, a FIFO that would block the
+# open for ever) is refused (78) and never opened. The locks directory is made mode 700 when ck_lock
+# creates it. Limit: the check and the open are two steps, so a symlink planted between them by someone
+# who can write the locks directory (only you, with mode 700) would be followed.
+declare -gA CK_LOCK_FD
+# The open and the close are `exec {fd}>>file` and `exec {fd}>&-` with NO redirection around them
+# and no fixed fd number: bash saves a descriptor it redirects (a `2>/dev/null` on a group, say) onto
+# the first free one from 10 up and closes that copy afterwards, which closed an `exec 10>>file` made
+# inside it. A redirection on `exec` itself would also stay in force. So bash picks the descriptor.
 ck_lock() {
-  local LC_ALL=C name=${1-} dir wait lock reap pid start=$SECONDS
+  local LC_ALL=C name=${1-} dir wait lock fd
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || ck_die 64 "bad lock name: $name"
+  command -v flock >/dev/null 2>&1 || ck_die 78 "flock is required (util-linux flock, or brew install flock)"
   dir=$(ck_state_dir) || exit $?
   dir=$dir/locks
-  mkdir -p "$dir" || ck_die 1 "cannot create $dir"
-  wait=$(crew_setting lock_wait_seconds 30)
+  if [[ ! -d $dir ]]; then
+    { mkdir -p "$dir" && chmod 700 "$dir"; } || ck_die 1 "cannot create $dir"
+  fi
+  wait=$(crew_setting lock_wait_seconds 30) || ck_die 1 "cannot read the lock_wait_seconds setting"
   [[ $wait =~ ^[0-9]+$ ]] || ck_die 78 "lock_wait_seconds must be a whole number: $wait"
-  lock=$dir/$name.lock reap=$dir/$name.reap
-  while :; do
-    # ln -s into an existing directory succeeds inside it: refuse one (a leftover of the old
-    # mkdir-style lock), never delete it.
-    [[ -d $lock && ! -L $lock ]] && ck_die 78 "$lock is a directory, not a crewkit lock: remove it once nothing holds it"
-    # -n: a symlink to a directory at the lock path is a link to replace, never one to follow.
-    ln -sn "$$" "$lock" 2>/dev/null && return 0
-    if [[ ! -e $lock && ! -L $lock ]]; then
-      # Not there, yet it could not be made: released in between, or the directory is unusable.
-      ((SECONDS - start <= wait)) || ck_die 1 "cannot create the lock $lock"
-      sleep 0.05
-      continue
-    fi
-    pid=$(readlink "$lock" 2>/dev/null || true)
-    if [[ -n $pid && -L $lock ]] && ! ck_pid_alive "$pid"; then
-      if mkdir "$reap" 2>/dev/null; then
-        if [[ $(readlink "$lock" 2>/dev/null || true) == "$pid" ]]; then rm -f "$lock"; fi
-        rmdir "$reap" 2>/dev/null || true
-        continue
-      else
-        # A reaper died inside its few milliseconds: clear its mutex once it is over a minute old.
-        # The age test and the rmdir are separate steps, so in a narrow window this can remove a
-        # fresh mutex that replaced the stale one; that needs a reaper to have crashed first.
-        find "$reap" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true
-      fi
-    fi
-    ((SECONDS - start <= wait)) || ck_die 75 "lock $name is held (pid ${pid:-unknown}; $lock); waited ${wait}s"
-    sleep 0.2
-  done
+  lock=$dir/$name.flock
+  if [[ -L $lock || ( -e $lock && ! -f $lock ) ]]; then
+    ck_die 78 "$lock is not a regular file, so not a crewkit lock file: remove it once nothing holds it"
+  fi
+  exec {fd}>>"$lock" || ck_die 1 "cannot open the lock file $lock"
+  if ((wait == 0)); then
+    flock -x -n "$fd" 2>/dev/null || { exec {fd}>&-; ck_die 75 "lock $name is held by another process ($lock); waited 0s"; }
+  else
+    flock -x -w "$wait" "$fd" 2>/dev/null || { exec {fd}>&-; ck_die 75 "lock $name is held by another process ($lock); waited ${wait}s"; }
+  fi
+  CK_LOCK_FD[$name]=$fd
+  return 0
 }
 
-# ck_unlock NAME: release a lock, only if it is ours.
+# ck_unlock NAME: release a lock, only if this process took it (and has not released it).
 ck_unlock() {
-  local LC_ALL=C lock
+  local LC_ALL=C fd
   [[ ${1-} =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || ck_die 64 "bad lock name: ${1-}"
-  lock=$(ck_state_dir) || exit $?
-  lock=$lock/locks/$1.lock
-  if [[ -L $lock && $(readlink "$lock" 2>/dev/null || true) == "$$" ]]; then rm -f "$lock"; fi
+  ck_state_dir >/dev/null || exit $?
+  fd=${CK_LOCK_FD[$1]-}
+  [[ $fd =~ ^[0-9]+$ ]] || return 0
+  # -u first: a child that inherited the descriptor shares the lock, and closing ours would not free it.
+  flock -u "$fd" 2>/dev/null || true
+  exec {fd}>&-
+  unset "CK_LOCK_FD[$1]"
   return 0
 }
 

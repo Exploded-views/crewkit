@@ -1,0 +1,3 @@
+not ok gh-write stops (1) when the campaign_dir read fails, and posts nothing
+not ok records: a failed review.verdict_dir read stops the lander (1), and nothing lands
+2 failing (1 each in tests/gh-write.bats and tests/land-batch.bats). Against the old code gh-write took an empty campaign path and went on to post, and the lander took an empty verdict directory in records mode; neither exited 1.

@@ -11,6 +11,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Changed
 
+- `ck_lock` and `ck_unlock` (`libexec/ck/common.sh`) now use `flock` on `<state_dir>/locks/NAME.flock` instead of an `ln -s` symlink with a `mkdir` reap mutex, because `mkdir` in uutils coreutils exited 0 for several racing callers and let two holders in. `flock` is required (exit 78 without it; on a Mac, `brew install flock`). A crewkit from before this change and one from after it do not exclude each other, so stop long-running crewkit processes (the holder) before upgrading; the old `NAME.lock` and `NAME.reap` files are ignored and can be deleted. The locks directory is made mode 700 when it is created.
 - `docs/push-gate.md`: states the no-bypass hook's `git config` read rule (a read flag counts only when every word before it after `config` is a known no-argument option written in full, and never after `set`, `add` or `replace-all`; otherwise a hook key with a value after it is refused).
 - `pins/herdr.env` moves the herdr pin to the Exploded-views fork release `v0.9.5-ev.3` (new per-target sha256 values; `HERDR_VERSION` stays 0.9.5).
 - `tools/export.py`: the refusal hint for a short `<repo>#N` reference names every repo on the public list, built from it. A `herdr#N` short reference passes the check (the check exempts a repo by name, whatever the owner), and the private-repos list can't catch a private repo that shares a public repo's name.

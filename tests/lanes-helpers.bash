@@ -45,6 +45,14 @@ settings() {
   { echo ---; printf '%s\n' "$@"; echo ---; } > "$MAIN/.claude/crewkit.md"
 }
 
+# fail_awk KEY: an awk in $BATS_TEST_TMPDIR/failawk that fails only for a settings lookup of KEY
+# (crew_setting calls awk -v k=KEY ...); a test puts that directory first on PATH for one command.
+fail_awk() {
+  mkdir -p "$BATS_TEST_TMPDIR/failawk"
+  printf '#!/bin/sh\ncase "$*" in *k=%s\\ *) exit 1 ;; esac\nexec "%s" "$@"\n' "$1" "$(command -v awk)" > "$BATS_TEST_TMPDIR/failawk/awk"
+  chmod +x "$BATS_TEST_TMPDIR/failawk/awk"
+}
+
 none() {
   if grep "$@" >/dev/null; then
     echo "unexpected match: grep $*" >&2

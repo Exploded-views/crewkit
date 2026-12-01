@@ -1,0 +1,11 @@
+not ok lane-state stops (1) when the campaign_dir read fails, and writes nothing under the default dir
+not ok lane-state stops (1) when the lock_wait_seconds read fails, and takes no lock
+not ok lane-verdict stops (1) when the state_dir read fails, and writes no record
+not ok lane-verdict stops (1) when the review.verdict_dir read fails, and writes nothing under the default dir
+not ok lane-land stops (1) when the state_dir read fails, and takes no lock under the default dir
+not ok lane-land stops (1) when the lock_wait_seconds read fails, and takes no lock
+not ok gh-write stops (1) when the state_dir read fails, and posts nothing
+not ok gh-write stops (1) when the lock_wait_seconds read fails, and takes no lock
+not ok a failed state_dir read stops the lander (1) before any state or lock is made
+not ok a failed read of a setting status checks is exit 1 naming the key, not a config error (78)
+10 failing (2 each in tests/lane-state.bats, tests/lane-verdict.bats, tests/lane-land.bats, tests/gh-write.bats; 1 each in tests/land-batch.bats and tests/crewkit-status.bats); the test that sourcing settings.sh under set -e survives a failed permission check passes on the old code and is held by a mutant.

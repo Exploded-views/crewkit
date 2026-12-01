@@ -12,8 +12,9 @@ It needs no admin rights and writes no org-managed settings.
 - Claude Code (`claude`) on your `PATH`.
 - `bash`, `curl`, `tar` and `sha256sum` (or `shasum` on macOS).
 - For the crew-orchestrator landers only: bash 4.4 or later (stock macOS bash is 3.2, so on a
-  Mac run `brew install bash`), plus `gh`, `git`, `jq` and `flock`. The installer itself doesn't
-  need them.
+  Mac run `brew install bash`), plus `gh`, `git`, `jq` and `flock` (on a Mac, `brew install flock`).
+  The installer itself doesn't need them. `crewkit`'s own locks (`ck_lock`) also need `flock`: they
+  exit 78 naming it when it is missing.
 - For claude-memsync: a private git repo for your memory, and the details its bootstrap asks
   for (see claude-memsync's own docs).
 
