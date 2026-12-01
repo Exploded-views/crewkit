@@ -92,13 +92,13 @@ fi
 
 # ---- settings, once, before any pull -----------------------------------------------------------
 sd=$(ck_state_dir) || exit $?
-t=$(crew_setting registry.report_timeout_seconds 10)
+t=$(crew_setting registry.report_timeout_seconds 10) || ck_die 1 "cannot read the registry.report_timeout_seconds setting"
 if [[ ! $t =~ ^[0-9]{1,4}$ ]] || ((10#$t < 1 || 10#$t > 3600)); then
   ck_die 78 "registry.report_timeout_seconds must be a whole number from 1 to 3600: $t"
 fi
-sm=$(crew_setting registry.sync_min_seconds 300)
+sm=$(crew_setting registry.sync_min_seconds 300) || ck_die 1 "cannot read the registry.sync_min_seconds setting"
 [[ $sm =~ ^[0-9]+$ ]] || ck_die 78 "registry.sync_min_seconds must be a whole number: $sm"
-lw=$(crew_setting lock_wait_seconds 30)
+lw=$(crew_setting lock_wait_seconds 30) || ck_die 1 "cannot read the lock_wait_seconds setting"
 [[ $lw =~ ^[0-9]+$ ]] || ck_die 78 "lock_wait_seconds must be a whole number: $lw"
 bound=$((3 * 10#$t))
 
@@ -140,6 +140,7 @@ if ((have_reg)); then
     ck_lock status
     locked=1
   fi
+  # This pull's stderr is discarded: on a spoke the check at the top (lock_wait_seconds) is what names a failed read.
   if ck_reg_pull > /dev/null 2>&1; then pull_ok=1; fi
   if compgen -G "$regdir/nodes/n-*.json" > /dev/null; then
     recs=$(jq -sc '[ .[] | select(type == "object" and (.node_id | type == "string" and test("\\An-[a-z2-7]{10}\\z"))

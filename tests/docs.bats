@@ -75,3 +75,90 @@ bare_waits() {
   run bare_waits "$BATS_TEST_TMPDIR/s"
   [ -z "$output" ]
 }
+
+# In a bash ANSI-C quoted string, a u or U escape is the character in a UTF-8 locale, but can
+# stay the backslash text without one (the Linux container), so a test of bad text then sends
+# plain ASCII. u_escapes FILE...: "file:line: why" for each line with such an escape. Every
+# dollar-quote opening outside a comment is read on its own up to its closing quote (over later
+# lines too), so a stray one, as at the end of a quoted regex, can't hide the next. Escapes are
+# read in pairs, so two backslashes before a u are a literal backslash. A trailing comment counts
+# as one only when the quoting before it on its line reads cleanly; otherwise it is reported.
+u_escapes() {
+  python3 - "$@" <<'PY'
+import re, sys
+ansi = r"\$\x27(?:\\.|[^\x27\\])*"
+# From the start of a line to a comment's "#": whole quoted strings and other code, then "#".
+comment = re.compile(
+    r"(?:" + ansi + r"\x27|\$\$|\x27[^\x27]*\x27|\x22(?:\\.|\$(?!\()|[^\x22\\$`])*\x22"
+    r"|\\.|\$(?!\x27)|[^\x27\x22\\$#]|(?<=[^ \t;&|()])#)*(?<![^ \t;&|()])#")
+string = re.compile(ansi, re.S)
+for path in sys.argv[1:]:
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        text = f.read()
+    found = set()
+    for opening in re.finditer(r"(?=\$\x27)", text):
+        at = opening.start()
+        start = text.rfind("\n", 0, at) + 1
+        c = comment.match(text[start:].split("\n", 1)[0])
+        if c and c.end() <= at - start:
+            continue
+        for e in re.finditer(r"\\(.)", string.match(text, at).group()[2:], re.S):
+            if e.group(1) in ("u", "U"):
+                found.add(text.count("\n", 0, at + 2 + e.start()) + 1)
+    for line in sorted(found):
+        print(f"{path}:{line}: a u or U escape in a dollar-quoted string; use hex bytes (docs/testing.md)")
+PY
+}
+
+@test "no bats file has a u or U escape in a dollar-single-quoted string (spell the bytes in hex)" {
+  run u_escapes "$REPO"/tests/*.bats
+  printf '%s\n' "$output"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+# The sample lines are put together from d, q and b, so this file passes its own lint.
+@test "the u-escape lint reports the file and line of every form of the escape" {
+  local d='$' q="'" b='\' f="$BATS_TEST_TMPDIR/bad.bats" s n want=""
+  s=$d$q
+  { printf '%s\n' \
+      "x=${s}${b}u202e$q" \
+      "  x=${s}abc${b}U0001F600def$q" \
+      "printf %s ${s}a$q ${s}b${b}u200b$q" \
+      "for bad in ${s}${b}xe2$q ${s}${b}u2028$q ${s}z$q; do" \
+      "x=${s}it${b}${q}s ${b}u00e9$q" \
+      "x=${s}${b}${b}${b}u00e9$q" \
+      "grep ${q}a$d$q f; y=${s}${b}u00e9$q" \
+      "x=${s}a # ${b}u00e9$q" \
+      "echo \"# not a comment\" ${s}${b}u00e9$q" \
+      "echo ${d}{#x} $d# a#b ${s}${b}u00e9$q" \
+      "x=\"$d(echo \"a # b\")\"; y=${s}${b}u00e9$q" \
+      "x=${s}${b}u00e9$q # a trailing comment"
+    # a string over two lines: the line named is the escape's
+    printf '%s\n' "x=${s}first" "  ${b}u00e9 second$q"
+  } > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12 14; do want+="$f:$n"$'\n'; done
+  [ "$(printf '%s\n' "$output" | cut -d: -f1,2)" = "${want%$'\n'}" ]
+}
+
+@test "the u-escape lint passes comments, a literal backslash before u, hex bytes and other quotes" {
+  local d='$' q="'" b='\' f="$BATS_TEST_TMPDIR/good.bats" s
+  s=$d$q
+  printf '%s\n' \
+    "# Bytes, not ${s}${b}uHHHH$q: that means the character only in a UTF-8 locale" \
+    "  # ${s}${b}U0001F600$q" \
+    "true  # never ${s}${b}u202e$q" \
+    "true;# never ${s}${b}u202e$q" \
+    "x=${q}a$q \"b\" ${s}c$q # never ${s}${b}u202e$q" \
+    "x=${s}${b}${b}u202e$q" \
+    "x=${s}${b}${b}${b}${b}U0001F600$q" \
+    "x=${s}a${b}xe2${b}x80${b}xaeb$q" \
+    "x=${q}${b}u202e$q y=\"${b}u202e\"" \
+    "x=${s}a${b}n$q; printf ${q}${b}u202e$q" \
+    "grep ${q}^$d$q f" > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

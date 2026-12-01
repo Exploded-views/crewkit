@@ -30,6 +30,21 @@
       "name": "ignored names not trimmed",
       "old": "  _n=${_n#\"${_n%%[![:space:]]*}\"}; _n=${_n%\"${_n##*[![:space:]]}\"}",
       "new": "  :"
+    },
+    {
+      "name": "a failed campaign_dir read goes on with an empty campaign path",
+      "old": "campaign=$(crew_setting campaign_dir \"$HOME/.local/state/crewkit/campaign\") || exit 1",
+      "new": "campaign=$(crew_setting campaign_dir \"$HOME/.local/state/crewkit/campaign\")"
+    },
+    {
+      "name": "a failed state_dir read goes on with an empty directory",
+      "old": "state_dir=$(crew_setting state_dir \"$HOME/.local/state/crewkit\") || exit 1",
+      "new": "state_dir=$(crew_setting state_dir \"$HOME/.local/state/crewkit\")"
+    },
+    {
+      "name": "a failed lock_wait_seconds read goes on with an empty wait",
+      "old": "wait_s=$(crew_setting lock_wait_seconds 3600) || exit 1",
+      "new": "wait_s=$(crew_setting lock_wait_seconds 3600)"
     }
   ]
 }
