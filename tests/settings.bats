@@ -399,3 +399,61 @@ file" ]
     cmp "$REPO/lib/settings.sh" "$REPO/plugins/$c/lib/settings.sh"
   done
 }
+
+# ---- a failed read is an error, never the default ----------------------------------------------
+
+# fake_tool NAME BODY: a stand-in for NAME (a sh script with BODY) in a directory a test puts first
+# on PATH inside the bash -c it runs.
+fake_tool() {
+  mkdir -p "$BATS_TEST_TMPDIR/fake"
+  printf '#!/bin/sh\n%s\n' "$2" > "$BATS_TEST_TMPDIR/fake/$1"
+  chmod +x "$BATS_TEST_TMPDIR/fake/$1"
+}
+
+@test "crew_setting fails closed when the awk read fails: a message on stderr, no default on stdout" {
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  fake_tool awk 'exit 1'
+  run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
+}
+
+@test "crew_setting fails closed when the awk read is killed by a signal" {
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  fake_tool awk 'kill -9 $$'
+  run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
+}
+
+@test "crew_setting fails closed when the permission check of the settings files fails" {
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  fake_tool find 'exit 1'
+  run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; crew_setting poll_seconds dflt 2>'$BATS_TEST_TMPDIR/err'"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
+}
+
+@test "crew_keys says so when the permission check of the settings files fails" {
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  fake_tool find 'exit 1'
+  run bash -c "export PATH='$BATS_TEST_TMPDIR/fake':\$PATH; source '$REPO/lib/settings.sh'; crew_keys '' 2>'$BATS_TEST_TMPDIR/err'"
+  [ -z "$output" ]
+  grep -q 'crewkit: cannot read settings' "$BATS_TEST_TMPDIR/err"
+}
+
+@test "an absent or an insecure settings file is policy, not a read failure: the default, exit 0" {
+  # no user file at all
+  lookup crew_setting poll_seconds dflt
+  [ "$status" -eq 0 ]
+  [ "$output" = dflt ]
+  # a world-writable user file is skipped
+  file "$HOME/.claude/crewkit.md" "poll_seconds: 3"
+  chmod 666 "$HOME/.claude/crewkit.md"
+  run bash -c "exec 2>/dev/null; source '$REPO/lib/settings.sh'; crew_setting poll_seconds dflt"
+  [ "$status" -eq 0 ]
+  [ "$output" = dflt ]
+}

@@ -485,6 +485,45 @@ EOS
   PATH="$BATS_TEST_TMPDIR/slowrm:$PATH" race_rounds 12 4
 }
 
+# fail_awk KEY: an awk first on PATH (once a test prefixes PATH) that fails only for a lookup of KEY.
+fail_awk() {
+  mkdir -p "$BATS_TEST_TMPDIR/failawk"
+  printf '#!/bin/sh\ncase "$*" in *k=%s\\ *) exit 1 ;; esac\nexec "%s" "$@"\n' "$1" "$(command -v awk)" > "$BATS_TEST_TMPDIR/failawk/awk"
+  chmod +x "$BATS_TEST_TMPDIR/failawk/awk"
+}
+
+@test "ck_state_dir stops when the state_dir read fails, and creates nothing under the default state dir" {
+  ck_lib
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state"
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_state_dir
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read the state_dir setting"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  [ ! -e "$BATS_TEST_TMPDIR/state" ]
+}
+
+@test "ck_lock stops when the state_dir read fails, and creates no lock under the default state dir" {
+  ck_lib
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state" "lock_wait_seconds: 5"
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_lock x
+  [ "$status" -eq 1 ]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.lock" ]
+}
+
+@test "ck_lock stops when the lock_wait_seconds read fails, and takes no lock" {
+  ck_lib
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state" "lock_wait_seconds: 5"
+  fail_awk lock_wait_seconds
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_lock x
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read the lock_wait_seconds setting"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.lock" ]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+}
+
 @test "ck_lock refuses a directory at the lock path and creates nothing inside it" {
   ck_lib
   local s="$BATS_TEST_TMPDIR/state"
