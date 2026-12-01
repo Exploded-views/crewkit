@@ -288,10 +288,12 @@ mk_five() { mk_root a.bats=60 b.bats=50 c.bats=40 d.bats=30 e.bats=20; }
   mk_five
   run python3 -I "$TOOL" --root "$R" files --extra 2=60 2/2
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'b.bats\ne.bats')" ]
+  [ "$output" = "$(printf 'c.bats\nd.bats')" ]
   run python3 -I "$TOOL" --root "$R" totals --extra 1=30 --extra 2=30 2
   [ "$status" -eq 0 ]
-  [ "${lines[2]}" = "largest: 130s" ]
+  [ "${lines[0]}" = "shard 1/2: 140s (3 files)" ]
+  [ "${lines[1]}" = "shard 2/2: 120s (2 files)" ]
+  [ "${lines[2]}" = "largest: 140s" ]
 }
 
 @test "without --extra the output is exactly what it was" {
@@ -315,6 +317,8 @@ mk_five() { mk_root a.bats=60 b.bats=50 c.bats=40 d.bats=30 e.bats=20; }
     run python3 -I "$TOOL" --root "$R" files 1/2 --extra $bad
     [ "$status" -eq 64 ] || { echo "--extra '$bad' gave $status"; return 1; }
   done
+  run python3 -I "$TOOL" --root "$R" files 1/2 --extra "1=$(printf '9%.0s' $(seq 1 400))"
+  [ "$status" -eq 64 ]
   run python3 -I "$TOOL" --root "$R" files 1/2 --extra
   [ "$status" -eq 64 ]
   run python3 -I "$TOOL" --root "$R" totals 2 --extra 3=5
@@ -394,6 +398,23 @@ mk_run_root() {
   run tests/run.sh --shard 2/2
   [ "$status" -eq 0 ]
   [ "$(grep '\.bats$' "$BATS_TEST_TMPDIR/ran" | sed 's|.*/||' | sort | tr '\n' ' ')" = "a.bats c.bats d.bats " ]
+}
+
+@test "run.sh --shard: a shard whose extra work fills it gets no bats files, passes and runs nothing" {
+  mk_run_root
+  # 500s of extra work on shard 1 against 200s of bats files: the files all go to shard 2
+  printf '{"tests": {"1": 500}}\n' > "$R/tests/shard-extra.json"
+  cd "$R"
+  run tests/run.sh --shard 1/2
+  [ "$status" -eq 0 ]
+  [[ $output == *"no bats files"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  run tests/run.sh --shard 2/2
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '\.bats$' "$BATS_TEST_TMPDIR/ran")" -eq 5 ]
+  # a shard with no files and no extra of its own is still refused
+  run tests/run.sh --shard 7/7
+  [ "$status" -eq 64 ]
 }
 
 @test "run.sh --shard with no extra table splits as before" {

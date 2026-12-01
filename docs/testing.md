@@ -410,6 +410,17 @@ carries them because the job passes `--timing`); a Mac's times differ a lot. Tim
 `time tests/run.sh tests/NEW.bats` on a Linux runner or the Linux gate. `python3 tools/bats-shards.py
 totals 4` shows each shard's seconds.
 
+Shard 1 also does work that is not a bats file: in the `tests` job the Python unit tests and
+`tools/perf.py`, in the coverage.py run the Python unit tests under coverage. `tests/shard-extra.json` holds
+that time, in seconds, for each job (`{"tests": {"1": 330}, "coverage-py": {"1": 650}}`), and
+`tests/run.sh --shard` and `tools/coverage-py.sh --shard` start that shard with it (`--extra K=SECONDS` of
+`tools/bats-shards.py`), so the bats files go to the other shards until the totals are even. When the extra is
+longer than an even share, the shard gets no bats files and only does its extra work. To refresh it, read the
+durations of a CI run's four shards for the job and set the extra to the shard 1 duration minus the mean of the
+other three, in seconds, rounded (the first values are 10.1 against 4.2, 4.2 and 5.5 minutes, and 17.9 against
+6.7, 6.0 and 8.4); `python3 tools/bats-shards.py check` validates the file, and `totals 4 --extra 1=SECONDS`
+shows the split. A shard that other jobs use without extra work (the kcov shards) passes none.
+
 The kcov shards need the derived image (git, jq, procps, openssh-client), built from a dated Debian
 snapshot, which has timed out and stalled. So the recipe gives apt retries and timeouts, the hosted job
 tries the build three times with a limit of its own, and keeps the built image in the Actions cache (keyed by

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """bats-shards.py: split tests/*.bats into N groups by measured file time.
 
-    tools/bats-shards.py [--root DIR] files K/N   # the bats files of shard K of N, one per line
-    tools/bats-shards.py [--root DIR] totals N    # each shard's seconds, then the largest
-    tools/bats-shards.py [--root DIR] check       # tests/bats-times.json names exactly tests/*.bats
+    tools/bats-shards.py [--root DIR] files K/N [--extra K=SECONDS]...  # the bats files of shard K of N, one per line
+    tools/bats-shards.py [--root DIR] totals N [--extra K=SECONDS]...   # each shard's seconds, then the largest
+    tools/bats-shards.py [--root DIR] check       # the tables name exactly tests/*.bats and are well formed
+    tools/bats-shards.py [--root DIR] extra MODE  # MODE's rows of tests/shard-extra.json, as K=SECONDS lines
 
 DIR defaults to the repository this script is in. tests/bats-times.json maps each bats file name
 to its measured seconds (a positive number). Files are placed heaviest first, each into the shard
@@ -12,19 +13,29 @@ heaviest file of the mean. A bats file with no entry still runs, with the median
 for a file that is gone is ignored by `files` and `totals` and reported by `check`. The result
 depends only on the file names and the table, so every machine computes the same shards.
 
-Exit 0 = ok, 1 = the table is missing or bad, or `check` found a difference, 64 = usage.
+--extra K=SECONDS is time that shard K spends on other work (the Python unit tests, say) before
+any bats file: the shard starts with it, so each shard's total, extra included, comes out as even
+as the method allows. `totals` prints that total. tests/shard-extra.json holds the rows for each
+job, {"tests": {"1": 330}, "coverage-py": {"1": 650}} (MODE is one of those names; no file or no
+row means no extra); the scripts that run a shard read their job's row with `extra MODE`.
+
+Exit 0 = ok, 1 = a table is missing or bad, or `check` found a difference, 64 = usage.
 """
 import json
+import math
+import re
 import statistics
 import sys
 from pathlib import Path
 
 MAX_SHARDS = 16
+MODES = ("tests", "coverage-py")
+EXTRA_FILE = "tests/shard-extra.json"
 
 
 def usage():
-    print("bats-shards: usage: bats-shards.py [--root DIR] files K/N | totals N | check  (1 <= K <= N <= 16)",
-          file=sys.stderr)
+    print("bats-shards: usage: bats-shards.py [--root DIR] files K/N | totals N [--extra K=SECONDS]... | check | extra MODE"
+          "  (1 <= K <= N <= 16)", file=sys.stderr)
     return 64
 
 
@@ -53,9 +64,66 @@ def weights(root, table):
     return {f: table.get(f, median) for f in files}
 
 
-def split(weight, n):
-    """[(files, seconds)] for n shards: heaviest first, each into the lightest shard so far."""
-    shards = [([], 0) for _ in range(n)]
+def extra_seconds(text):
+    """The seconds of one --extra K=SECONDS value as (K, seconds), or None if it is not one."""
+    m = re.fullmatch(r"(\d{1,2})=(\d+(?:\.\d+)?)", text, re.ASCII)
+    if not m or shard_count(m.group(1)) is None:
+        return None
+    secs = float(m.group(2))
+    if not math.isfinite(secs) or not secs > 0:
+        return None
+    return int(m.group(1)), int(secs) if secs.is_integer() else secs
+
+
+def take_extras(args):
+    """(the arguments without any --extra K=SECONDS, {K: seconds}), or None for a bad or repeated --extra."""
+    rest, extra, i = [], {}, 0
+    while i < len(args):
+        if args[i] != "--extra":
+            rest.append(args[i])
+            i += 1
+            continue
+        parsed = extra_seconds(args[i + 1]) if i + 1 < len(args) else None
+        if parsed is None or parsed[0] in extra:
+            return None
+        extra[parsed[0]] = parsed[1]
+        i += 2
+    return rest, extra
+
+
+def load_extra(root):
+    """({mode: {K: seconds}}, [problems]) from tests/shard-extra.json; a missing file is no extra."""
+    try:
+        data = json.loads((root / EXTRA_FILE).read_text())
+    except FileNotFoundError:
+        return {}, []
+    except (OSError, ValueError) as e:
+        return {}, [f"{EXTRA_FILE}: cannot read it ({e.__class__.__name__})"]
+    if not isinstance(data, dict):
+        return {}, [f"{EXTRA_FILE}: must be an object of mode: {{shard: seconds}}"]
+    table, problems = {}, []
+    for mode, rows in data.items():
+        if mode not in MODES:
+            problems.append(f"{EXTRA_FILE}: {mode}: not a mode (one of {', '.join(MODES)})")
+        elif not isinstance(rows, dict):
+            problems.append(f"{EXTRA_FILE}: {mode}: must be an object of shard: seconds")
+        else:
+            table[mode] = {}
+            for k, secs in rows.items():
+                if not k.isascii() or shard_count(k) is None:
+                    problems.append(f"{EXTRA_FILE}: {mode}: {k}: the shard must be a number from 1 to {MAX_SHARDS}")
+                elif isinstance(secs, bool) or not isinstance(secs, (int, float)) or not math.isfinite(secs) or not secs > 0:
+                    problems.append(f"{EXTRA_FILE}: {mode}: {k}: seconds must be a positive number")
+                else:
+                    table[mode][int(k)] = secs
+    return table, problems
+
+
+def split(weight, n, extra=None):
+    """[(files, seconds)] for n shards: heaviest first, each into the lightest shard so far.
+    A shard starts with its extra seconds (the work it does besides bats files)."""
+    extra = extra or {}
+    shards = [([], extra.get(j + 1, 0)) for j in range(n)]
     for name in sorted(weight, key=lambda f: (-weight[f], f)):
         i = min(range(n), key=lambda j: (shards[j][1], j))
         shards[i] = (shards[i][0] + [name], shards[i][1] + weight[name])
@@ -85,24 +153,40 @@ def main(argv):
         files = set(bats_files(root))
         problems = [f"{f}: no entry in tests/bats-times.json" for f in sorted(files - set(table))]
         problems += [f"{f}: no such file in tests/ (stale entry in tests/bats-times.json)" for f in sorted(set(table) - files)]
+        problems += load_extra(root)[1]
         if problems:
             print("\n".join(problems))
         return 1 if problems else 0
+    if verb == "extra":
+        if len(rest) != 1 or rest[0] not in MODES:
+            return usage()
+        table, problems = load_extra(root)
+        if problems:
+            print("bats-shards: " + "\nbats-shards: ".join(problems), file=sys.stderr)
+            return 1
+        for k, secs in sorted(table.get(rest[0], {}).items()):
+            print(f"{k}={secs}")
+        return 0
+    if verb in ("files", "totals"):
+        taken = take_extras(rest)
+        if taken is None:
+            return usage()
+        rest, extra = taken
     if verb == "files":
         if len(rest) != 1 or rest[0].count("/") != 1:
             return usage()
         k_text, n_text = rest[0].split("/")
         k, n = shard_count(k_text), shard_count(n_text)
-        if k is None or n is None or k > n:
+        if k is None or n is None or k > n or max(extra, default=0) > n:
             return usage()
-        shards = split(weights(root, load_table(root)), n)
+        shards = split(weights(root, load_table(root)), n, extra)
         print("\n".join(shards[k - 1][0]))
         return 0
     if verb == "totals":
         n = shard_count(rest[0]) if len(rest) == 1 else None
-        if n is None:
+        if n is None or max(extra, default=0) > n:
             return usage()
-        shards = split(weights(root, load_table(root)), n)
+        shards = split(weights(root, load_table(root)), n, extra)
         for i, (files, secs) in enumerate(shards, 1):
             print(f"shard {i}/{n}: {secs:g}s ({len(files)} files)")
         print(f"largest: {max(s for _, s in shards):g}s")
