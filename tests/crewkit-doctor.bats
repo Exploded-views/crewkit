@@ -72,6 +72,22 @@ without() {
   printf '%s\n' "$d"
 }
 
+@test "without builds its PATH in a handful of forks, not one fork per binary on PATH" {
+  local pad="$BATS_TEST_TMPDIR/pad" i d
+  mkdir -p "$pad"
+  for i in $(seq 1 300); do : > "$pad/padbin$i"; chmod +x "$pad/padbin$i"; done
+  : > "$BATS_TEST_TMPDIR/ln.count"
+  stub ln "echo x >> '$BATS_TEST_TMPDIR/ln.count'; exec /bin/ln \"\$@\""
+  PATH="$PATH:$pad"
+  d=$(without jq)
+  # one ln per PATH directory at most, never one per binary (300 pad files + the rest of PATH)
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/ln.count")" -le 60 ]
+  # same result as before: every other binary is there, the tool is not
+  [ -x "$d/padbin1" ] && [ -x "$d/padbin300" ]
+  [ ! -e "$d/jq" ]
+  [ -x "$d/git" ]
+}
+
 @test "a fully installed node is all ok (exit 0), in the fixed order" {
   doc 0
   [[ $output != *FAIL* ]]
