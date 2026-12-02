@@ -62,12 +62,15 @@ doc() { run -"${1:-0}" --separate-stderr ck doctor; }
 # without TOOL: a PATH with everything the test PATH has except TOOL.
 without() {
   local d="$BATS_TEST_TMPDIR/nopath-$1" p f
+  local -a keep
   mkdir -p "$d"
   local IFS=:
   for p in $PATH; do
+    keep=()
     for f in "$p"/*; do
-      [[ -x $f && ! -d $f && ${f##*/} != "$1" && ! -e "$d/${f##*/}" ]] && ln -s "$f" "$d/${f##*/}"
+      [[ -x $f && ! -d $f && ${f##*/} != "$1" && ! -e "$d/${f##*/}" ]] && keep+=("$f")
     done
+    [ "${#keep[@]}" -gt 0 ] && ln -s "${keep[@]}" "$d"
   done
   printf '%s\n' "$d"
 }
