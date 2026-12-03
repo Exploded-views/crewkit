@@ -856,6 +856,8 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
   [ "$after" = "$(printf '%s\n%s\n' "$before" "./w/out/brief.html" | sort)" ] || { echo "$after"; return 1; }
   [ "$(ls -A "$T/out")" = "brief.html" ]
   [ "$(find "$REPO/libexec" "$REPO/tools" -name '__pycache__' | sort)" = "$pyc" ]
+  # and none for the reader, ever: an earlier test of the run would have made the directory already
+  [ -z "$(find "$REPO/libexec" -name 'owner?api*.pyc')" ]
 }
 
 @test "the token never reaches the page, stdout or stderr on success" {
