@@ -1,4 +1,4 @@
-RED for the #41 CI findings (owner-status), 2026-12-03T18:29:26Z
+RED for the CI findings on the owner-status pull request, 2026-12-03T18:29:26Z
 markdownlint-cli2 0.18.1 on docs/crewkit.md at 13087c8:
 Summary: 1 error(s)
 docs/crewkit.md:59:4 MD038/no-space-in-code Spaces inside code span elements 
