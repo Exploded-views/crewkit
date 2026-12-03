@@ -936,7 +936,7 @@
     {
       "name": "any line of bare punctuation folded (a shell no-op line joins the line before it)",
       "old": "    text = re.sub(r\"\\n[ \\t]*\" + CUT + r\"([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
-      "new": "    text = re.sub(r\"\\n[ \\t]*\" + CUT + r\"?([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)"
+      "new": "    text = re.sub(r\"\\n[ \\t]*(?:\" + CUT + r\")?([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)"
     },
     {
       "name": "the cut marks are written out",
