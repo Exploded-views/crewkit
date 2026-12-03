@@ -441,6 +441,12 @@ shard 1 today: its 650 is above an even share, so `tools/coverage-py.sh --shard 
 table; any other empty shard is exit 64. A shard that other jobs use without extra work (the kcov shards)
 passes none.
 
+After its suites pass, `tools/coverage-py.sh` prints each bats file's seconds under coverage, slowest first,
+and their total (from the junit report bats writes into a `junit/` directory under `.cache/coverage-py/`).
+Coverage slows some files much more than others, so these are the numbers to use when balancing the
+coverage.py shards; the split still goes by `tests/bats-times.json`. A shard with no bats files prints none,
+and a report that can't be read is said in one line and fails nothing.
+
 To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
 bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
 whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The table's seconds are not

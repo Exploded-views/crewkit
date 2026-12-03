@@ -85,6 +85,36 @@
       "name": "a bats file the planner names is dropped",
       "old": "[[ -z $f ]] || bats_files+=(\"$root/tests/$f\")",
       "new": "[[ -z $f ]] || [[ $f == a.bats ]] || bats_files+=(\"$root/tests/$f\")"
+    },
+    {
+      "name": "no junit report asked for",
+      "old": "--report-formatter junit --output \"$dir/junit\" \\\n",
+      "new": "\\\n"
+    },
+    {
+      "name": "the junit directory is not made",
+      "old": "mkdir -p \"$dir/junit\"",
+      "new": "true"
+    },
+    {
+      "name": "the file seconds are listed fastest first",
+      "old": "key=lambda r: (-r[0], r[1])",
+      "new": "key=lambda r: (r[0], r[1])"
+    },
+    {
+      "name": "an unreadable report fails the lane",
+      "old": " || echo \"coverage-py: no per-file seconds (bats wrote no report that can be read)\"",
+      "new": ""
+    },
+    {
+      "name": "a report with no suite prints an empty list",
+      "old": "if not rows:\n    sys.exit(1)\n",
+      "new": ""
+    },
+    {
+      "name": "a shard's list is not named after the shard",
+      "old": "[[ $mode != shard ]] || label=\"shard $shard_k/$shard_n\"",
+      "new": "true"
     }
   ]
 }
