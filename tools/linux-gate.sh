@@ -21,7 +21,7 @@
 # Then install.sh under bash 3.2 (the bash32 step: ci.yml's bash32 job's four checks, in the image
 # pinned there, read from the gate's own ci.yml and never pulled at gate time: `--build-images`
 # pulls it; the clone mounted read-only, no network), and crewkit-ubuntu
-# (docker/crewkit-ubuntu.Dockerfile: ubuntu 24.04 by digest, as GitHub's ubuntu-latest) with no
+# (docker/crewkit-ubuntu.Dockerfile: ubuntu 24.04 by digest; CI pins ubuntu-26.04, so the two differ) with no
 # network, as the caller's uid: the image's locale, the Python tests, the skills and workflow
 # lints, the bats suite, the perf budgets, and tools/mutate.py for each SPEC. FULL=1 adds
 # install.sh's mutants, coverage.py (crewkit-ubuntu-amd64, with the pinned wheel from
