@@ -20,12 +20,12 @@
     },
     {
       "name": "wrapped citations not folded back",
-      "old": "    text = re.sub(r\"\\n[ \\t]*([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
+      "old": "    text = re.sub(r\"\\n[ \\t]*\" + CUT + r\"([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
       "new": "    pass"
     },
     {
       "name": "See-sentences kept",
-      "old": "    text = re.sub(r\"[ \\t]*See \" + LINK + r\"\\.\", \"\", text)",
+      "old": "    text = re.sub(r\"[ \\t]*See \" + LINK + r\"\\.\", CUT, text)",
       "new": "    pass"
     },
     {
@@ -932,6 +932,16 @@
       "name": "the refusal hint lists a fixed set of names",
       "old": "PUBLIC_NAMES = \", \".join(dict.fromkeys(r for _, r in PUBLIC_REPOS))",
       "new": "PUBLIC_NAMES = \"bitc, yo-human, claude-utils\""
+    },
+    {
+      "name": "any line of bare punctuation folded (a shell no-op line joins the line before it)",
+      "old": "    text = re.sub(r\"\\n[ \\t]*\" + CUT + r\"([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
+      "new": "    text = re.sub(r\"\\n[ \\t]*\" + CUT + r\"?([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)"
+    },
+    {
+      "name": "the cut marks are written out",
+      "old": "    text = text.replace(CUT, \"\")",
+      "new": "    pass"
     }
   ]
 }

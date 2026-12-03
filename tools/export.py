@@ -69,6 +69,7 @@ import unicodedata
 import urllib.parse
 
 PLACEHOLDER = "PLAYBOOK_" + "LESSONS_URL"
+CUT = "\ue000\ue001"  # two private-use characters: where transform() removed a citation, for its fold only; gone before the text is written
 LINK = r"\[(?:lessons?|see lessons?) [^\]]*\]\(" + PLACEHOLDER + r"#\d+\)"
 # Files that may name the placeholder: this tool, the lint that allows it, and their tests.
 # They are copied verbatim (see transform).
@@ -513,11 +514,15 @@ def transform(rel, text):
     if dropping:
         raise ValueError(f"{rel}: a dropped region is never closed")
     text = "\n".join(out)
-    text = re.sub(r"[ \t]*See " + LINK + r"\.", "", text)
-    text = re.sub(r"[ \t]*\(" + LINK + r"\)", "", text)
-    text = re.sub(r"\s*" + LINK, "", text)
+    # Each removed citation leaves a mark (CUT, a pair no source text holds), so the
+    # fold below touches only a line that a removal emptied, never a file's own line of bare punctuation
+    # (a shell no-op ":" line, say).
+    text = re.sub(r"[ \t]*See " + LINK + r"\.", CUT, text)
+    text = re.sub(r"[ \t]*\(" + LINK + r"\)", CUT, text)
+    text = re.sub(r"\s*" + LINK, CUT, text)
     # A citation that wrapped onto its own line leaves only its punctuation there: fold it back.
-    text = re.sub(r"\n[ \t]*([.,;:])[ \t]*(?=\n)", r"\1", text)
+    text = re.sub(r"\n[ \t]*" + CUT + r"([.,;:])[ \t]*(?=\n)", r"\1", text)
+    text = text.replace(CUT, "")
     problem = marker_problem(text, verbatim=False)
     if problem:
         raise ValueError(f"{rel}:{problem}")
