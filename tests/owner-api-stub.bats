@@ -27,6 +27,10 @@ get() {
   code=$(curl -s --max-time 10 -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' -H "Authorization: Bearer $OA_TOKEN" "$@" "$OA_URL$route")
 }
 
+@test "the stub suite runs without curl: the coverage image has none, so requests go through tests/owner-api-get" {
+  none -qw curl "$BATS_TEST_FILENAME"
+}
+
 @test "the vendored bodies match the MANIFEST: one line per file, the file's sha256 and the crewkit-app commit" {
   local m=$REPO/tests/fixtures/owner-api/MANIFEST n=0 name sum commit
   while read -r name sum commit _; do

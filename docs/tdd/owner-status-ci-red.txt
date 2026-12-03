@@ -17,3 +17,6 @@ FAIL: test_a_file_holding_the_exports_cut_mark_is_refused_not_changed (tests.tes
 AssertionError: 0 != 1 : export: 1 file(s) transformed from HEAD
 Ran 2 tests in 0.292s
 FAILED (failures=2)
+
+RED for the coverage job (kcov, shard 1/4, job 144591743313) at 6c926f1: owner-api-stub.bats tests 369-371 failed with status 127, curl: command not found. Local RED, the new test:
+not ok 1 the stub suite runs without curl: the coverage image has none, so requests go through tests/owner-api-get
