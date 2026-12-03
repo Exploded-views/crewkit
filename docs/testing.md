@@ -13,6 +13,7 @@ tools/coverage.sh                                     # coverage under kcov, in 
 tools/coverage-floors.py --report .cache/coverage/bats.*/coverage.json
 python3 tools/lint-skills.py                          # skills, manifests, hooks, evals, pins, setup pages
 python3 tools/check-workflows.py                      # GitHub-hosted runners, no pull_request_target, SHA pins
+python3 tools/status-brief.py CONFIG.json [NOW]       # render the redacted status page (tests/status-brief.bats; fails closed, exit 2)
 python3 -I tools/token-prefix-scan.py DIR             # provider token prefixes in a tree (the export checklist runs it; exempt list: .github/secret_scanning.yml)
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate-check-workflows.py   # the workflow lint's mutants
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate.py tests/mutants/*.json   # mutation checks (heavy: under the lock)

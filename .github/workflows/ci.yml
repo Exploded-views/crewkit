@@ -193,6 +193,8 @@ jobs:
           - scrub-rules.json
           - secrets-scan.json
           - settings.json
+          - status-brief.json@1of2
+          - status-brief.json@2of2
           - stub-jq-loud.json
           - stub-jq-loud-gh.json
           - stub-jq-loud-stub-gh.json

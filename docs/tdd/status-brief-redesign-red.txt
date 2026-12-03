@@ -1,0 +1,19 @@
+RED record: the final-pass redesign of tools/status-brief.py. The final pass now checks only text that comes
+from input data (each string as written, and the joined visible text), not the tool's fixed markup.
+
+Before the tool change, with the new tests added: 5 of 121 tests failed (the overlapping-pattern test, which
+is unchanged, the new stated-limit test, and the three new split-match tests). Four other new tests already
+passed under the whole-page check and guard that coverage. After the change, 119 of 121 passed; the two
+failures were the two older tests that required the whole-page refusal. The owner approved replacing those two
+with tests of the new behaviour on the same inputs. After that: 121 of 121.
+
+Replaced:
+- "a denylist pattern that matches the page's own markup refuses naming its line, writing nothing"
+  by "a denylist pattern that matches the page's own markup builds, and that text from any input field is
+  redacted"
+- "a denylist pattern that matches the HTML title refuses, though no field holds a term"
+  by "a pattern that matches only with the fixed title tags does not refuse, and input holding that text is
+  redacted"
+
+The stated limit: a pattern that matches only the tool's fixed markup, or that needs fixed text and input text
+together outside a checked string, is no longer refused.
