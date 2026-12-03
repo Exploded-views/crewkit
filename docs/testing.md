@@ -518,6 +518,7 @@ network.
 | `crewkit-node-report.bats` | `crewkit node report`: the read-only report a node prints. |
 | `crewkit-reach.bats` | `ck_reach_report`: the hub's pull of a node's report over the node's own key, with the stub `ssh`. |
 | `crewkit-status.bats` | `crewkit status`: the table and the `crewkit.status/v1` document, on a hub and on a spoke. `join_homebox` and `as_spoke` (tests/crewkit-helpers.bash) build the joined state directly; the stub `ssh` has a `stall` toggle (a pull that never answers) and the per-session stub `herdr` answers `agent get` and `--machine`. |
+| `crewkit-status-owner.bats`, `owner-api-stub.bats` | The owner section of `crewkit status` (the counts of the crewkit-app owner API, exit 69 when it is unavailable) against `tests/stubs/owner-api`, a 127.0.0.1 server (random port) that serves the vendored golden bodies of `tests/fixtures/owner-api/` and has a toggle for each failure (status, stall, drip, endless stream, override body) and a request log; the second suite checks the stub and that the vendored files match their `MANIFEST` pins. |
 | `crewkit-doctor.bats` | `crewkit doctor`: one line per check, with stub tools at the versions the pins name. |
 | `crewkit-holder.bats`, `crewkit-pointer.bats`, `crewkit-spend.bats` | The registry holder, the outbox pointers and the spend cap. |
 | `crewkit-json.bats` | The `--json` layer: the schemas are pinned, `libexec/ck/json.sh` and the step catalog are driven through a stand-in verb (`tests/fixtures/json-verb`), and every plan and result it prints is validated against `schemas/`. |
