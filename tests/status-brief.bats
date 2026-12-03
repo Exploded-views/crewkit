@@ -1817,3 +1817,36 @@ PY
     [ ! -e "$T/containment/${ent#alias/}" ] || { echo "entry $ent: wrote into containment_dir"; return 1; }
   done
 }
+
+# ---- PR 19 review fix round 1 ----
+
+@test "three-way overlap: a match that starts inside one match and crosses the start of the next leaves no fragment" {
+  # By grep's leftmost-longest rule, round one over "foobar-baz" finds "foo" (at 0) and "bar" (at 3).
+  # "obar-baz" starts at 2, inside "foo", and crosses the start of "bar"; it cannot be reported in the
+  # same round because it overlaps "foo". Masking the first character of every round-one match also
+  # masks the "b" of "bar", so a rerun can no longer find "obar-baz". The tail "-baz" must not survive.
+  redacts_to 'foo|bar|obar-baz' 'foobar-baz' '[redacted]'
+  [[ $PAGE != *"-baz"* ]] || { echo "fragment -baz on the page"; return 1; }
+  [[ $PAGE != *baz* ]] || { echo "fragment baz on the page"; return 1; }
+  # Same shape with made-up words. Text "zqazqb-xy": z=0 q=1 a=2 z=3 q=4 b=5. Round one: "zqa" at 0
+  # (the long term cannot start at 0), then "zqb" at 3. The long term "qazqb-xy" starts at 1, inside
+  # "zqa", and crosses the start of "zqb" at 3; masking the "z" of "zqb" hides it from the rerun.
+  redacts_to 'zqa|zqb|qazqb-xy' 'zqazqb-xy' '[redacted]'
+  [[ $PAGE != *"-xy"* ]] || { echo "fragment -xy on the page"; return 1; }
+  [[ $PAGE != *xy* ]] || { echo "fragment xy on the page"; return 1; }
+  # The shape the review named, with company-like made-up words.
+  redacts_to 'acme|corp|mecorp-eu' 'acmecorp-eu' '[redacted]'
+  [[ $PAGE != *"-eu"* ]] || { echo "fragment -eu on the page"; return 1; }
+}
+
+@test "GREP_OPTIONS in the caller's environment does not weaken redaction" {
+  # The term only matches inside a longer word, so a grep that honours GREP_OPTIONS=-w would stop
+  # matching it. If the grep on this host ignores GREP_OPTIONS the test passes on the current tool
+  # too; that is fine: it pins the behaviour on hosts whose grep honours it.
+  redacts_to 'zqx' 'a zqxb c' 'a [redacted]b c'
+  export GREP_OPTIONS=-w
+  export GREP_COLOR=always
+  export GREP_COLORS=mt=01
+  redacts_to 'zqx' 'a zqxb c' 'a [redacted]b c'
+  [[ $PAGE != *zqx* ]] || { echo "term on the page with GREP_OPTIONS set"; return 1; }
+}
