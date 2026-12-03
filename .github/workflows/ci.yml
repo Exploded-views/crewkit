@@ -113,6 +113,7 @@ jobs:
           - crewkit-owner-send.json@1of2
           - crewkit-owner-send.json@2of2
           - owner-api.json
+          - owner-api-brief.json
           - crewkit-pointer.json
           - crewkit-node-report.json
           - crewkit-reach.json
@@ -195,6 +196,7 @@ jobs:
           - settings.json
           - status-brief.json@1of2
           - status-brief.json@2of2
+          - status-brief-api.json
           - stub-jq-loud.json
           - stub-jq-loud-gh.json
           - stub-jq-loud-stub-gh.json

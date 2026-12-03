@@ -13,6 +13,11 @@ sets at every depth, every non-null timestamp YYYY-MM-DDTHH:MM:SSZ.
 Output on success (exit 0): {"needs", "oldest_waiting_since", "clients": [{"codename", "open", "blocked"}],
 "stale_sources"}. On any failure: exit 1 with nothing on stdout or stderr. No part of a response body, and
 no error text, is ever printed. Stdlib only.
+
+tools/status-brief.py loads this file by path and calls bodies(): the same fetch and the same validators, plus
+the needs-owner pages (schema crewkit.owner.needs/v1, followed by cursor, at most PAGE_BOUND pages, read only when
+/home.needs holds exactly PAGE_LIMIT rows). bodies() returns the validated bodies, not a summary, and refuses any
+string with a control byte (C0 or DEL) anywhere in a body. The command line above is unchanged.
 """
 import http.client
 import json
@@ -27,6 +32,10 @@ CODENAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
 SOURCE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,63}")
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
+URL_CHARS = re.compile(r"[\x21-\x7e]+")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+PAGE_LIMIT = 50
+PAGE_BOUND = 3
 KINDS = ("owner_ask", "gate", "land_ask", "review", "decision", "blocked", "info")
 CLASSES = ("D", "G", "G+", None)
 CLOSED_BY = ("owner", "default", "revoke", "merged", "superseded", "done", None)
@@ -124,6 +133,26 @@ def fetch(base, route, token):
     return parse(body)
 
 
+def clean(value):
+    """VALUE, refused when any string in it, a key included, holds a control byte (C0 or DEL), at any depth."""
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if type(v) is str:
+            if CONTROL.search(v):
+                refuse()
+        elif type(v) is list:
+            stack.extend(v)
+        elif type(v) is dict:
+            stack.extend(v.keys())
+            stack.extend(v.values())
+    return value
+
+
+def fetch_clean(base, route, token):
+    return clean(fetch(base, route, token))
+
+
 def check_meta(meta):
     closed(meta, ("schema", "generated_at", "version", "accepted_majors", "clients", "sources"))
     if meta["schema"] != "crewkit.owner.meta/v1":
@@ -196,16 +225,40 @@ def check_home(home):
     return waiting, counts, blocked
 
 
-def read_token(path):
-    with open(path, "rb") as f:
-        raw = f.read(4097)
+def check_needs(page):
+    """Validate one body of /api/v1/needs-owner; its next_cursor (None at the end)."""
+    closed(page, ("schema", "generated_at", "items", "next_cursor"))
+    if page["schema"] != "crewkit.owner.needs/v1":
+        refuse()
+    stamp(page["generated_at"])
+    for item in array(page["items"]):
+        check_item(item)
+    return text(page["next_cursor"], null=True)
+
+
+def needs_route(cursor):
+    route = "/api/v1/needs-owner?limit=%d" % PAGE_LIMIT
+    if cursor is not None:
+        route += "&cursor=" + urllib.parse.quote(cursor, safe="")
+    return route
+
+
+def parse_token(raw):
     token = raw.decode("ascii").strip()
     if not TOKEN.fullmatch(token):
         refuse()
     return token
 
 
+def read_token(path):
+    with open(path, "rb") as f:
+        raw = f.read(4097)
+    return parse_token(raw)
+
+
 def read_base(url):
+    if not URL_CHARS.fullmatch(url):
+        refuse()
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         refuse()
@@ -222,6 +275,27 @@ def summary(base, token, walled):
                     for name, n in counts],
         "stale_sources": stale,
     }
+
+
+def bodies(base, token):
+    """The validated bodies of one read: meta, stale (the stale source names, in /meta order), home, pages (the
+    needs-owner bodies in the order read, none unless /home.needs holds exactly PAGE_LIMIT rows) and more (the API
+    still had a next cursor when PAGE_BOUND pages were read). Any failure raises; nothing partial is returned."""
+    signal.signal(signal.SIGALRM, alarm)
+    meta = fetch_clean(base, "/api/v1/meta", token)
+    stale = check_meta(meta)
+    home = fetch_clean(base, "/api/v1/home", token)
+    check_home(home)
+    pages = []
+    cursor = None
+    if len(home["needs"]) == PAGE_LIMIT:
+        while len(pages) < PAGE_BOUND:
+            page = fetch_clean(base, needs_route(cursor), token)
+            cursor = check_needs(page)
+            pages.append(page)
+            if cursor is None:
+                break
+    return {"meta": meta, "stale": stale, "home": home, "pages": pages, "more": cursor is not None}
 
 
 def main(argv):

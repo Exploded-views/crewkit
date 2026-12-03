@@ -4,7 +4,7 @@ r"""status-brief.py: render one status page from crew files, redacted, or refuse
 Usage: status-brief.py CONFIG.json [NOW_ISO_UTC]
 
 CONFIG is a JSON object; relative paths in it resolve against the config file's directory.
-Keys (all required): title, tz_offset_hours (finite number strictly between -24 and 24, fractions
+Keys (all required; items and projects only without api, see below): title, tz_offset_hours (finite number strictly between -24 and 24, fractions
 allowed; a fixed offset, no daylight saving, so edit it when the zone changes), tz_label,
 next_update_minute (0 to 59, a UTC minute: the next update is that minute of the next UTC hour),
 notes (file of `- ` bullets), queue (file of `- ` bullets, a
@@ -36,6 +36,28 @@ an input, lie inside containment_dir, or repeat another output, compared by file
 links, symlinks and case variants count).
 A source file that does not exist renders as "None."; one that exists but cannot be read, or an
 items or projects file that is not the expected JSON, is refused.
+
+The key "api" replaces items and projects: the needs and projects rows come from the crewkit-app owner
+API (docs/clients.md of crewkit-app, "Read clients" and "Mapping for the status brief"). It is a closed
+object: "url" (an http:// or https:// base, no query), "token_file" (an absolute path to the plaintext
+bearer token: a regular file, not a symlink, mode exactly 0600; the token never reaches the page, stdout
+or stderr) and optionally "walled" (a list of client codenames the server holds at the counts level: their
+blocked count is shown as "unknown", never 0). "api" together with "items" or "projects" is refused, and
+so is any wrong shape of it, with exit 2, one line naming api, nothing written and no request made; items
+and projects are required only when "api" is absent. The reads are libexec/ck/owner-api.py, loaded by
+path (it holds the one validator): GET /api/v1/meta, then /api/v1/home, then, only when /home.needs holds
+exactly 50 rows, /api/v1/needs-owner?limit=50 pages followed by cursor (at most 3 pages, the first
+included), the bearer token only, no cookie, no If-None-Match, redirects never followed, proxies ignored,
+5 s a request, 64 KiB a body, the exact v1 schemas. The needs rows are the needs items of /home (or, when
+capped, of the needs-owner pages only), one per id, first seen first, in the API's order; the projects
+rows are one per client of /home.counts. Every API string runs through the same redaction, HTML escaping
+and final pass as a file-sourced one. Where clients.md is silent: stale sources of /meta are one trailing
+line of the needs section, <li>stale sources: A, B</li>, in /meta order; "more not shown" is one line
+after the rows when the API still has more than the 3 pages read; any failure of any request or body
+(a control byte in any string included) is one state, the needs section the single line "status
+unavailable" and the projects section empty, with the page still written and the exit 0 (no body text
+anywhere). There is no cache: nothing of an earlier run is kept or reused, and no file is written
+besides the outputs.
 
 Every rendered string is redacted against the denylist and the containment terms first and
 HTML-escaped second. The strings that will be rendered are joined one per line (a string that holds
@@ -93,11 +115,13 @@ output may already be replaced (best effort; outputs are written last, after the
 """
 import datetime as dt
 import html
+import importlib.util
 import json
 import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -115,6 +139,103 @@ BOM = "﻿"
 
 class Refusal(Exception):
     pass
+
+
+OWNER_API = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "libexec", "ck", "owner-api.py")
+API_KEYS = ("url", "token_file", "walled")
+
+
+def owner_api():
+    """The shared owner API reader (libexec/ck/owner-api.py, which holds the one validator), loaded by path;
+    no bytecode file is written."""
+    sys.dont_write_bytecode = True
+    try:
+        spec = importlib.util.spec_from_file_location("owner_api", OWNER_API)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except Exception:
+        raise Refusal("config key api needs libexec/ck/owner-api.py, which cannot be loaded")
+    return mod
+
+
+def read_api_token(path, oa):
+    """The token in PATH, which must be a regular file (not a symlink) of mode exactly 0600."""
+    if not os.path.isabs(path):
+        raise Refusal("config key api.token_file must be an absolute path")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except (OSError, ValueError):
+        raise Refusal("config key api.token_file is missing, a symlink or not readable")
+    try:
+        st = os.fstat(fd)
+        # checked on the open descriptor before it is read as a file: a directory opens, then fails to read
+        if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
+            raise Refusal("config key api.token_file must be a regular file of mode 0600")
+        raw = os.read(fd, 4097)
+    finally:
+        os.close(fd)
+    try:
+        return oa.parse_token(raw)
+    except Exception:
+        raise Refusal("config key api.token_file does not hold a token")
+
+
+def load_api(api):
+    """The api config object checked (a Refusal naming api otherwise): the reader module, the base, the token,
+    the token file and the walled codenames."""
+    if not isinstance(api, dict):
+        raise Refusal("config key api must be an object")
+    if not {"url", "token_file"} <= set(api) or set(api) - set(API_KEYS):
+        raise Refusal("config key api must hold url and token_file, and walled only besides")
+    check_text(api, "config key api")
+    oa = owner_api()
+    try:
+        if not isinstance(api["url"], str):
+            raise ValueError
+        base = oa.read_base(api["url"])
+    except Exception:
+        raise Refusal("config key api.url must be an http:// or https:// URL")
+    walled = api.get("walled", [])
+    if not isinstance(walled, list) or not all(isinstance(w, str) and oa.CODENAME.fullmatch(w) for w in walled):
+        raise Refusal("config key api.walled must be a list of codenames")
+    path = api["token_file"]
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise Refusal("config key api.token_file must be an absolute path")
+    return {"oa": oa, "base": base, "token": read_api_token(path, oa), "token_file": path, "walled": walled}
+
+
+def map_api(got, walled):
+    """(needs, projects) rows from the validated bodies GOT of oa.bodies, as clients.md maps them."""
+    home = got["home"]
+    source = [i for page in got["pages"] for i in page["items"]] if got["pages"] else home["needs"]
+    needs, seen = [], set()
+    for i in source:
+        if i["id"] in seen:
+            continue
+        seen.add(i["id"])
+        needs.append({"item": i["id"], "project": "unattributed" if i["project"] is None else i["project"],
+                      "ask": "untitled" if i["title"] is None else i["title"], "how": i["url"] or ""})
+    blocked = {row["client"]: row["items"] for row in home["blocked"]}
+    projects = []
+    for row in home["counts"]:
+        name, n = row["client"], row["open"]
+        shown = "unknown" if name in walled else str(blocked.get(name, 0))
+        projects.append({"project": name, "status": "needs you" if n > 0 else "moving",
+                         "now": "%d open, %s blocked" % (n, shown)})
+    return needs, projects
+
+
+def from_api(api):
+    """(needs, projects, extra) read from the API now, no cache. extra holds more (the API has more than the
+    pages read) and stale (the stale sources line, or ""); any failure at all is {"unavailable": True} and no rows."""
+    try:
+        got = api["oa"].bodies(api["base"], api["token"])
+        needs, projects = map_api(got, api["walled"])
+        stale = "stale sources: " + ", ".join(got["stale"]) if got["stale"] else ""
+        check_text([needs, projects, stale], "api")
+    except Exception:
+        return [], [], {"unavailable": True}
+    return needs, projects, {"more": got["more"], "stale": stale}
 
 
 def is_num(v):
@@ -161,6 +282,11 @@ def load_config(path):
         raise Refusal("config is missing, unreadable or not JSON")
     if not isinstance(cfg, dict):
         raise Refusal("config is not a JSON object")
+    if "api" in cfg:
+        cfg["api"] = load_api(cfg["api"])
+        for key in ("items", "projects"):
+            if key in cfg:
+                raise Refusal("config key api cannot be combined with %s" % key)
     kinds = [
         ("title", lambda v: isinstance(v, str), "a string"),
         ("tz_offset_hours", is_num, "a number"),
@@ -178,6 +304,8 @@ def load_config(path):
          "a non-empty list of strings"),
     ]
     for key, ok, what in kinds:
+        if key in ("items", "projects") and "api" in cfg:
+            continue
         if key not in cfg:
             raise Refusal("config key %s is missing" % key)
         if not ok(cfg[key]):
@@ -541,14 +669,18 @@ def render(cfg, base, now, denies, terms, grep, locales):
 
     notes = bullets(base, "notes", cfg)
     queue = bullets(base, "queue", cfg)
-    items = rows(base, "items", cfg)
-    projects = rows(base, "projects", cfg)
+    if "api" in cfg:
+        needs, projects, extra = from_api(cfg["api"])
+    else:
+        items = rows(base, "items", cfg)
+        projects = rows(base, "projects", cfg)
+        needs = [i for i in items if i.get("status") == "needs you"]
+        extra = {}
     acts = activity(base, cfg)
 
     tag = "[urgent] "
     urgent = [q[len(tag):] for q in queue if q.startswith(tag)]
     rest = [q for q in queue if not q.startswith(tag)]
-    needs = [i for i in items if i.get("status") == "needs you"]
 
     # every string that is rendered (and the unstripped form of any that is rendered stripped), with the
     # key it came from, for grep and the NUL check
@@ -563,6 +695,8 @@ def render(cfg, base, now, denies, terms, grep, locales):
     for p in projects:
         strings += [("project", str(p.get("project", ""))), ("status", str(p.get("status", ""))),
                     ("now", str(p.get("now", "")))]
+    if extra.get("stale"):
+        strings.append(("stale", extra["stale"]))
     strings += [("activity", x) for x in acts]
     # the text after the log prefix (`info `, `done `, `id@ `) too, so a start anchor can match it
     strings += [("activity", x.split(None, 1)[1]) for x in acts if len(x.split(None, 1)) == 2]
@@ -659,7 +793,14 @@ def render(cfg, base, now, denies, terms, grep, locales):
     parts["notes"] = li(notes)
     parts["urgent"] = li(urgent)
     parts["rest"] = li(rest)
-    parts["needs"] = "".join(need_li(i) for i in needs) or "<li class=none>None.</li>"
+    if extra.get("unavailable"):
+        parts["needs"] = "<li>status unavailable</li>"
+    else:
+        parts["needs"] = "".join(need_li(i) for i in needs) or "<li class=none>None.</li>"
+        if extra.get("more"):
+            parts["needs"] += "<li>more not shown</li>"
+        if extra.get("stale"):
+            parts["needs"] += li([extra["stale"]])
     parts["proj"] = ("<table>%s</table>" % "".join(proj_tr(p) for p in projects)
                      if projects else "<ul><li class=none>None.</li></ul>")
     parts["acts"] = li(acts)
@@ -765,7 +906,10 @@ def check_outputs(base, cfg_path, cfg, tree, paths):
     """Refuse an output that is, or lies inside, an input (by file identity), or that repeats another output."""
     inputs = {os.path.realpath(cfg_path)}
     for key in ("denylist", "notes", "queue", "items", "projects"):
-        inputs.add(os.path.realpath(os.path.join(base, cfg[key])))
+        if key in cfg:
+            inputs.add(os.path.realpath(os.path.join(base, cfg[key])))
+    if "api" in cfg:
+        inputs.add(os.path.realpath(cfg["api"]["token_file"]))
     for name in cfg["activity"]:
         inputs.add(os.path.realpath(os.path.join(base, name)))
     input_ids = {ident(x) for x in inputs | set(tree)}

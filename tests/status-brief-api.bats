@@ -845,13 +845,14 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
 @test "no file is written besides the configured outputs, on success and on failure" {
   api_cfg
   local before after pyc
-  before=$(cd "$BATS_TEST_TMPDIR" && find . -type f | sort)
+  # the stub's own state (./oa) and bats' stderr captures are not the tool's
+  before=$(cd "$BATS_TEST_TMPDIR" && find . -type f ! -path './oa/*' ! -name 'separate-stderr-*' | sort)
   pyc=$(find "$REPO/libexec" "$REPO/tools" -name '__pycache__' | sort)
   build
   ok_page
   printf 500 > "$OA/status/meta"
   gone "failure"
-  after=$(cd "$BATS_TEST_TMPDIR" && find . -type f | sort)
+  after=$(cd "$BATS_TEST_TMPDIR" && find . -type f ! -path './oa/*' ! -name 'separate-stderr-*' | sort)
   [ "$after" = "$(printf '%s\n%s\n' "$before" "./w/out/brief.html" | sort)" ] || { echo "$after"; return 1; }
   [ "$(ls -A "$T/out")" = "brief.html" ]
   [ "$(find "$REPO/libexec" "$REPO/tools" -name '__pycache__' | sort)" = "$pyc" ]
