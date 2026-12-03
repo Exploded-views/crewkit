@@ -574,9 +574,113 @@ bad_setting() {
   done
 }
 
+# ---- text the server chooses never reaches the output ---------------------------------------------------
+
+# no_text TEXT: TEXT is in neither the output nor stderr of the last run, and no escape byte is.
+no_text() {
+  local all=$output$'\n'${stderr-}
+  none -qF -- "$1" <<< "$all"
+  none -qF $'\x1b' <<< "$all"
+}
+
+@test "a codename in /home.counts with a control byte, an uppercase letter, a newline or 33 characters is status unavailable, printed nowhere" {
+  client_spoke
+  oa_settings
+  local c n33
+  n33=$(printf 'a%.0s' {1..33})
+  for c in 'A\u001b[31m' 'a\u001b[31m' 'Client-A' 'client a' 'client\n' '-client' "$n33"; do
+    oa_reset
+    oa_edit home ".counts[0].client = \"$c\""
+    run --separate-stderr ck status
+    unavailable "codename $c"
+    no_text "Client-A"
+    no_text "[31m"
+    no_text "$n33"
+  done
+  # 32 characters is the longest codename that is accepted
+  oa_reset
+  oa_edit home ".counts[0].client = \"${n33:1}\""
+  run ck status
+  [ "$status" -eq 0 ]
+}
+
+@test "a stale source in /meta with a space, a control byte, an uppercase letter or a newline is status unavailable, printed nowhere" {
+  client_spoke
+  oa_settings
+  local s
+  for s in 'ev outbox' 'ev\u001b[31m/outbox' 'Ev/outbox' 'ev/outbox\n' '/ev/outbox' ''; do
+    oa_reset
+    oa_edit meta ".sources |= map(.stale = false) | .sources[0].stale = true | .sources[0].source = \"$s\""
+    run --separate-stderr ck status
+    unavailable "stale source $s"
+    no_text "Ev/outbox"
+    no_text "[31m"
+    no_text "ev outbox"
+  done
+}
+
+@test "a token that is not 1 to 4096 printable ASCII characters is never sent: status unavailable, no request" {
+  client_spoke
+  oa_settings
+  local t f=$BATS_TEST_TMPDIR/owner.token
+  for t in 'tok en' $'tok\ten' $'tok\x01en' $'tok\x7fen' $'tok\xc3\xa9en' "$(printf 'a%.0s' {1..4097})"; do
+    oa_reset
+    printf '%s\n' "$t" > "$f"
+    chmod 600 "$f"
+    run --separate-stderr ck status
+    unavailable "token"
+    [ ! -s "$OA/requests.log" ] || { echo "a bad token was sent"; return 1; }
+  done
+  # the good token still goes (a trailing newline is not part of it)
+  oa_settings
+  run ck status
+  [ "$status" -eq 0 ]
+  [ "$(oa_requests | wc -l | tr -d ' ')" -eq 2 ]
+}
+
+@test "owner_api.token_file: a symlink, even to a file of yours with mode 600, and a relative path are one line and exit 78" {
+  join_homebox
+  : > "$PSTUB/ssh.log"
+  user_setting "owner_api.url: \"$OA_URL\""
+  local real
+  real=$(oa_token_file 600)
+  ln -s "$real" "$BATS_TEST_TMPDIR/link.token"
+  user_setting "owner_api.token_file: \"$BATS_TEST_TMPDIR/link.token\""
+  run --separate-stderr ck status
+  bad_setting owner_api.token_file
+  [[ $stderr == *symlink* ]]
+  run --separate-stderr ck status --json
+  bad_setting owner_api.token_file
+  [[ $stderr == *symlink* ]]
+  # a relative path, though the file is there for the working directory
+  cd "$HOME"
+  cp "$real" "$HOME/rel.token"
+  chmod 600 "$HOME/rel.token"
+  local p
+  for p in rel.token ./rel.token; do
+    user_setting "owner_api.token_file: \"$p\""
+    run --separate-stderr ck status
+    bad_setting owner_api.token_file
+    [[ $stderr == *absolute* ]]
+  done
+  # the file itself is fine
+  user_setting "owner_api.token_file: \"$real\""
+  run ck status
+  [ "$status" -eq 0 ]
+}
+
 # ---- the documents ---------------------------------------------------------------------------------------
 
-@test "the status schema takes an optional, closed owner object: reachable alone when false, every field when true" {
+# owner_invalid DOC OWNER-JSON: DOC with owner set to the JSON text OWNER-JSON is invalid: the validator's exit 1
+# (a document that does not validate), not 2 (a document or schema it cannot read).
+owner_invalid() {
+  local d
+  d=$(jq -c --argjson o "$2" '. + {owner: $o}' <<< "$1") || { echo "not JSON: $2"; return 1; }
+  run valid <<< "$d"
+  [ "$status" -eq 1 ] || { echo "$2: validator status $status: $output"; return 1; }
+}
+
+@test "the status schema takes an optional, closed owner object" {
   join_homebox
   run ck status --json
   [ "$status" -eq 0 ]
@@ -587,16 +691,24 @@ bad_setting() {
   jq -c '. + {owner: {reachable: true, needs: 0, oldest_waiting_since: null, clients: [], stale_sources: []}}' <<< "$doc" | valid
   jq -c '. + {owner: {reachable: true, needs: 1, oldest_waiting_since: "2026-12-02T08:00:00Z", clients: [{codename: "ev", open: 1, blocked: null}], stale_sources: ["ev/outbox"]}}' <<< "$doc" | valid
   local bad
-  for bad in \
-    '{reachable: false, needs: 1}' \
-    '{reachable: true}' \
-    '{reachable: true, needs: "1", oldest_waiting_since: null, clients: [], stale_sources: []}' \
-    '{reachable: true, needs: 1, oldest_waiting_since: "yesterday", clients: [], stale_sources: []}' \
-    '{reachable: true, needs: 1, oldest_waiting_since: null, clients: [{codename: "ev", open: 1, blocked: 0, title: "x"}], stale_sources: []}' \
-    '{reachable: true, needs: 1, oldest_waiting_since: null, clients: [{codename: "ev", open: 1}], stale_sources: []}' \
-    '{reachable: true, needs: 1, oldest_waiting_since: null, clients: [], stale_sources: [1]}' \
-    '{reachable: true, needs: 1, oldest_waiting_since: null, clients: [], stale_sources: [], extra: 1}'; do
-    run ! valid <<< "$(jq -c --argjson o "$bad" '. + {owner: $o}' <<< "$doc")"
+  for bad in '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[],"stale_sources":[],"extra":1}' \
+    '{"reachable":false,"extra":1}' \
+    '{"needs":1,"oldest_waiting_since":null,"clients":[],"stale_sources":[]}' \
+    '{}' \
+    '{"reachable":"true","needs":1,"oldest_waiting_since":null,"clients":[],"stale_sources":[]}' \
+    '{"reachable":true,"needs":"1","oldest_waiting_since":null,"clients":[],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":5,"clients":[],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":"yesterday","clients":[],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":{},"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[],"stale_sources":"ev/outbox"}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[],"stale_sources":[1]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[{"codename":"ev","open":1,"blocked":0,"title":"x"}],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[{"codename":"ev","open":1}],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[{"open":1,"blocked":0}],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[{"codename":1,"open":1,"blocked":0}],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[{"codename":"ev","open":"1","blocked":0}],"stale_sources":[]}' \
+    '{"reachable":true,"needs":1,"oldest_waiting_since":null,"clients":[{"codename":"ev","open":1,"blocked":"0"}],"stale_sources":[]}'; do
+    owner_invalid "$doc" "$bad"
   done
 }
 

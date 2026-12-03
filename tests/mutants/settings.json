@@ -250,6 +250,11 @@
       "name": "crew_keys lists nothing without saying the settings files cannot be checked",
       "old": "crew_settings_files() {\n  _crew_find_files || { echo \"crewkit: cannot read settings (${_CREW_ERR:-the settings files})\" >&2; return 1; }",
       "new": "crew_settings_files() {\n  _crew_find_files"
+    },
+    {
+      "name": "owner_api.* is not user-only",
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'"
     }
   ]
 }

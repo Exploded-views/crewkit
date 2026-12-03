@@ -6,6 +6,7 @@
 # oa_stop ends it by its exact PID. Nothing here reaches a real host.
 
 OA_TOKEN=rt.placeholder.read-only.v1
+# shellcheck disable=SC2034  # used by the suites that load this file
 OA_LEAK='LEAK-CANARY'
 
 # oa_start: start the stub; sets OA, OA_PID, OA_PORT and OA_URL (http://127.0.0.1:PORT).

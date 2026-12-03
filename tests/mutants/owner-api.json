@@ -165,6 +165,26 @@
       "name": "every source is stale",
       "old": "if flag(src[\"stale\"]):",
       "new": "if True:"
+    },
+    {
+      "name": "a stale source name is not checked",
+      "old": "if not SOURCE.fullmatch(name):",
+      "new": "if False:"
+    },
+    {
+      "name": "a client codename is not checked",
+      "old": "if type(row[\"client\"]) is not str or not CODENAME.fullmatch(row[\"client\"]):",
+      "new": "if type(row[\"client\"]) is not str:"
+    },
+    {
+      "name": "a non-200 answer is accepted",
+      "old": "if resp.status != 200:",
+      "new": "if False:"
+    },
+    {
+      "name": "a token of any form is sent",
+      "old": "if not TOKEN.fullmatch(token):",
+      "new": "if False:"
     }
   ]
 }

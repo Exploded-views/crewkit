@@ -85,6 +85,16 @@
       "name": "the owner key is always in the document",
       "old": "(if $owner == null then {} else {owner: $owner} end)",
       "new": "{owner: $owner}"
+    },
+    {
+      "name": "a symlinked token file is accepted",
+      "old": "  [[ ! -L $owner_tf ]] || ck_die 78 \"owner_api.token_file must not be a symlink\"",
+      "new": ":"
+    },
+    {
+      "name": "a relative token file path is accepted",
+      "old": "[[ $owner_tf == /* ]] || ck_die 78 \"owner_api.token_file must be an absolute path (or start with ~/)\"",
+      "new": ":"
     }
   ]
 }
