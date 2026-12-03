@@ -1883,3 +1883,48 @@ PY
   redacts_to "$low" "see $up here" 'see [redacted] here'
   [[ $PAGE != *"$up"* ]] || { echo "capital form on the page"; return 1; }
 }
+
+# ---- PR 19 review fix round 2 ----
+
+@test "grep never sees GREP_OPTIONS, GREP_COLOR or GREP_COLORS, whatever grep the host has" {
+  # A wrapper grep first on PATH exits 3 if any of the three is set in its environment, else runs
+  # the real grep. The tool drops all three today, so this test PASSES today; it exists to kill the
+  # mutants that stop dropping one of them on hosts (GNU grep) that ignore these variables anyway.
+  local real
+  real=$(command -v grep)
+  [ -n "$real" ] || skip "no grep on PATH"
+  mkdir -p "$T/wrap"
+  {
+    printf '#!/bin/sh\n'
+    printf 'if [ -n "${GREP_OPTIONS+set}" ] || [ -n "${GREP_COLOR+set}" ] || [ -n "${GREP_COLORS+set}" ]; then exit 3; fi\n'
+    printf 'exec "%s" "$@"\n' "$real"
+  } > "$T/wrap/grep"
+  chmod +x "$T/wrap/grep"
+  export GREP_OPTIONS=-w
+  export GREP_COLOR=always
+  export GREP_COLORS=mt=01
+  set_deny 'zqx'
+  one_field notes 'a zqxb c'
+  run env PATH="$T/wrap:$PATH" python3 "$TOOL" "$CFG" "$NOW"
+  [ "$status" -eq 0 ] || { echo "exit $status: $output"; return 1; }
+  page
+  [[ $PAGE == *"<li>a [redacted]b c</li>"* ]] || { echo "not redacted: $(printf '%s' "$PAGE" | grep -o '<li>[^<]*</li>' | head -1)"; return 1; }
+  [[ $PAGE != *zqx* ]] || { echo "term on the page"; return 1; }
+}
+
+@test "a pattern that can match from every position, like .*term.*, redacts a long line instead of refusing" {
+  # 60 plain characters ending in "zq". Today the tool refuses ("too many overlapping matches").
+  local line
+  line="$(printf '%058d' 0 | tr 0 a)zq"
+  [ "${#line}" -eq 60 ]
+  redacts_to '.*zq.*' "$line" '[redacted]'
+}
+
+@test "\\S*term\\S* on a long path-like token redacts the whole token" {
+  local tok
+  tok="/srv/x/aa/bb/cc/dd/ee/ff/gg/hh/ii/jj/kk/ll/mm/nn/zq-file"
+  [ "${#tok}" -ge 50 ]
+  redacts_to '\S*zq\S*' "see $tok for details" 'see [redacted] for details'
+  [[ $PAGE != *srv* ]] || { echo "path piece on the page"; return 1; }
+  [[ $PAGE != *file* ]] || { echo "file piece on the page"; return 1; }
+}
