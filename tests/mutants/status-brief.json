@@ -452,29 +452,39 @@
       "new": "data = (\"\\n\".join(scratch) + \"\\n\").encode(\"utf-8\")"
     },
     {
-      "name": "overlap: suffix taken from the match start instead of one past it",
-      "old": "rest = [lines[i][s + 1:] for i, s in sorted(pending)]",
-      "new": "rest = [lines[i][s:] for i, s in sorted(pending)]"
+      "name": "overlap: suffix taken one character before the position",
+      "old": "rest = [lines[i][t:] for i, t in sorted(pending)]",
+      "new": "rest = [lines[i][t - 1:] for i, t in sorted(pending)]"
     },
     {
-      "name": "overlap: suffix taken two characters past the match start",
-      "old": "rest = [lines[i][s + 1:] for i, s in sorted(pending)]",
-      "new": "rest = [lines[i][s + 2:] for i, s in sorted(pending)]"
+      "name": "overlap: suffix taken one character past the position",
+      "old": "rest = [lines[i][t:] for i, t in sorted(pending)]",
+      "new": "rest = [lines[i][t + 1:] for i, t in sorted(pending)]"
     },
     {
-      "name": "overlap: loop stops when a round masks nothing new, new starts ignored",
-      "old": "if masked == scratch and not pending:",
-      "new": "if masked == scratch:"
+      "name": "overlap: only the position after a match start is fed",
+      "old": "at.update(range(hit.start() + 1, hit.end()))",
+      "new": "at.update(range(hit.start() + 1, hit.start() + 2))"
     },
     {
-      "name": "overlap: starts_of skips past the whole match",
-      "old": "i = hit.start() + 1",
-      "new": "i = hit.end()"
+      "name": "overlap: suffix positions stop one before the match end",
+      "old": "at.update(range(hit.start() + 1, hit.end()))",
+      "new": "at.update(range(hit.start() + 1, hit.end() - 1))"
     },
     {
       "name": "grep_env keeps GREP_OPTIONS",
       "old": "(\"GREP_OPTIONS\", \"GREP_COLOR\", \"GREP_COLORS\")",
       "new": "(\"GREP_COLOR\", \"GREP_COLORS\")"
+    },
+    {
+      "name": "grep_env keeps GREP_COLOR",
+      "old": "(\"GREP_OPTIONS\", \"GREP_COLOR\", \"GREP_COLORS\")",
+      "new": "(\"GREP_OPTIONS\", \"GREP_COLORS\")"
+    },
+    {
+      "name": "grep_env keeps GREP_COLORS",
+      "old": "(\"GREP_OPTIONS\", \"GREP_COLOR\", \"GREP_COLORS\")",
+      "new": "(\"GREP_OPTIONS\", \"GREP_COLOR\")"
     },
     {
       "name": "grep_env drops LC_ALL",

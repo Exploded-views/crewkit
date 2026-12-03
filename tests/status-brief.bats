@@ -1928,3 +1928,23 @@ PY
   [[ $PAGE != *srv* ]] || { echo "path piece on the page"; return 1; }
   [[ $PAGE != *file* ]] || { echo "file piece on the page"; return 1; }
 }
+
+# ---- PR 19 review fix round 2 survivors ----
+
+@test "a hidden match that starts on the last inner position of a two-character match is found" {
+  # Pattern zq|xvkw|qxvkwjy on "zqxvkwjy": z0 q1 x2 v3 k4 w5 j6 y7.
+  # Round 0 (grep -o, non-overlapping): "zq" [0,2), then from 2 "xvkw" [2,6); "qxvkwjy" [1,8) starts
+  # inside "zq" and is skipped. got = {zq, xvkw}. Masked copy: F q F v k w j y (F at 0 and 2).
+  # Inner positions: zq {1} (e-1 = 1, its only one), xvkw {3,4,5}.
+  # Round 1 (as is): suffixes 1, 3, 4, 5. Suffix 1 = "qxvkwjy": "qxvkwjy" at 0, found. Result: one
+  # [redacted].
+  # Mutant "suffix taken one character before the position" feeds [t-1:]: for t=1 the whole line
+  # "zqxvkwjy": "zq" at 0, then "xvkw" at 2, and "qxvkwjy" overlaps "zq", so it is never reported; the
+  # suffixes of xvkw start at 2, 3, 4 and do not hold position 1. Nothing new, so the loop ends with
+  # "jy" left on the page.
+  # Mutant "suffix positions stop one before the match end" (range(s+1, e-1)): for "zq" that range is
+  # empty, so position 1 is never fed at all; same end result.
+  redacts_to 'zq|xvkw|qxvkwjy' 'zqxvkwjy' '[redacted]'
+  [[ $PAGE != *jy* ]] || { echo "fragment jy on the page"; return 1; }
+}
+

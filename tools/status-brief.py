@@ -44,11 +44,17 @@ are exactly the ones rendered (a stripped `[urgent] ` item is fed stripped and u
 label is fed alone and inside the header). A string that holds a NUL or a \x01 is refused, naming its
 key. grep -o skips matches that overlap an earlier one, so grep runs in rounds, one call per round
 over everything: the first character of every match found is masked with \x01 in a scratch copy, and
-for every place where a match starts, the rest of the line after its first character is fed as a line
-of its own, until a round adds no new match or start (at most 40 rounds; more is refused naming
-`denylist`). So every match that starts inside an earlier one is found too, even one that crosses
-the start of a third. A start anchor or \< at the start of a fed suffix can match there when it did
-not in the line, which can over-redact (accepted). Every substring that grep matched, and every containment
+for every position t strictly inside a known match (start s, end e, s < t < e, at every occurrence of
+every known match string, in any letter case) the suffix of the line from t is fed as a line of its
+own, so a match that starts at t is reported at position 0 of that suffix; this repeats until a round
+adds no new match or position (at most 40 rounds; more is refused naming `denylist`). So every match
+that starts inside an earlier one is found too, even one that crosses the start of a third, and
+a pattern that can match from every position (`.*term.*`) needs a few rounds, not one per character.
+LIMIT: a fed suffix loses the text before it. A match that starts inside another match and begins
+with a left-context assertion (\b, \B, \>) can be missed, because the assertion fails at the start of
+the suffix (the masked copy has the same gap), and what it would have matched can stay on the page.
+Conversely a start anchor or \< at the start of a fed suffix can match there when it did not in the
+line, which can over-redact (accepted). Every substring that grep matched, and every containment
 term, is then redacted at every occurrence, case-insensitively, in every rendered string: so a term
 that grep matched in one field is also hidden where it stands alone in another (over-redaction is
 possible and accepted; hiding too little is the failure). Redaction is one pass: the spans of every
@@ -369,8 +375,9 @@ def mask_firsts(line, matches):
     return "".join(chars)
 
 
-def starts_of(line, matches):
-    """Every position in LINE where one of MATCHES occurs, in any letter case (overlaps included)."""
+def inside_of(line, matches):
+    """Every position t in LINE that lies strictly inside an occurrence (start s, end e, s < t < e) of
+    one of MATCHES, in any letter case (overlapping occurrences included)."""
     at = set()
     for m in matches:
         p = re.compile(re.escape(m), re.I)
@@ -379,7 +386,7 @@ def starts_of(line, matches):
             hit = p.search(line, i)
             if hit is None:
                 break
-            at.add(hit.start())
+            at.update(range(hit.start() + 1, hit.end()))
             i = hit.start() + 1
     return at
 
@@ -388,17 +395,18 @@ def grep_matches(grep, denies, lines, locales):
     """Every substring grep -aEio finds for a denylist line in LINES (in each of LOCALES, unioned).
     grep -o does not report overlapping matches, so each round (one grep call over everything):
     the first character of each match found so far is masked in a scratch copy of every line, and
-    for every place where a match starts, the rest of the line after that character is fed too, so a
-    match that starts inside an earlier one is found. Rounds repeat until one adds nothing new."""
+    for every position t strictly inside a known match (start s, end e, s < t < e) the suffix of the
+    line from t is fed as a line of its own, so a match that starts inside an earlier one is found
+    at position 0 of its suffix. Rounds repeat until one adds nothing new."""
     found = set()
     for n, pat in denies:
         for loc in locales:
             scratch = list(lines)
-            seen = set()  # (line index, start) pairs whose suffix has been fed
+            seen = set()  # (line index, position) pairs whose suffix has been fed
             pending = set()
             known = set()
             for _round in range(MAX_ROUNDS):
-                rest = [lines[i][s + 1:] for i, s in sorted(pending)]
+                rest = [lines[i][t:] for i, t in sorted(pending)]
                 data = ("\n".join(scratch + rest) + "\n").encode("utf-8")
                 r = run_grep(grep, n, pat, "-aEio", data, loc)
                 # a match may end inside a multibyte character in the C locale; the bytes that do not
@@ -407,7 +415,7 @@ def grep_matches(grep, denies, lines, locales):
                 got = {m for m in got if m and FILLER not in m}
                 known |= got
                 masked = [mask_firsts(s, got) for s in scratch]
-                pending = {(i, s) for i, line in enumerate(lines) for s in starts_of(line, known)} - seen
+                pending = {(i, t) for i, line in enumerate(lines) for t in inside_of(line, known)} - seen
                 seen |= pending
                 if masked == scratch and not pending:
                     break
