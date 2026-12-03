@@ -31,7 +31,36 @@ lg_setup() {
   cat > "$BATS_TEST_TMPDIR/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker' >> "$CALLS"; printf ' %q' "$@" >> "$CALLS"; echo >> "$CALLS"
-[[ $1 == image ]] && exit "${IMAGE_INSPECT_RC:-0}"   # docker image inspect: IMAGE_INSPECT_RC=1, no such image
+# docker image inspect: IMAGE_INSPECT_RC=1, no such image (BASH32_INSPECT_RC for the bash 3.2 image)
+if [[ $1 == image ]]; then
+  [[ $3 == bash:* ]] && exit "${BASH32_INSPECT_RC:-0}"
+  exit "${IMAGE_INSPECT_RC:-0}"
+fi
+# The bash 3.2 runs (the container is named ...-bash32): which of the four checks it is comes from its
+# command (no --only: the full dry run; one --only: memsync pinned; bin/crewkit: the version; else the
+# --only list). BASH32_RC_N and BASH32_OUT_N (printf %b) set check N's status and output; BASH32_SLEEP
+# hangs it. The memsync run's tree (its files and pins) is copied now, as the work dir is gone later.
+if [[ $1 == run && " $* " == *"-bash32 "* ]]; then
+  n=0 k='' tree=''
+  for a; do
+    [[ $a == --only ]] && n=$((n + 1))
+    [[ $a == bin/crewkit ]] && k=3
+    [[ $a == *:/w:ro ]] && tree=${a%:/w:ro}
+  done
+  [[ -n $k ]] || case $n in 0) k=1 ;; 1) k=4 ;; *) k=2 ;; esac
+  echo "bash32 check $k" >> "$CALLS"
+  if [[ $k == 4 ]]; then
+    cp "$tree/pins/memsync.env" "$CALLS.pins" 2>/dev/null
+    (cd "$tree" && find . -type f | sort) > "$CALLS.tree"
+  fi
+  [[ -n ${BASH32_SLEEP:-} ]] && { echo "bash32 hang" >> "$CALLS.host"; exec sleep "$BASH32_SLEEP" >/dev/null 2>&1; }
+  o=BASH32_OUT_$k r=BASH32_RC_$k
+  if [[ -n ${!o+x} ]]; then printf '%b' "${!o}"
+  elif [[ $k == 1 ]]; then printf 'GNU bash, version 3.2\nthe cli step needs bash 4.4 or newer\nbitc: plan\ngitleaks: plan\nmemsync: plan\nherdr: plan\nrtk: plan\nplugins: plan\n'
+  else echo "check $k ok"; fi
+  d=0; case $k in 1) d=1 ;; 3) d=78 ;; esac
+  exit "${!r:-$d}"
+fi
 out='' clone='' specs=() after=0 full=0 mo=0
 for a; do
   # The passwd file the run mounts, copied now (the work dir is gone after the run): .passwd.ubuntu or .passwd.amd64.
@@ -111,8 +140,35 @@ exit 0
 GL
   chmod +x "$G"
   if command -v sha256sum >/dev/null; then sha256sum "$G" | cut -d' ' -f1 > "$G.sha256"; else shasum -a 256 "$G" | cut -d' ' -f1 > "$G.sha256"; fi
-  chmod +x "$BATS_TEST_TMPDIR/bin"/*
-  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  # git and tar record each call in $CALLS.host (the host-side work of the gate) and run the real tool.
+  # The stubs exec the real tool by absolute path, resolved here before the stub dir is on PATH: a stub
+  # found by PATH-stripping recurses when a test puts another directory first on PATH.
+  # They live in hostbin, after bin on PATH, so a test that writes its own git into bin shadows the logging stub.
+  local real_git real_tar real_rm
+  mkdir -p "$BATS_TEST_TMPDIR/hostbin"
+  real_git=$(command -v git) || { echo "lg_setup: git not found" >&2; return 1; }
+  real_tar=$(command -v tar) || { echo "lg_setup: tar not found" >&2; return 1; }
+  real_rm=$(command -v rm) || { echo "lg_setup: rm not found" >&2; return 1; }
+  printf '#!/usr/bin/env bash\nprintf "%s" >> "$CALLS.host"; printf " %%q" "$@" >> "$CALLS.host"; echo >> "$CALLS.host"\nexec %q "$@"\n' git "$real_git" > "$BATS_TEST_TMPDIR/hostbin/git"
+  # tar: also keeps the name list it reads with -T - in $CALLS.tlist (NUL separated), for the tests.
+  {
+    printf '#!/usr/bin/env bash\nREAL=%q\n' "$real_tar"
+    cat <<'STUB'
+printf 'tar' >> "$CALLS.host"; printf ' %q' "$@" >> "$CALLS.host"; echo >> "$CALLS.host"
+if [[ " $* " == *" -T - "* ]]; then tee "$CALLS.tlist" | "$REAL" "$@"; else exec "$REAL" "$@"; fi
+STUB
+  } > "$BATS_TEST_TMPDIR/hostbin/tar"
+  # rm: with RACE_LINK set, a removed pins/memsync.env comes back at once as a link to RACE_LINK (a race).
+  {
+    printf '#!/usr/bin/env bash\nREAL=%q\n' "$real_rm"
+    cat <<'STUB'
+"$REAL" "$@"; rc=$?
+[[ -n ${RACE_LINK:-} && ${*: -1} == */pins/memsync.env ]] && ln -s "$RACE_LINK" "${*: -1}"
+exit "$rc"
+STUB
+  } > "$BATS_TEST_TMPDIR/hostbin/rm"
+  chmod +x "$BATS_TEST_TMPDIR/bin"/* "$BATS_TEST_TMPDIR/hostbin"/*
+  export PATH="$BATS_TEST_TMPDIR/bin:$BATS_TEST_TMPDIR/hostbin:$PATH"
   # Every test here runs under the test override; the default-dir and setting logic is in
   # tests/test_heavy_lock.py, and one test below runs without the override.
   export CREWKIT_HEAVY_LOCK="$BATS_TEST_TMPDIR/heavy.lock" CREWKIT_HEAVY_LOCK_TEST=1
@@ -148,7 +204,10 @@ PY
   git -C "$SRC" add -A && git -C "$SRC" commit -qm full && git -C "$SRC" branch -f topic main
   git -C "$SRC" update-ref refs/remotes/origin/main "$(git -C "$SRC" rev-parse main)"
 }
-first_run() { grep -m1 '^docker run' "$CALLS"; }
+# The gate's own container run (the bash 3.2 runs come before it, and are not what these tests mean).
+first_run() { grep -m1 '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS"; }
+# ci_image: the bash 3.2 image reference as the repository's own ci.yml pins it (the one place).
+ci_image() { awk '$1 == "BASH32:" { print $2; exit }' "$REPO/.github/workflows/ci.yml"; }
 
 # base_run [ARGS...]: a plain gate run of topic into $BASE (no specs, unless given), its summary the base claim.
 base_run() { BASE="$BATS_TEST_TMPDIR/base"; run flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$BASE" "$@"; [ "$status" -eq 0 ]; : > "$CALLS"; }

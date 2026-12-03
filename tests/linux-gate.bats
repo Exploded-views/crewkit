@@ -285,6 +285,276 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
   grep -q 'docker build -t crewkit-kcov --build-arg BASE=kcov/kcov@sha256:.* -f .*/docker/crewkit-kcov.Dockerfile' "$CALLS"
 }
 
+@test "--build-images also pulls the pinned bash 3.2 image of ci.yml (the one place it is named), and its last message names it" {
+  run flock "$CREWKIT_HEAVY_LOCK" "$LG" --build-images
+  [ "$status" -eq 0 ]
+  img=$(ci_image)
+  [[ $img =~ ^bash:3\.2@sha256:[0-9a-f]{64}$ ]]
+  grep -qx "docker pull $img" "$CALLS"
+  [ "$(grep -c '^docker pull' "$CALLS")" -eq 1 ]
+  [[ ${lines[-1]} == *"$img"* ]]
+}
+
+# --- the bash32 step: install.sh under bash 3.2, as ci.yml's bash32 job runs it ---
+
+# bash32_run N: the Nth docker run of the bash 3.2 container (1 to 4, in the order ci.yml runs the checks).
+bash32_run() { grep '^docker run .*--name [^ ]*-bash32' "$CALLS" | sed -n "${1}p"; }
+# gate_with ENV...: a gate run of topic with those variables set, its status and output as bats' run.
+gate_with() { run env "$@" flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$OUT"; }
+# b32_fails: the run just made failed at the bash32 step, and the summary says so.
+b32_fails() {
+  [ "$status" -eq 1 ] || { echo "status $status: $output" >&2; return 1; }
+  grep -qE '^bash32 +rc=1 ' "$OUT/summary.txt" || { cat "$OUT/summary.txt" >&2; return 1; }
+  [[ ${lines[-1]} == "linux-gate: failed: bash32" ]] || { echo "${lines[-1]}" >&2; return 1; }
+}
+
+@test "bash32: a plain run has a passing bash32 line, from four runs of the pinned image, read-only, no network, never pulled" {
+  gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  grep -qE '^bash32 +rc=0 ' "$OUT/summary.txt"
+  [ -s "$OUT/bash32.log" ]
+  img=$(ci_image)
+  [[ $img =~ ^bash:3\.2@sha256:[0-9a-f]{64}$ ]]
+  grep -qx "docker image inspect $img" "$CALLS"
+  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 4 ]
+  for n in 1 2 3 4; do
+    l=$(bash32_run "$n")
+    [[ $l == *" --pull never "* ]] || { echo "run $n: $l" >&2; return 1; }
+    [[ $l == *" --network none "* ]] || { echo "run $n: $l" >&2; return 1; }
+    [[ $l == *" --rm "* ]] || { echo "run $n: $l" >&2; return 1; }
+    [[ $l == *":/w:ro -w /w $img bash "* ]] || { echo "run $n: $l" >&2; return 1; }
+    [[ $l == *" --name crewkit-linux-gate-"*"-bash32 "* ]] || { echo "run $n: $l" >&2; return 1; }
+  done
+  [[ $(bash32_run 1) == *"/repo:/w:ro -w /w $img bash ./install.sh" ]]   # the clone, read-only
+  [[ $(bash32_run 2) == *"/repo:/w:ro -w /w $img bash ./install.sh --only bitc --only gitleaks --only memsync --only herdr --only rtk --only plugins" ]]
+  [[ $(bash32_run 3) == *"/repo:/w:ro -w /w $img bash bin/crewkit --version" ]]
+  [[ $(bash32_run 4) == *"/bash32:/w:ro -w /w $img bash ./install.sh --only memsync" ]]
+  if grep -q '^docker pull' "$CALLS"; then echo "the gate pulled an image" >&2; return 1; fi
+}
+
+@test "bash32: the memsync run gets a copy of the head's tracked files (not the clone, no .git) with ci.yml's pins" {
+  gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  grep -qx './tools/scrub.sh' "$CALLS.tree"
+  grep -qx './.gitignore' "$CALLS.tree"
+  if grep -q '^\./\.git/' "$CALLS.tree"; then echo "the copy holds .git" >&2; return 1; fi
+  [ "$(grep -c '^MEMSYNC_' "$CALLS.pins")" -eq 6 ]
+  grep -qx 'MEMSYNC_URL=https://example.test/o/claude-utils/releases/download' "$CALLS.pins"
+  grep -qx 'MEMSYNC_TAG=v0.1.0' "$CALLS.pins"
+  for t in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+    grep -qx "MEMSYNC_SHA256_$t=$(printf 'a%.0s' $(seq 64))" "$CALLS.pins"
+  done
+}
+
+# topic_commit FUNC: run FUNC with the source checkout on topic, commit what it made there, go back to main.
+topic_commit() {
+  git -C "$SRC" checkout -q topic
+  "$@"
+  git -C "$SRC" add -A
+  git -C "$SRC" commit -qm "topic change"
+  git -C "$SRC" checkout -q main
+}
+# outside_file: a file outside every tree the gate makes, old and with known content ($OUTSIDE/target).
+outside_file() {
+  OUTSIDE="$BATS_TEST_TMPDIR/outside"
+  mkdir -p "$OUTSIDE"
+  echo keep > "$OUTSIDE/target"
+  touch -t 200001010000 "$OUTSIDE/target"
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stamp"
+}
+# outside_untouched: nothing was written outside: same content, nothing newer than the stamp, no new file.
+outside_untouched() {
+  [[ $(cat "$OUTSIDE/target") == keep ]] || { echo "target changed" >&2; return 1; }
+  [[ -z $(find "$OUTSIDE" -mindepth 1 -newer "$BATS_TEST_TMPDIR/stamp") ]] || { echo "something outside is newer" >&2; return 1; }
+  [[ $(find "$OUTSIDE" -mindepth 1) == "$OUTSIDE/target" ]] || { echo "a file appeared outside" >&2; return 1; }
+}
+
+@test "bash32: a branch whose pins is a symlink to a directory outside the tree fails bash32, and nothing outside is written" {
+  outside_file
+  mk() { ln -s "$OUTSIDE" "$SRC/pins"; }
+  topic_commit mk
+  gate topic "$OUT"
+  b32_fails
+  outside_untouched
+  grep -q 'pins' "$OUT/bash32.log"   # the reason names the path
+  [[ $(cat "$OUT/bash32.log" "$OUT/summary.txt") != *"$OUTSIDE"* ]]   # never its target
+}
+
+@test "bash32: a branch whose pins/memsync.env is a symlink to a file outside the tree fails bash32, and the file is untouched" {
+  outside_file
+  mk() { mkdir -p "$SRC/pins"; ln -s "$OUTSIDE/target" "$SRC/pins/memsync.env"; }
+  topic_commit mk
+  gate topic "$OUT"
+  b32_fails
+  outside_untouched
+  grep -q 'pins/memsync.env' "$OUT/bash32.log"
+}
+
+@test "bash32: a pins/memsync.env that comes back as a link after its removal is not written through (noclobber)" {
+  outside_file
+  gate_with RACE_LINK="$OUTSIDE/target"
+  b32_fails
+  outside_untouched
+}
+
+@test "bash32: tracked names that look like tar options are copied as plain files, and nothing they say runs" {
+  mk() {
+    : > "$SRC/-C"
+    : > "$SRC/--checkpoint=1"
+    : > "$SRC/--checkpoint-action=exec=touch EVIL"
+  }
+  topic_commit mk
+  gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  grep -qxF './-C' "$CALLS.tree"
+  grep -qxF './--checkpoint=1' "$CALLS.tree"
+  grep -qxF './--checkpoint-action=exec=touch EVIL' "$CALLS.tree"
+  [[ -z $(find "$BATS_TEST_TMPDIR" -name EVIL) ]] || { echo "an EVIL file was made" >&2; return 1; }
+  # every name tar is given starts with ./, so none can be read as an option (GNU tar or bsdtar)
+  [ -s "$CALLS.tlist" ]
+  while IFS= read -r -d '' n; do [[ $n == ./* ]] || { echo "tar was given: $n" >&2; return 1; }; done < "$CALLS.tlist"
+}
+
+@test "bash32: a .gitattributes export-ignore on a tracked file does not drop it from the memsync copy" {
+  mk() { printf 'tools/scrub.sh export-ignore\n.gitignore export-subst\n' > "$SRC/.gitattributes"; }
+  topic_commit mk
+  gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  grep -qx './tools/scrub.sh' "$CALLS.tree"
+  grep -qx './.gitignore' "$CALLS.tree"
+}
+
+@test "bash32: it runs after the native checks and before the gate's container, in a plain, a FULL and a mutants-only run" {
+  order_ok() {
+    local g first last c
+    g=$(grep -n '^gitleaks git ' "$CALLS" | head -1 | cut -d: -f1)
+    first=$(grep -n '^docker run .*--name [^ ]*-bash32' "$CALLS" | head -1 | cut -d: -f1)
+    last=$(grep -n '^docker run .*--name [^ ]*-bash32' "$CALLS" | tail -1 | cut -d: -f1)
+    c=$(grep -n '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS" | head -1 | cut -d: -f1)
+    [ -n "$g" ] && [ -n "$first" ] && [ -n "$c" ] && [ "$g" -lt "$first" ] && [ "$last" -lt "$c" ]
+  }
+  gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  order_ok
+  full_src
+  : > "$CALLS"
+  FULL=1 gate topic "$OUT"
+  [ "$status" -eq 0 ]
+  order_ok
+  grep -qE '^bash32 +rc=0 ' "$OUT/summary.txt"
+  base_run
+  LINUX_GATE_BASE=$BASE/summary.txt mo_gate topic "$OUT" a.json
+  [ "$status" -eq 0 ]
+  order_ok
+  grep -qE '^bash32 +rc=0 ' "$OUT/summary.txt"
+  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 4 ]
+}
+
+@test "bash32: any one of the four checks failing fails the gate, as bash32 rc=1" {
+  plans='bitc gitleaks memsync herdr rtk plugins'
+  # (a) the full dry run: not exit 1, no refusal text, a plan line missing or not at the start of a line
+  gate_with BASH32_RC_1=0;   b32_fails
+  gate_with BASH32_RC_1=2;   b32_fails
+  gate_with "BASH32_OUT_1=bitc: p\ngitleaks: p\nmemsync: p\nherdr: p\nrtk: p\nplugins: p\n"; b32_fails
+  for h in $plans; do
+    o='the cli step needs bash 4.4 or newer\n'
+    for p in $plans; do [[ $p == "$h" ]] || o+="$p: plan\n"; done
+    gate_with "BASH32_OUT_1=$o"
+    b32_fails || { echo "(a) a run without the $h plan passed" >&2; return 1; }
+  done
+  gate_with "BASH32_OUT_1=the cli step needs bash 4.4 or newer\n bitc: p\ngitleaks: p\nmemsync: p\nherdr: p\nrtk: p\nplugins: p\n"
+  b32_fails
+  # (b) every step but cli: any non-zero exit
+  gate_with BASH32_RC_2=1;   b32_fails
+  gate_with BASH32_RC_2=78;  b32_fails
+  # (c) crewkit's own refusal is exit 78, nothing else
+  gate_with BASH32_RC_3=0;   b32_fails
+  gate_with BASH32_RC_3=1;   b32_fails
+  # (d) memsync pinned
+  gate_with BASH32_RC_4=1;   b32_fails
+  gate_with BASH32_RC_4=78;  b32_fails
+  # and a run with every check as ci.yml wants it passes
+  gate_with BASH32_RC_1=1 BASH32_RC_2=0 BASH32_RC_3=78 BASH32_RC_4=0
+  [ "$status" -eq 0 ]
+}
+
+@test "bash32: one failing check does not stop the others, and the log says which failed" {
+  gate_with BASH32_RC_1=0
+  b32_fails
+  [ "$(grep -c '^bash32 check ' "$CALLS")" -eq 4 ]
+  grep -q . "$OUT/bash32.log"
+  [[ $(grep -E '^bash32 +rc=' "$OUT/summary.txt") == *"want exit 1"* ]]
+}
+
+@test "bash32: no local bash 3.2 image is a failing line saying so, with no pull and no run of it" {
+  gate_with BASH32_INSPECT_RC=1
+  b32_fails
+  grep -qE '^bash32 +rc=1  no local bash:3\.2 image \(tools/linux-gate\.sh --build-images\); not pulled$' "$OUT/summary.txt"
+  grep -qx "docker image inspect $(ci_image)" "$CALLS"
+  if grep -q '^docker pull' "$CALLS"; then echo "the gate pulled an image" >&2; return 1; fi
+  if grep -q '^docker run .*-bash32 ' "$CALLS"; then echo "the gate ran a missing image" >&2; return 1; fi
+  grep -q '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS"   # the rest of the gate still runs
+}
+
+# The gate reads the image from its own ci.yml: a copy of the script in a scratch tree has one of its own to read.
+scratch_gate() {   # scratch_gate BASH32_VALUE: the gate under $T, whose ci.yml pins that value
+  T="$BATS_TEST_TMPDIR/gatecopy"
+  mkdir -p "$T/tools" "$T/.github/workflows"
+  cp "$LG" "$REPO/tools/heavy_lock.py" "$T/tools/"
+  printf 'jobs:\n  macos:\n    env:\n      BASH32: elsewhere\n  bash32:\n    env:\n      BASH32: %s # scrub:pinned-hash\n  other:\n    env:\n      BASH32: elsewhere\n' "$1" > "$T/.github/workflows/ci.yml"
+  run flock "$CREWKIT_HEAVY_LOCK" "$T/tools/linux-gate.sh" topic "$OUT"
+}
+
+@test "bash32: the image is read from the gate's own ci.yml (the bash32 job's BASH32 line), whatever the value" {
+  good="bash:3.2@sha256:$(printf 'c%.0s' $(seq 64))"
+  scratch_gate "$good"
+  [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+  [ "$(grep -c "^docker run .* $good bash " "$CALLS")" -eq 4 ]
+  grep -qx "docker image inspect $good" "$CALLS"
+}
+
+@test "bash32: a ci.yml value that is not bash:3.2 at a sha256 digest fails the step, and no image is used" {
+  h=$(printf 'c%.0s' $(seq 64))
+  for bad in '' 'bash:3.2' "bash:3.2@sha256:${h%?}" "bash:3.2@sha256:${h}c" "bash:3.2@sha256:$(printf 'C%.0s' $(seq 64))" \
+             "bash:4.4@sha256:$h" "bash:latest@sha256:$h" "bash:3.22@sha256:$h" "bash:3x2@sha256:$h" "xbash:3.2@sha256:$h" "bash:3.2@sha256:${h}x" "ubuntu:3.2@sha256:$h"; do
+    : > "$CALLS"
+    scratch_gate "$bad"
+    [ "$status" -eq 1 ] || { echo "accepted: '$bad'" >&2; return 1; }
+    grep -qE '^bash32 +rc=1 ' "$OUT/summary.txt" || { echo "no failing line for: '$bad'" >&2; return 1; }
+    [[ ${lines[-1]} == "linux-gate: failed: bash32" ]] || { echo "'$bad': ${lines[-1]}" >&2; return 1; }
+    if grep -q '^docker run .*-bash32 ' "$CALLS"; then echo "ran for: '$bad'" >&2; return 1; fi
+    if grep -q '^docker pull' "$CALLS"; then echo "pulled for: '$bad'" >&2; return 1; fi
+  done
+}
+
+@test "bash32: the image is never read from the clone's own ci.yml (it is the branch under test)" {
+  git -C "$SRC" checkout -q -b ciclone main
+  mkdir -p "$SRC/.github/workflows"
+  printf 'jobs:\n  bash32:\n    env:\n      BASH32: bash:3.2@sha256:%s\n' "$(printf 'f%.0s' $(seq 64))" > "$SRC/.github/workflows/ci.yml"
+  git -C "$SRC" add -A && git -C "$SRC" commit -qm "its own ci.yml" && git -C "$SRC" checkout -q main
+  run flock "$CREWKIT_HEAVY_LOCK" "$LG" ciclone "$OUT"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "^docker run .* $(ci_image) bash " "$CALLS")" -eq 4 ]
+  if grep -q "$(printf 'f%.0s' $(seq 64))" "$CALLS"; then echo "the clone's image was used" >&2; return 1; fi
+}
+
+@test "bash32: a mutants-only run is refused behind a base with no passing bash32 line" {
+  base_run
+  good=$BASE/summary.txt
+  grep -qE '^bash32 +rc=0 ' "$good"
+  grep -v '^bash32 ' "$good" > "$BATS_TEST_TMPDIR/nob32"
+  : > "$CALLS"
+  LINUX_GATE_BASE=$BATS_TEST_TMPDIR/nob32 mo_gate topic "$OUT" a.json
+  [ "$status" -eq 1 ]
+  [[ $output == *"records a failed base run"*"bash32(missing)"* ]]
+  [ ! -s "$CALLS" ]
+  sed 's/^\(bash32  *\)rc=0/\1rc=1/' "$good" > "$BATS_TEST_TMPDIR/b32rc"
+  LINUX_GATE_BASE=$BATS_TEST_TMPDIR/b32rc mo_gate topic "$OUT" a.json
+  [ "$status" -eq 1 ]
+  [[ $output == *"records a failed base run: bash32"* ]]
+  [ ! -s "$CALLS" ]
+}
+
 @test "usage: no branch or out dir is 64" {
   run flock "$CREWKIT_HEAVY_LOCK" "$LG" topic
   [ "$status" -eq 64 ]
@@ -737,8 +1007,8 @@ STUB
   # The lock held on fd 7 and the gate exec'd in place, so $! is the gate itself (flock(1) can fork).
   ( exec 7>> "$CREWKIT_HEAVY_LOCK"; flock -x 7; exec env DOCKER_SLEEP=60 "$LG" topic "$OUT" ) > "$BATS_TEST_TMPDIR/gate.log" 2>&1 3>&- &
   pid=$!
-  for i in $(seq 100); do grep -q '^docker run' "$CALLS" 2>/dev/null && break; sleep 0.1; done
-  grep -q '^docker run' "$CALLS"
+  for i in $(seq 100); do grep -q '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS" 2>/dev/null && break; sleep 0.1; done
+  grep -q '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS"
   kill -TERM "$pid"
   st=0; wait "$pid" || st=$?
   [ "$st" -ne 0 ]   # an interrupted gate never exits 0
@@ -746,6 +1016,7 @@ STUB
   grep -q '^work-present-at-kill crewkit-linux-gate-' "$CALLS"
   grep -q '^docker-kill crewkit-linux-gate-.*-kcov' "$CALLS"
   grep -q '^docker-kill crewkit-linux-gate-.*-covpy' "$CALLS"
+  grep -q '^docker-kill crewkit-linux-gate-.*-bash32' "$CALLS"
   [ -z "$(find "$LINUX_GATE_WORK" -maxdepth 1 -type d -name 'run.*')" ]   # and the work directory is gone
 }
 
@@ -817,7 +1088,7 @@ STUB
   grep -q '^gitleaks ' "$CALLS"   # the hung step was reached
   grep -qE '^timeout +gitleaks ' "$OUT/summary.txt"
   [[ ${lines[-1]} == "linux-gate: failed: timeout(gitleaks) "* ]]
-  for s in gitleaks kcov python install-mutants coverage-py floors; do [[ ${lines[-1]} == *" $s(missing)"* ]]; done
+  for s in gitleaks kcov python install-mutants coverage-py floors bash32; do [[ ${lines[-1]} == *" $s(missing)"* ]]; done
   ! grep -q '^docker run' "$CALLS"
   ! grep -q '^coverage.sh' "$CALLS"
 }
@@ -859,6 +1130,7 @@ STUB
   # the two others are killed by the trap alone
   [ "$(kills "$name-kcov")" -eq 1 ]
   [ "$(kills "$name-covpy")" -eq 1 ]
+  [ "$(kills "$name-bash32")" -eq 1 ]
 }
 
 @test "FULL=1: a timed-out kcov container is killed by the timeout path itself" {
@@ -877,6 +1149,24 @@ STUB
   name=$(name_of "$(grep '^docker run .*crewkit-ubuntu-amd64' "$CALLS")")
   [[ $name == crewkit-linux-gate-*-covpy ]]
   [ "$(kills "$name")" -eq 2 ]
+}
+
+@test "bash32: a hung check's container is killed by its name (by the timeout path too), a timeout line, nothing after it starts" {
+  BASH32_SLEEP=$HANG LINUX_GATE_TIMEOUT=$LIMIT gate topic "$OUT"
+  [ "$status" -eq 1 ]
+  grep -q '^bash32 check 1' "$CALLS"   # the hung step was reached
+  b=$(sed -n 's/^docker run .*--name \([^ ]*-bash32\) .*/\1/p' "$CALLS" | head -1)
+  [[ $b == crewkit-linux-gate-*-bash32 ]]
+  [ "$(kills "$b")" -eq 2 ]
+  grep -qE '^timeout +bash32 ' "$OUT/summary.txt"
+  [[ ${lines[-1]} == "linux-gate: failed: timeout(bash32) "* ]]
+  [[ ${lines[-1]} == *" bash32(missing)"* ]]
+  if grep -q '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS"; then echo "the container started after the timeout" >&2; return 1; fi
+  # and no host work either: no git copy of the tree and no tar after the hang (the stubs record the calls)
+  grep -qx 'bash32 hang' "$CALLS.host"
+  after=$(sed -n '/^bash32 hang$/,$p' "$CALLS.host")
+  if grep -qE '^(tar|git .*(archive|ls-files))' <<< "$after"; then echo "host work after the timeout: $after" >&2; return 1; fi
+  [ ! -e "$CALLS.tree" ]
 }
 
 @test "a slow step before the hung one still leaves the hung step reached, timed out and killed (covshard-4, r4)" {
