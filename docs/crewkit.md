@@ -58,8 +58,11 @@ holder (<name>); showing synced state`, and makes no ssh call for a report.
   `OWNER  needs <n>  oldest <age>  stale: <sources or none>`, then one line per client,
   `  <codename>  <n> open  <n|unknown> blocked`: counts only, never a title, a url or an id. `needs` is the sum
   of the clients' open counts, `oldest` the age of the oldest waiting item (`-` if none), and a client in
-  `owner_api.walled` shows `unknown` blocked. It is read from the crewkit-app owner API (`GET /api/v1/meta`
+  `owner_api.walled` (the clients whose effective level for the token is counts) shows `unknown` blocked. It is read from the crewkit-app owner API (`GET /api/v1/meta`
   and `/api/v1/home`, the bearer token only, 5 s and 64 KiB at most, v1 bodies of the exact shape).
+  A codename must be 1 to 32 of `a-z 0-9 . _ -` and a source name 1 to 64 of `a-z 0-9 . _ / -`, each starting
+  with a letter or digit, so no server text can carry a terminal escape; a body with any other name is a failure.
+  The reader is stopped after 12 s in all (a slow name lookup can outlast its own 5 s alarm).
   Any failure is the one line `OWNER  status unavailable` (`owner` is `{"reachable": false}` in `--json`):
   the node rows and the document are still printed, and the run exits 69.
 - **A pull is bounded.** Each runs in a job of its own, at most 4 at a time. A job that is not done

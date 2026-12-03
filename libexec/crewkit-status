@@ -122,6 +122,7 @@ if [[ -n $owner_url ]]; then
   [[ -n $owner_tf ]] || ck_die 78 "owner_api.token_file is required when owner_api.url is set"
   case $owner_tf in \~/*) owner_tf=$HOME/${owner_tf#\~/} ;; esac
   [[ $owner_tf == /* ]] || ck_die 78 "owner_api.token_file must be an absolute path (or start with ~/)"
+  [[ ! -L $owner_tf ]] || ck_die 78 "owner_api.token_file must not be a symlink"
   [[ -f $owner_tf && -O $owner_tf && -r $owner_tf ]] || ck_die 78 "owner_api.token_file must be a file of yours that you can read"
   [[ -n $(LC_ALL=C tr -d '[:space:]' < "$owner_tf" 2> /dev/null | head -c 1) ]] || ck_die 78 "owner_api.token_file is empty"
   owner_bad=$(find -L "$owner_tf" -maxdepth 0 \( -perm -010 -o -perm -040 -o -perm -020 -o -perm -001 -o -perm -004 -o -perm -002 \) -print 2> /dev/null) \
@@ -306,16 +307,26 @@ st_pool() {
     ((fin >= n)) || sleep 0.02
   done
 }
-# The owner reader runs beside the pulls (it stops itself: 5 s a request), and is awaited after them.
+# The owner reader runs beside the pulls (it stops itself: 5 s a request), and is awaited after them, for at
+# most 12 s from its start: a name lookup can outlast its own alarm, so a reader still running then is
+# stopped by its exact PID and counts as a failure.
 if [[ -n $owner_url ]]; then
+  owner_t0=$SECONDS
   python3 -I "$root/libexec/ck/owner-api.py" "$owner_url" "$owner_tf" "$owner_walled" > "$work/owner.out" 2> /dev/null < /dev/null &
   owner_pid=$!
 fi
 if ((${#tk_kind[@]})); then st_pool; fi
 owner='null' owner_fail=0
 if [[ -n $owner_url ]]; then
-  wait "$owner_pid" 2> /dev/null
-  owner_rc=$?
+  while kill -0 "$owner_pid" 2> /dev/null && ((SECONDS - owner_t0 < 12)); do sleep 0.05; done
+  if kill -0 "$owner_pid" 2> /dev/null; then
+    st_kill TERM "$owner_pid"
+    wait "$owner_pid" 2> /dev/null
+    owner_rc=1
+  else
+    wait "$owner_pid" 2> /dev/null
+    owner_rc=$?
+  fi
   owner_pid=''
   if ((owner_rc == 0)) && owner=$(jq -ce '{reachable: true} + .' "$work/owner.out" 2> /dev/null); then
     :

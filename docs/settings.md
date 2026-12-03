@@ -252,7 +252,7 @@ one line naming the key and exit 78 (the token is never printed).
 |---|---|---|---|
 | `owner_api.url` | none | crewkit | The base URL of the crewkit-app owner API: `http://` or `https://`, a host, an optional port and path, no user, query or fragment. `crewkit status` reads `GET /api/v1/meta` and `GET /api/v1/home` under it and shows the OWNER block after the node rows ([crewkit.md](crewkit.md#status)). |
 | `owner_api.token_file` | none (required with the url) | crewkit | Absolute path (or `~/`) of the file holding the read-only bearer token: a file of yours, not empty, mode `0600` (any group or world permission bit is exit 78). The token goes only in the `Authorization` header to the url's host, never in an argument. |
-| `owner_api.walled` | none | crewkit | Codenames separated by commas (no spaces) of the clients the server holds at the counts level. They show `unknown` blocked, because the server has no item rows for them and `0` would be a guess. A name that no client has changes nothing. |
+| `owner_api.walled` | none | crewkit | Codenames separated by commas (no spaces) of the clients whose effective level for this token is counts: the lower of the server's level for the client and the token's ceiling. They show `unknown` blocked, because the server has no item rows for them and `0` would be a guess. A name that no client has changes nothing. |
 
 ### Heavy lock
 

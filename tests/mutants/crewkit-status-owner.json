@@ -38,8 +38,8 @@
     },
     {
       "name": "the reader is called with no url set",
-      "old": "if [[ -n $owner_url ]]; then\n  python3 -I",
-      "new": "if true; then\n  python3 -I"
+      "old": "if [[ -n $owner_url ]]; then\n  owner_t0=$SECONDS\n  python3 -I",
+      "new": "if true; then\n  owner_t0=$SECONDS\n  python3 -I"
     },
     {
       "name": "a failure does not say reachable false",
