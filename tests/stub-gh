@@ -52,7 +52,8 @@ case "$1 $2" in
     path=${2%%\?*} n=""
     ci_read() { # ci_read KIND JQ_FILTER: print $STUB/ci/KIND.json through the filter, or fail
       [[ -e $STUB/ci/fail_$1 ]] && { echo "stub-gh: simulated $1 read failure" >&2; exit 1; }
-      jq "${@:3}" "$2" "$STUB/ci/$1.json"; exit 0
+      jq "${@:3}" "$2" "$STUB/ci/$1.json" || { echo "stub-gh: jq failed in the $1 filter" >&2; exit 1; }
+      exit 0
     }
     if [[ $path =~ /actions/runs$ ]]; then ci_read runs '{workflow_runs: .}'
     elif [[ $path =~ /actions/runs/([0-9]+)/jobs$ ]]; then
@@ -66,11 +67,16 @@ case "$1 $2" in
     else echo "stub-gh: unhandled api $2" >&2; exit 1; fi
     posted='[]'
     if [[ -d $d ]]; then
-      posted=$(for f in "$d"/*.md; do jq -Rs '{user: {login: "stub-writer"}, created_at: "2026-01-01T00:00:00Z", body: .}' "$f"; done | jq -s '.')
+      posted=$(set -o pipefail; for f in "$d"/*.md; do jq -Rs '{user: {login: "stub-writer"}, created_at: "2026-01-01T00:00:00Z", body: .}' "$f" || exit 1; done | jq -s '.') ||
+        { echo "stub-gh: jq failed in the posted comments filter" >&2; exit 1; }
     fi
     own='[]'
-    [[ -n $n && -f $STUB/pr/$n.json ]] && own=$(jq '[(.comments // [])[] | {user: {login: .author.login}, created_at: (.createdAt // ""), body: .body}]' "$STUB/pr/$n.json")
-    all=$(jq -n --argjson a "$posted" --argjson b "$own" '$a + $b')
+    if [[ -n $n && -f $STUB/pr/$n.json ]]; then
+      own=$(jq '[(.comments // [])[] | {user: {login: .author.login}, created_at: (.createdAt // ""), body: .body}]' "$STUB/pr/$n.json") ||
+        { echo "stub-gh: jq failed in the own comments filter" >&2; exit 1; }
+    fi
+    all=$(jq -n --argjson a "$posted" --argjson b "$own" '$a + $b') ||
+      { echo "stub-gh: jq failed in the comments join filter" >&2; exit 1; }
     q=$(arg --jq)
     if [[ -n $q ]]; then jq -r "$q" <<<"$all"; else echo "$all"; fi
     # Like real gh, die of the broken pipe instead of carrying on to exit 0.
@@ -96,16 +102,23 @@ case "$1 $2" in
   "pr list")
     head=$(arg --head); q=$(arg --jq)
     shopt -s nullglob
-    out=$(jq -s --arg h "$head" '[.[] | select($h == "" or .headRefName == $h)]' "$STUB"/pr/*.json 2>/dev/null || echo '[]')
-    [[ -n $out ]] || out='[]'
+    # No PR files is missing data: an empty list. A jq error in the filter is not.
+    prs=("$STUB"/pr/*.json)
+    out='[]'
+    if ((${#prs[@]})); then
+      out=$(jq -s --arg h "$head" '[.[] | select($h == "" or .headRefName == $h)]' "${prs[@]}") ||
+        { echo "stub-gh: jq failed in the pr list filter" >&2; exit 1; }
+    fi
     if [[ -n $q ]]; then jq -r "$q" <<<"$out"; else echo "$out"; fi ;;
   "pr merge")
     fail_write && exit 1
     f=$STUB/pr/$3.json; pin=$(arg --match-head-commit)
-    head=$(jq -r '.headRefOid // ""' "$f")
+    head=$(jq -r '.headRefOid // ""' "$f") || { echo "stub-gh: jq failed in the pr merge head filter" >&2; exit 1; }
     if [[ -n $pin && $pin != "$head" ]]; then echo "stub-gh: Head branch was modified" >&2; exit 1; fi
     [[ -e $STUB/merge_noop ]] && exit 0   # the call "succeeds" but nothing merges
-    jq --arg m "$(printf 'f%.0s' {1..40})" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    jq --arg m "$(printf 'f%.0s' {1..40})" '.state = "MERGED" | .mergeCommit = {oid: $m}' "$f" > "$f.tmp" ||
+      { echo "stub-gh: jq failed in the pr merge state filter" >&2; exit 1; }
+    mv "$f.tmp" "$f"
     arg --subject > "$STUB/merge_subject.$3" ;;
   "pr edit")
     fail_write && exit 1

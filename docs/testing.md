@@ -228,7 +228,7 @@ printf %s "$v" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1; un
 
 Actions minutes are billed on a private repo (macOS at 10x) and free on a public one. A job
 whose own `if:` is exactly `${{ !github.event.repository.private }}` is skipped while the repo
-is private: today `macos` and the `mutants` matrix (run the mutation checks locally, see below).
+is private: today `macos`, `lock-race-macos` and the `mutants` matrix (run the mutation checks locally, see below).
 `ci-ok` accepts `skipped` from such a job only when `github.event.repository.private` is true;
 it reads the guarded jobs from `ci.yml` itself, so a skip of any other job, or of a guarded job
 on a public repo, still fails. `tools/check-workflows.py` fails a macOS job without the guard.
@@ -338,6 +338,22 @@ digest), and on a job that can run on `macos-*` without the job-level guard
 expression or runner group rather than guess. It is stdlib Python in one file, so another repo
 can vendor it and pin it by sha256.
 
+Runner images are pinned, not floating: `runs-on` names an image (`ubuntu-26.04`, `macos-26`),
+never `ubuntu-latest` or `macos-latest`, because a floating image once changed `jq` under a
+green tree. The pin moves deliberately, in a PR, and the lint refuses any `*-latest` label (the
+larger-runner forms such as `macos-latest-xlarge`, and any capitalisation, too). The "Available
+Images" table in GitHub's runner-images README says `macos-latest` points to the macOS 26 Arm64
+image (`macos-26`) and `ubuntu-latest` to Ubuntu 26.04, so those are the two pins. The Ubuntu
+26.04 image ships ShellCheck 0.11.0, `jq` 1.8.1 and Python 3.14.4 (per that README); Ubuntu
+24.04 shipped ShellCheck 0.9.0, whose false SC2317 findings failed the lint job, which is why CI
+is not on 24.04.
+
+The local Linux gate (`tools/linux-gate.sh`, `docker/crewkit-ubuntu.Dockerfile`) stays on Ubuntu
+24.04 and so differs from CI, as it did before the pin; bumping it to match is a follow-up.
+On `macos-26`, the `macos` job runs `install.sh` alone and `lock-race-macos` runs only the two
+ck_lock tests (no `jq`), so the bats suites and the shipped scripts run under the `jq` of the
+Ubuntu image: moving the pin is what moves that `jq`.
+
 ## Waiter lint
 
 `tools/lint-waiters.py` refuses a wait written as a `while` or `until` loop over `pgrep` with `-f`
@@ -425,6 +441,12 @@ shard 1 today: its 650 is above an even share, so `tools/coverage-py.sh --shard 
 `tests/run.sh --shard`, an empty shard passes, runs nothing and says so only when that shard has a row in the
 table; any other empty shard is exit 64. A shard that other jobs use without extra work (the kcov shards)
 passes none.
+
+After its suites pass, `tools/coverage-py.sh` prints each bats file's seconds under coverage, slowest first,
+and their total (from the junit report bats writes into a `junit/` directory under `.cache/coverage-py/`).
+Coverage slows some files much more than others, so these are the numbers to use when balancing the
+coverage.py shards; the split still goes by `tests/bats-times.json`. A shard with no bats files prints none,
+and a report that can't be read is said in one line and fails nothing.
 
 To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
 bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
