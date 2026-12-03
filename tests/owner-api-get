@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+# owner-api-get URL BODY HEADERS [-H 'Name: value']...: one GET for the owner API stub tests, with the
+# Python standard library only (the coverage image has no curl). It writes the body to BODY and the
+# response headers to HEADERS (one "name: value" per line), prints the status code, and exits 0
+# whatever the status. It follows no redirect and ignores the proxy environment (http.client), and
+# gives up after 10 s. Run it as python3 -I.
+import http.client
+import sys
+import urllib.parse
+
+
+def main(argv):
+    url, body_path, hdr_path, rest = argv[1], argv[2], argv[3], argv[4:]
+    headers = {}
+    while rest:
+        if rest[0] != "-H" or len(rest) < 2:
+            print("usage: owner-api-get URL BODY HEADERS [-H 'Name: value']...", file=sys.stderr)
+            return 64
+        name, _, value = rest[1].partition(":")
+        headers[name.strip()] = value.strip()
+        rest = rest[2:]
+    u = urllib.parse.urlsplit(url)
+    conn = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
+    path = u.path + ("?" + u.query if u.query else "")
+    conn.request("GET", path, headers=headers)
+    resp = conn.getresponse()
+    data = resp.read()
+    with open(body_path, "wb") as f:
+        f.write(data)
+    with open(hdr_path, "w") as f:
+        for k, v in resp.getheaders():
+            f.write(f"{k.lower()}: {v}\n")
+    print(resp.status)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

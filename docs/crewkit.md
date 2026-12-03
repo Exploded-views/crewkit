@@ -56,7 +56,7 @@ holder (<name>); showing synced state`, and makes no ssh call for a report.
   screen.
 - **The OWNER block** is there only when `owner_api.url` is set. After the node rows, one header line,
   `OWNER  needs <n>  oldest <age>  stale: <sources or none>`, then one line per client,
-  `  <codename>  <n> open  <n|unknown> blocked`: counts only, never a title, a url or an id. `needs` is the sum
+  indented by two spaces, `<codename>  <n> open  <n|unknown> blocked`: counts only, never a title, a url or an id. `needs` is the sum
   of the clients' open counts, `oldest` the age of the oldest waiting item (`-` if none), and a client in
   `owner_api.walled` (the clients whose effective level for the token is counts) shows `unknown` blocked. It is read from the crewkit-app owner API (`GET /api/v1/meta`
   and `/api/v1/home`, the bearer token only, 5 s and 64 KiB at most, v1 bodies of the exact shape).
