@@ -141,26 +141,34 @@ GL
   chmod +x "$G"
   if command -v sha256sum >/dev/null; then sha256sum "$G" | cut -d' ' -f1 > "$G.sha256"; else shasum -a 256 "$G" | cut -d' ' -f1 > "$G.sha256"; fi
   # git and tar record each call in $CALLS.host (the host-side work of the gate) and run the real tool.
-  for t in git tar; do
-    printf '#!/usr/bin/env bash\nprintf "%s" >> "$CALLS.host"; printf " %%q" "$@" >> "$CALLS.host"; echo >> "$CALLS.host"\nPATH=${PATH#"${0%%/*}:"}\nexec %s "$@"\n' "$t" "$t" > "$BATS_TEST_TMPDIR/bin/$t"
-  done
+  # The stubs exec the real tool by absolute path, resolved here before the stub dir is on PATH: a stub
+  # found by PATH-stripping recurses when a test puts another directory first on PATH.
+  # They live in hostbin, after bin on PATH, so a test that writes its own git into bin shadows the logging stub.
+  local real_git real_tar real_rm
+  mkdir -p "$BATS_TEST_TMPDIR/hostbin"
+  real_git=$(command -v git) || { echo "lg_setup: git not found" >&2; return 1; }
+  real_tar=$(command -v tar) || { echo "lg_setup: tar not found" >&2; return 1; }
+  real_rm=$(command -v rm) || { echo "lg_setup: rm not found" >&2; return 1; }
+  printf '#!/usr/bin/env bash\nprintf "%s" >> "$CALLS.host"; printf " %%q" "$@" >> "$CALLS.host"; echo >> "$CALLS.host"\nexec %q "$@"\n' git "$real_git" > "$BATS_TEST_TMPDIR/hostbin/git"
   # tar: also keeps the name list it reads with -T - in $CALLS.tlist (NUL separated), for the tests.
-  cat > "$BATS_TEST_TMPDIR/bin/tar" <<'STUB'
-#!/usr/bin/env bash
+  {
+    printf '#!/usr/bin/env bash\nREAL=%q\n' "$real_tar"
+    cat <<'STUB'
 printf 'tar' >> "$CALLS.host"; printf ' %q' "$@" >> "$CALLS.host"; echo >> "$CALLS.host"
-PATH=${PATH#"${0%/*}:"}
-if [[ " $* " == *" -T - "* ]]; then tee "$CALLS.tlist" | tar "$@"; else exec tar "$@"; fi
+if [[ " $* " == *" -T - "* ]]; then tee "$CALLS.tlist" | "$REAL" "$@"; else exec "$REAL" "$@"; fi
 STUB
+  } > "$BATS_TEST_TMPDIR/hostbin/tar"
   # rm: with RACE_LINK set, a removed pins/memsync.env comes back at once as a link to RACE_LINK (a race).
-  cat > "$BATS_TEST_TMPDIR/bin/rm" <<'STUB'
-#!/usr/bin/env bash
-PATH=${PATH#"${0%/*}:"}
-rm "$@"; rc=$?
+  {
+    printf '#!/usr/bin/env bash\nREAL=%q\n' "$real_rm"
+    cat <<'STUB'
+"$REAL" "$@"; rc=$?
 [[ -n ${RACE_LINK:-} && ${*: -1} == */pins/memsync.env ]] && ln -s "$RACE_LINK" "${*: -1}"
 exit "$rc"
 STUB
-  chmod +x "$BATS_TEST_TMPDIR/bin"/*
-  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  } > "$BATS_TEST_TMPDIR/hostbin/rm"
+  chmod +x "$BATS_TEST_TMPDIR/bin"/* "$BATS_TEST_TMPDIR/hostbin"/*
+  export PATH="$BATS_TEST_TMPDIR/bin:$BATS_TEST_TMPDIR/hostbin:$PATH"
   # Every test here runs under the test override; the default-dir and setting logic is in
   # tests/test_heavy_lock.py, and one test below runs without the override.
   export CREWKIT_HEAVY_LOCK="$BATS_TEST_TMPDIR/heavy.lock" CREWKIT_HEAVY_LOCK_TEST=1
