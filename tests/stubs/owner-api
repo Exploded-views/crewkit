@@ -11,7 +11,8 @@
 #   STATE_DIR/override/ROUTE  the exact bytes to serve for ROUTE (meta, home or needs) instead of its fixture
 #   STATE_DIR/status/ROUTE    an HTTP status for ROUTE: 304 has no body, 301/302/307/308 carry a
 #                             "Location: /api/v1/meta?redirected" header, every other non-200 a body that
-#                             starts with LEAK-CANARY (a test asserts it is printed nowhere)
+#                             starts with LEAK-CANARY (a test asserts it is printed nowhere), or the
+#                             override's bytes when ROUTE has one (a well-formed body under a wrong status)
 #   STATE_DIR/stall/ROUTE     sleep this many seconds (20 when the file is empty) before answering
 #   STATE_DIR/drip/ROUTE      answer 200 with the right Content-Length, then send one byte every 0.3 s
 #   STATE_DIR/endless/ROUTE   answer 200 with no Content-Length and send bytes until the client goes away
@@ -77,7 +78,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             if code != 200:
-                return self.reply(code, b"LEAK-CANARY error body")
+                return self.reply(code, toggle("override", route) or b"LEAK-CANARY error body")
         body = toggle("override", route)
         if body is None:
             body = slurp(os.path.join(fixtures, route + ".json"))

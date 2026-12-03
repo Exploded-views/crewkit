@@ -287,6 +287,16 @@ unavailable() {
       unavailable "$r $c"
     done
   done
+  # a well-formed v1 body under any status but 200 is refused too
+  for r in meta home; do
+    for c in 201 203 206; do
+      oa_reset
+      cp "$REPO/tests/fixtures/owner-api/$r.json" "$OA/override/$r"
+      printf '%s' "$c" > "$OA/status/$r"
+      run --separate-stderr ck status
+      unavailable "$r $c with a v1 body"
+    done
+  done
   # a redirect is never followed (the token would go with it)
   none -q redirected "$OA/requests.log"
   req_clean
