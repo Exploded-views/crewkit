@@ -178,6 +178,18 @@ class Export(unittest.TestCase):
         for rel, text in files.items():
             self.assertEqual((out / rel).read_text(), text, rel)
 
+    def test_a_wrapped_line_of_several_citations_or_a_spaced_stop_folds_back_too(self):
+        r, out = export(repo({"a.md": "Two of them\n  ([lesson 2](URL#2)) ([lesson 3](URL#3)).\n"
+                                      "A See form\n  See [lesson 4](URL#4). ([lesson 5](URL#5)).\n"
+                                      "A spaced stop\n  ([lesson 6](URL#6)) .\nNext\n"}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((out / "a.md").read_text(), "Two of them.\nA See form.\nA spaced stop.\nNext\n")
+
+    def test_a_file_holding_the_exports_cut_mark_is_refused_not_changed(self):
+        mark = chr(0xE000) + chr(0xE001)
+        self.refused({"a.md": "one " + mark + " two\n"}, "a.md")
+        self.refused({"b.sh": "if true; then\n  " + mark + ":\nfi\n"}, "b.sh")
+
     def test_placeholder_definitions_and_marked_prose_are_dropped(self):
         r, out = export(repo({"README.md": README, "settings.example.md": SETTINGS}))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

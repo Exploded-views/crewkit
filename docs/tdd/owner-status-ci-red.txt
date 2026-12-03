@@ -1,11 +1,19 @@
 RED for the CI findings on the owner-status pull request, 2026-12-03T18:29:26Z
 markdownlint-cli2 0.18.1 on docs/crewkit.md at 13087c8:
 Summary: 1 error(s)
-docs/crewkit.md:59:4 MD038/no-space-in-code Spaces inside code span elements 
+docs/crewkit.md:59:4 MD038/no-space-in-code Spaces inside code span elements
 unittest tests.test_export (the new test, and this repo's own export):
 FAIL: test_a_line_of_bare_punctuation_with_no_citation_before_it_is_kept (tests.test_export.Export.test_a_line_of_bare_punctuation_with_no_citation_before_it_is_kept)
 AssertionError: 'if true; then:\nfi\n' != 'if true; then\n  :\nfi\n'
 FAIL: test_exporting_this_repo_changes_markdown_only (tests.test_export.Export.test_exporting_this_repo_changes_markdown_only)
 AssertionError: Lists differ: ['libexec/crewkit-status'] != []
 Ran 2 tests in 13.457s
+FAILED (failures=2)
+
+RED for the narrow review findings on the export fold, 2026-12-03T20:39:07Z:
+FAIL: test_a_wrapped_line_of_several_citations_or_a_spaced_stop_folds_back_too (tests.test_export.Export.test_a_wrapped_line_of_several_citations_or_a_spaced_stop_folds_back_too)
+AssertionError: 'Two of them\n.\nA See form\n.\nA spaced stop\n .\nNext\n' != 'Two of them.\nA See form.\nA spaced stop.\nNext\n'
+FAIL: test_a_file_holding_the_exports_cut_mark_is_refused_not_changed (tests.test_export.Export.test_a_file_holding_the_exports_cut_mark_is_refused_not_changed)
+AssertionError: 0 != 1 : export: 1 file(s) transformed from HEAD
+Ran 2 tests in 0.292s
 FAILED (failures=2)
