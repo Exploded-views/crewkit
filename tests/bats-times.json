@@ -46,6 +46,7 @@
   "secrets-scan.bats": 1,
   "settings.bats": 2,
   "ssh-stub.bats": 1,
+  "status-brief.bats": 5,
   "stub-jq-loud.bats": 2,
   "stub-reaper.bats": 4,
   "verdict.bats": 2,
