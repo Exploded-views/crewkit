@@ -24,11 +24,18 @@ get() {
   local route=$1
   shift
   rm -f "$BATS_TEST_TMPDIR/body"
-  code=$(curl -s --max-time 10 -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' -H "Authorization: Bearer $OA_TOKEN" "$@" "$OA_URL$route")
+  fetch "$OA_URL$route" -H "Authorization: Bearer $OA_TOKEN" "$@"
+}
+
+# fetch URL [-H 'Name: value']...: one GET through tests/owner-api-get; body in $BATS_TEST_TMPDIR/body,
+# headers in $BATS_TEST_TMPDIR/hdr, status in $code.
+fetch() {
+  code=$(python3 -I "$REPO/tests/owner-api-get" "$1" "$BATS_TEST_TMPDIR/body" "$BATS_TEST_TMPDIR/hdr" "${@:2}")
 }
 
 @test "the stub suite runs without curl: the coverage image has none, so requests go through tests/owner-api-get" {
-  none -qw curl "$BATS_TEST_FILENAME"
+  # an invocation is the word followed by an option; this test's own name and comment are not
+  none -qE '(^|[^[:alnum:]_-])cu''rl -' "$BATS_TEST_FILENAME"
 }
 
 @test "the vendored bodies match the MANIFEST: one line per file, the file's sha256 and the crewkit-app commit" {
@@ -66,12 +73,12 @@ get() {
   get /api/v1/needs-owner
   [ "$code" = 200 ]
   cmp "$BATS_TEST_TMPDIR/body" "$REPO/tests/fixtures/owner-api/needs.json"
-  curl -s --max-time 10 -D "$BATS_TEST_TMPDIR/hdr" -o /dev/null -H "Authorization: Bearer $OA_TOKEN" "$OA_URL/api/v1/meta"
+  get /api/v1/meta
   grep -qi '^etag: ' "$BATS_TEST_TMPDIR/hdr"
-  code=$(curl -s --max-time 10 -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' "$OA_URL/api/v1/meta")
+  fetch "$OA_URL/api/v1/meta"
   [ "$code" = 401 ]
   grep -q "$OA_LEAK" "$BATS_TEST_TMPDIR/body"
-  code=$(curl -s --max-time 10 -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' -H "Authorization: Bearer wrong" "$OA_URL/api/v1/meta")
+  fetch "$OA_URL/api/v1/meta" -H "Authorization: Bearer wrong"
   [ "$code" = 401 ]
   get /api/v1/nothing
   [ "$code" = 404 ]
