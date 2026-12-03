@@ -330,7 +330,7 @@ What has shipped is under [Pieces](#pieces).
 
 - A `crewkit` command line for crews that span machines: `crewkit init` makes this machine the
   first node, `crewkit join` adds another, and `crewkit status` shows every node, its agents
-  and what is waiting on you. It builds on [herdr](https://github.com/herdrdev/herdr) as the
+  and what is waiting on you. It builds on [herdr](https://github.com/Exploded-views/herdr) as the
   agent runtime on each node.
 - The lead-pane guard hook from [Known gaps](SECURITY.md#known-gaps).
 - The remaining landers (merge when green, wait for a quiet release, land when ready) and a
