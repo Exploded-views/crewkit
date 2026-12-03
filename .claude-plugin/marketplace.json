@@ -68,6 +68,18 @@
         "herdr",
         "cross-host"
       ]
+    },
+    {
+      "name": "statusline-bridge",
+      "source": "./plugins/statusline-bridge",
+      "description": "Chains your statusline unchanged and keeps a local event log of Claude Code's rate-limit windows (five hour, seven day) for a fleet tracker. Report only; it changes nothing.",
+      "version": "0.1.0",
+      "category": "development",
+      "tags": [
+        "statusline",
+        "rate-limits",
+        "observability"
+      ]
     }
   ]
 }
