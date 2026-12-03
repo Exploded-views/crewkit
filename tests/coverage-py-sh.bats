@@ -92,7 +92,20 @@ SH
 #!/usr/bin/env bash
 d=$(dirname "$COVERAGE_PROCESS_START")
 : > "$d/bats.args"
-for a in "$@"; do printf '%s\n' "$(basename "$a")" >> "$d/bats.args"; done
+: > "$d/bats.flags"
+# The report flags go to bats.flags; everything else, files included, to bats.args.
+while (($#)); do
+  case $1 in
+    --report-formatter) printf '%s %s\n' "$1" "$2" >> "$d/bats.flags"; shift 2 ;;
+    --output)
+      printf '%s %s\n' "$1" "$2" >> "$d/bats.flags"
+      # As bats does: the directory must exist, and the report goes into it.
+      [[ -d $2 ]] || exit 9
+      [[ -z ${FAKE_JUNIT:-} ]] || cp "$FAKE_JUNIT" "$2/report.xml"
+      shift 2 ;;
+    *) printf '%s\n' "$(basename "$1")" >> "$d/bats.args"; shift ;;
+  esac
+done
 : > "$d/.coverage.stub$$"
 exit "${FAKE_BATS_RC:-0}"
 SH
@@ -529,4 +542,74 @@ scale_repo() {
 @test "the plain lane sets no time scale: neither tests/run.sh nor the workflow mention it" {
   run grep -n CREWKIT_TEST_TIME_SCALE "$REPO/tests/run.sh" "$REPO/.github/workflows/ci.yml"
   [ "$status" -eq 1 ]
+}
+
+# --- per-file seconds under coverage, for balancing the shards ---
+
+# junit NAME SECONDS...: a bats junit report with these suites, at $BATS_TEST_TMPDIR/junit.xml.
+junit() {
+  {
+    echo '<?xml version="1.0" encoding="UTF-8"?>'
+    echo '<testsuites time="1">'
+    while (($#)); do
+      printf '<testsuite name="%s" tests="1" time="%s">\n<testcase name="t" time="9999"/>\n</testsuite>\n' "$1" "$2"
+      shift 2
+    done
+    echo '</testsuites>'
+  } > "$BATS_TEST_TMPDIR/junit.xml"
+  export FAKE_JUNIT="$BATS_TEST_TMPDIR/junit.xml"
+}
+
+@test "a shard asks bats for a junit report in its own directory" {
+  setup_shards a b
+  shard --shard 2/2
+  [ "$status" -eq 0 ]
+  [ "$(cat "$R/.cache/coverage-py/shard-2/bats.flags")" = "--report-formatter junit
+--output $R/.cache/coverage-py/shard-2/junit" ]
+}
+
+@test "a shard prints each bats file's seconds under coverage, slowest first, then the total" {
+  setup_shards a b c
+  junit a.bats 2.5 b.bats 100 c.bats 7.26
+  shard --shard 1/1
+  [ "$status" -eq 0 ]
+  [ "$(grep -A4 '^coverage-py: bats file seconds' <<<"$output")" = "coverage-py: bats file seconds under coverage (shard 1/1):
+    100.0  b.bats
+      7.3  c.bats
+      2.5  a.bats
+    109.8  total of 3 files" ]
+}
+
+@test "the unsharded run prints the seconds too" {
+  setup_shards a
+  junit a.bats 4
+  shard
+  [ "$status" -eq 0 ]
+  [[ $output == *"coverage-py: bats file seconds under coverage (all):"* ]]
+  [[ $output == *"      4.0  a.bats"* ]]
+}
+
+@test "no report, or one that can't be read, is said in one line and fails nothing" {
+  setup_shards a
+  shard --shard 1/1
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^coverage-py: no per-file seconds' <<<"$output")" -eq 1 ]
+  [ -f "$R/.cache/coverage-py/shard-1/done" ]
+  local bad
+  for bad in 'not xml' '<testsuites><testsuite name="a.bats" time="soon"/></testsuites>' \
+    '<testsuites><testsuite name="a.bats"/></testsuites>' '<testsuites/>'; do
+    printf '%s\n' "$bad" > "$BATS_TEST_TMPDIR/junit.xml"
+    FAKE_JUNIT="$BATS_TEST_TMPDIR/junit.xml" shard --shard 1/1
+    [ "$status" -eq 0 ] || { echo "report '$bad' gave $status"; return 1; }
+    [ "$(grep -c '^coverage-py: no per-file seconds' <<<"$output")" -eq 1 ]
+    [[ $output != *Traceback* ]]
+  done
+}
+
+@test "a shard with no bats files prints nothing about their seconds" {
+  setup_shards a
+  shard --shard 2/2
+  [ "$status" -eq 0 ]
+  [[ $output != *"per-file seconds"* ]]
+  [[ $output != *"bats file seconds"* ]]
 }
