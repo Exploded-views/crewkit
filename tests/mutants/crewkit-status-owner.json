@@ -1,0 +1,90 @@
+{
+  "target": "libexec/crewkit-status",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-status-owner.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a URL that is not http(s) is accepted",
+      "old": "(LC_ALL=C; [[ $owner_url =~ $re_owner_url ]]) ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a token file open to group or world is accepted",
+      "old": "[[ -z $owner_bad ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "an empty token file is accepted",
+      "old": "[[ -n $(LC_ALL=C tr -d '[:space:]' < \"$owner_tf\" 2> /dev/null | head -c 1) ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "walled names are not checked",
+      "old": "(LC_ALL=C; [[ $owner_walled =~ $re_owner_walled ]]) ||",
+      "new": "true ||"
+    },
+    {
+      "name": "the reader runs without -I",
+      "old": "python3 -I \"$root/libexec/ck/owner-api.py\"",
+      "new": "python3 \"$root/libexec/ck/owner-api.py\""
+    },
+    {
+      "name": "the token is passed as an argument",
+      "old": "\"$owner_url\" \"$owner_tf\" \"$owner_walled\" >",
+      "new": "\"$owner_url\" \"$(cat \"$owner_tf\")\" \"$owner_walled\" >"
+    },
+    {
+      "name": "the reader is called with no url set",
+      "old": "if [[ -n $owner_url ]]; then\n  python3 -I",
+      "new": "if true; then\n  python3 -I"
+    },
+    {
+      "name": "a failure does not say reachable false",
+      "old": "owner='{\"reachable\":false}' owner_fail=1",
+      "new": "owner='null' owner_fail=1"
+    },
+    {
+      "name": "a success does not say reachable true",
+      "old": "jq -ce '{reachable: true} + .'",
+      "new": "jq -ce '.'"
+    },
+    {
+      "name": "--json exits 0 on an owner failure",
+      "old": "  jq -c .doc <<< \"$out\"\n  exit $((owner_fail ? 69 : 0))",
+      "new": "  jq -c .doc <<< \"$out\"\n  exit 0"
+    },
+    {
+      "name": "the table exits 0 on an owner failure",
+      "old": "  fi\nfi\nexit $((owner_fail ? 69 : 0))",
+      "new": "  fi\nfi\nexit 0"
+    },
+    {
+      "name": "the failure line is worded differently",
+      "old": "echo \"OWNER  status unavailable\"",
+      "new": "echo \"OWNER  unavailable\""
+    },
+    {
+      "name": "a walled client shows 0 blocked",
+      "old": "\\(.blocked // \"unknown\")",
+      "new": "\\(.blocked // 0)"
+    },
+    {
+      "name": "the oldest age is off",
+      "old": "owner_oldest=$(ck_age \"$((now - owner_ep))\")",
+      "new": "owner_oldest=$(ck_age \"$((now - owner_ep + 3600))\")"
+    },
+    {
+      "name": "no stale source is shown as a dash",
+      "old": "if length == 0 then \"none\" else join(\",\")",
+      "new": "if length == 0 then \"-\" else join(\",\")"
+    },
+    {
+      "name": "the owner key is always in the document",
+      "old": "(if $owner == null then {} else {owner: $owner} end)",
+      "new": "{owner: $owner}"
+    }
+  ]
+}
