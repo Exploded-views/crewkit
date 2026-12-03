@@ -169,6 +169,15 @@ class Export(unittest.TestCase):
         self.assertIn("| Load generators | They aren't time-boxed. |\n", text)
         self.assertNotIn("\n  .\n", text)
 
+    def test_a_line_of_bare_punctuation_with_no_citation_before_it_is_kept(self):
+        # Only a citation the export removed may leave a line of bare punctuation to fold back; a
+        # shell no-op (a line that is only ":") or a lone full stop elsewhere is the file's own text.
+        files = {"a.sh": "if true; then\n  :\nfi\n", "b.md": "One\n.\nTwo\n;\n"}
+        r, out = export(repo(files))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for rel, text in files.items():
+            self.assertEqual((out / rel).read_text(), text, rel)
+
     def test_placeholder_definitions_and_marked_prose_are_dropped(self):
         r, out = export(repo({"README.md": README, "settings.example.md": SETTINGS}))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
