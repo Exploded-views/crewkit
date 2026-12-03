@@ -26,3 +26,16 @@ need to post a working exploit. Expect an acknowledgement within a week.
   needs human review.
 - CI actions are pinned by full commit SHA, checkout doesn't persist credentials, and the
   workflow token is read-only.
+
+## Known gaps
+
+- **A lead pane is protected only when you go through crewkit.** A lead pane is the herdr pane
+  where a machine's main agent works. `pane-ask` refuses to type into one for every caller and
+  every agent kind, because the check is in its own code, and it now also refuses any caller
+  that isn't a machine's bridge (a guard rail, not enforcement: it is an environment check that stops accidents, not a determined caller, because a caller can claim another pane or unset the variable).
+  Across machines only a bridge prompts, and only another bridge; on one machine, sessions use
+  `SendMessage`. But an agent that runs `herdr agent prompt` against a lead pane directly isn't
+  stopped by anything yet. The planned
+  lead-pane guard is a Claude Code hook, so once it ships it will stop Claude agents only.
+  Codex, opencode and other agents stay unguarded until the guard is ported to their own hook
+  systems, which is later work. If you run those agents next to a lead, keep that in mind.
