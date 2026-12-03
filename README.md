@@ -11,6 +11,9 @@ Practices, plugins and a checksum-verifying installer for running a crew of Clau
 on one host, with one `main` per repo and one session (the Orchestrator) coordinating the
 rest.
 
+To install it, see [Quickstart](#quickstart): clone a tagged release, look at the dry-run plan,
+then run `install.sh --yes`. The installer pins and checksums every tool it fetches.
+
 ## Nouns you need to know
 
 | Noun | What it is | Also called in these docs |
@@ -44,7 +47,8 @@ working:
   landers that refuse to merge on anything less (previews, below).
 - **The pieces around it, pinned.** [bitc](https://github.com/Exploded-views/bitc) queues heavy
   commands on a shared slot pool, claude-memsync keeps Claude Code's memory in step across
-  machines, [herdr](https://github.com/herdrdev/herdr) keeps agent sessions running in panes,
+  machines, [herdr](https://github.com/Exploded-views/herdr) (our fork of upstream
+  [herdrdev/herdr](https://github.com/herdrdev/herdr)) keeps agent sessions running in panes,
   and [rtk](https://github.com/rtk-ai/rtk) shortens command output. The installer fetches
   pinned releases of all four and verifies them before use.
 
@@ -110,8 +114,8 @@ Then include the rules fragment as [docs/getting-started.md](docs/getting-starte
   architecture. A download whose hash doesn't match is refused before it is unpacked or run.
 - **Two checksum sources must agree.** Where the release publishes a checksum file
   (`checksums.txt` for bitc and rtk, `SHA256SUMS` for claude-memsync), it must list the pinned
-  hash, which catches a pin copied wrong. herdr's release has none, so its pin is checked
-  against the download alone.
+  hash, which catches a pin copied wrong. The herdr fork publishes a `.sha256` file for each
+  asset, and the installer checks that the file agrees with the pin too.
 - **The binary must say it is the pin.** `bitc version --json` must report the pinned version
   with `"release":true`, and claude-memsync, herdr and rtk their pinned versions, before
   anything is replaced or the bootstrap runs.
@@ -141,7 +145,7 @@ flowchart TD
     subgraph each ["Each pinned tool"]
         pin["Read the pin: one tag,<br/>one sha256 per OS and arch"] --> dl["Download over https"]
         dl --> sha{"sha256 equals<br/>the pin?"}
-        sha -- yes --> sums{"Release checksum file<br/>lists the same hash?<br/>(none for herdr)"}
+        sha -- yes --> sums{"Release checksum file<br/>lists the same hash?<br/>(`.sha256` file for herdr)"}
         sums -- yes --> ver{"Binary reports<br/>the pinned version?"}
         ver -- yes --> inst["Install it<br/>(claude-memsync: run its bootstrap;<br/>herdr: integrations; rtk: rtk init)"]
     end
@@ -316,16 +320,7 @@ Version 0.1.0, the first tagged release (`v0.1.0`). Install from that tag or fro
 
 ### Known gaps
 
-- **A lead pane is protected only when you go through crewkit.** A lead pane is the herdr pane
-  where a machine's main agent works. `pane-ask` refuses to type into one for every caller and
-  every agent kind, because the check is in its own code, and it now also refuses any caller
-  that isn't a machine's bridge (a guard rail, not enforcement: it is an environment check that stops accidents, not a determined caller, because a caller can claim another pane or unset the variable).
-  Across machines only a bridge prompts, and only another bridge; on one machine, sessions use
-  `SendMessage`. But an agent that runs `herdr agent prompt` against a lead pane directly isn't
-  stopped by anything yet. The planned
-  lead-pane guard is a Claude Code hook, so once it ships it will stop Claude agents only.
-  Codex, opencode and other agents stay unguarded until the guard is ported to their own hook
-  systems, which is later work. If you run those agents next to a lead, keep that in mind.
+See [SECURITY.md](SECURITY.md#known-gaps).
 
 ## Roadmap
 
@@ -337,7 +332,7 @@ What has shipped is under [Pieces](#pieces).
   first node, `crewkit join` adds another, and `crewkit status` shows every node, its agents
   and what is waiting on you. It builds on [herdr](https://github.com/herdrdev/herdr) as the
   agent runtime on each node.
-- The lead-pane guard hook from Known gaps.
+- The lead-pane guard hook from [Known gaps](SECURITY.md#known-gaps).
 - The remaining landers (merge when green, wait for a quiet release, land when ready) and a
   crew decision log.
 
@@ -352,8 +347,9 @@ What has shipped is under [Pieces](#pieces).
 crewkit, [bitc](https://github.com/Exploded-views/bitc) and
 [claude-utils](https://github.com/Exploded-views/claude-utils) (claude-memsync's home, a fork of
 [MarimerLLC/claude-utils](https://github.com/MarimerLLC/claude-utils)) are part of Exploded
-Views. A fourth project, yo-human, will be how an agent notifies, asks and escalates to its
-human. It is in design and not public yet.
+Views. A fourth project, [yo-human](https://github.com/Exploded-views/yo-human), is how an
+agent notifies, asks and escalates to its human. It is public, with macOS and Linux binaries
+on its [Releases](https://github.com/Exploded-views/yo-human/releases) page (latest v0.3.0).
 
 ## Docs
 
