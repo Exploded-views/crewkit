@@ -20,7 +20,7 @@
     },
     {
       "name": "wrapped citations not folded back",
-      "old": "    text = re.sub(r\"\\n[ \\t]*\" + CUT + r\"([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
+      "old": "    text = re.sub(r\"\\n[ \\t]*(?:\" + CUT + r\"[ \\t]*)+([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
       "new": "    pass"
     },
     {
@@ -60,8 +60,8 @@
     },
     {
       "name": "the tool's own files are transformed",
-      "old": "        return text\n    lines, out, dropping, squeeze",
-      "new": "    lines, out, dropping, squeeze"
+      "old": "        return text\n    if CUT in text:",
+      "new": "    if CUT in text:"
     },
     {
       "name": "a file with NULs is not tried as UTF-16",
@@ -935,13 +935,23 @@
     },
     {
       "name": "any line of bare punctuation folded (a shell no-op line joins the line before it)",
-      "old": "    text = re.sub(r\"\\n[ \\t]*\" + CUT + r\"([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
-      "new": "    text = re.sub(r\"\\n[ \\t]*(?:\" + CUT + r\")?([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)"
+      "old": "    text = re.sub(r\"\\n[ \\t]*(?:\" + CUT + r\"[ \\t]*)+([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
+      "new": "    text = re.sub(r\"\\n[ \\t]*(?:\" + CUT + r\"[ \\t]*)*([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)"
     },
     {
       "name": "the cut marks are written out",
       "old": "    text = text.replace(CUT, \"\")",
       "new": "    pass"
+    },
+    {
+      "name": "only one cut mark folds (a wrapped line of several citations keeps a stray stop)",
+      "old": "    text = re.sub(r\"\\n[ \\t]*(?:\" + CUT + r\"[ \\t]*)+([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)",
+      "new": "    text = re.sub(r\"\\n[ \\t]*(?:\" + CUT + r\"[ \\t]*)([.,;:])[ \\t]*(?=\\n)\", r\"\\1\", text)"
+    },
+    {
+      "name": "a file holding the cut mark is changed silently",
+      "old": "    if CUT in text:\n        raise ValueError(f\"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently\")\n",
+      "new": ""
     }
   ]
 }
