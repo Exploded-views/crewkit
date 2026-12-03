@@ -29,7 +29,7 @@ get() {
 
 @test "the vendored bodies match the MANIFEST: one line per file, the file's sha256 and the crewkit-app commit" {
   local m=$REPO/tests/fixtures/owner-api/MANIFEST n=0 name sum commit
-  while read -r name sum commit; do
+  while read -r name sum commit _; do
     [[ -n $name && $name != '#'* ]] || continue
     n=$((n + 1))
     [[ $commit == "$COMMIT" ]] || { echo "$name: commit $commit"; return 1; }

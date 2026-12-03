@@ -1,1 +1,2 @@
 sha256:cf71a44ed40e3c24e6f8dc98d26744685f2e502cc870258a76a049255589417f  long-hex  debian:bookworm-slim base image digest in holder/Dockerfile
+sha256:7f5da72ffe4dfe896206fe9daca2e9f100bb2e64bc7e5e60c906e9bbb932105d  long-hex  the crewkit-app commit the vendored owner API bodies come from

@@ -5,7 +5,7 @@
 # tests/fixtures/owner-api/. $OA is its state directory; the toggles are files in it (see the stub's header).
 # oa_stop ends it by its exact PID. Nothing here reaches a real host.
 
-OA_TOKEN='tok-example-0123456789abcdef'
+OA_TOKEN=rt.placeholder.read-only.v1
 OA_LEAK='LEAK-CANARY'
 
 # oa_start: start the stub; sets OA, OA_PID, OA_PORT and OA_URL (http://127.0.0.1:PORT).
@@ -67,3 +67,4 @@ oa_settings() {
 
 # oa_requests: the stub's request log, one JSON object per line.
 oa_requests() { cat "$OA/requests.log"; }
+
