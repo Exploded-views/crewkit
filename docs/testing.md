@@ -560,7 +560,20 @@ there): `crewkit-ubuntu` (ubuntu 24.04 by digest, with an en_US.UTF-8 locale, wh
 checks as the container's first step), `crewkit-ubuntu-amd64` for coverage.py, and `crewkit-kcov` (the file
 CI's coverage job builds too). The gate runs only those local builds: its containers run with
 `--pull never`, there is no image override, and it checks that `crewkit-kcov` exists before
-`tools/coverage.sh` (which would otherwise pull a missing image by that name). The ubuntu
+`tools/coverage.sh` (which would otherwise pull a missing image by that name). The `bash32` step,
+in every mode (after the native checks and kcov, before the container; required in a mutants-only
+base, so it is in the base's steps and in the end check), runs the four checks of ci.yml's `bash32`
+job: install.sh's full dry run (exit 1, the cli refusal, a plan for each other step), every step
+but cli (exit 0), `bin/crewkit --version` (exit 78) and the memsync-pinned dry run (exit 0, on a
+copy of the clone's tracked files, taken with `git ls-files` so `.gitattributes` can't drop any, with
+ci.yml's pins). The copy keeps symlinks as links and the gate refuses a branch whose `pins` or
+`pins/memsync.env` is one (by path, as a failing bash32 line), then writes the pins file with
+noclobber, so a branch can't steer that write out of the tree. After a timeout the step does no more
+host work. It uses the image pinned in the gate's own
+`.github/workflows/ci.yml` (the `BASH32` line of that job, the one place the digest is written; it
+must be `bash:3.2` at a sha256 digest), mounts the clone read-only with no network, and never pulls:
+without the image locally the step line says so (`no local bash:3.2 image`) and the gate fails.
+`tools/linux-gate.sh --build-images` pulls that exact reference. The ubuntu
 images' apt packages aren't from a dated snapshot yet (the kcov image's are), and nothing
 checks that a local image was built from the current recipe: rebuild after any change to
 `docker/`. `FULL=1` adds install.sh's mutants, kcov, coverage.py and the

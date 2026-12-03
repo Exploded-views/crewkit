@@ -1,0 +1,62 @@
+RED: the local gate's bash32 step against ci.yml's bash32 job, on main's tools/linux-gate.sh (no such step yet).
+Run: python3 -m unittest -v tests.test_linux_gate_bash32
+Run: tests/run.sh tests/linux-gate.bats --filter 'bash32|build-images'
+(test names and results only; assertion texts trimmed)
+
+python3 -m unittest -v tests.test_linux_gate_bash32   (18 tests, 16 failing)
+test_build_images_pulls_that_image ... FAIL
+test_ci_pins_the_image_in_the_bash32_job ... ok          (existing: ci.yml already pins it)
+test_each_run_is_named_pinned_offline_and_read_only ... FAIL
+test_the_container_is_killed_on_exit_and_on_timeout ... FAIL
+test_the_copy_is_a_git_archive_not_gnu_cp ... FAIL
+test_the_expected_exit_codes_are_ci_s ... FAIL
+test_the_four_commands_match_ci_in_order ... FAIL
+test_the_gate_has_a_bash32_step ... FAIL
+test_the_gate_holds_no_digest_of_its_own ... ok          (existing: the gate has no digest; held by the test from now on)
+test_the_gate_reads_the_image_from_its_own_ci_yml ... FAIL
+test_the_headers_and_docs_name_the_step ... FAIL
+test_the_image_is_checked_locally_and_never_pulled_at_gate_time ... FAIL
+test_the_memsync_pins_are_ci_s ... FAIL
+test_the_only_lists_are_ci_s ... FAIL
+test_the_plan_names_are_ci_s ... FAIL
+test_the_refusal_text_is_ci_s ... FAIL
+test_the_step_is_required ... FAIL
+test_the_step_runs_after_the_native_checks_and_before_the_container ... FAIL
+
+tests/linux-gate.bats --filter 'bash32|build-images'   (13 tests, 12 failing)
+ok 1 --build-images builds the three images from the repo's recipes   (existing test, unchanged)
+not ok 2 --build-images also pulls the pinned bash 3.2 image of ci.yml (the one place it is named), and its last message names it
+not ok 3 bash32: a plain run has a passing bash32 line, from four runs of the pinned image, read-only, no network, never pulled
+not ok 4 bash32: the memsync run gets a copy of the head's tracked files (not the clone, no .git) with ci.yml's pins
+not ok 5 bash32: it runs after the native checks and before the gate's container, in a plain, a FULL and a mutants-only run
+not ok 6 bash32: any one of the four checks failing fails the gate, as bash32 rc=1
+not ok 7 bash32: one failing check does not stop the others, and the log says which failed
+not ok 8 bash32: no local bash 3.2 image is a failing line saying so, with no pull and no run of it
+not ok 9 bash32: the image is read from the gate's own ci.yml (the bash32 job's BASH32 line), whatever the value
+not ok 10 bash32: a ci.yml value that is not bash:3.2 at a sha256 digest fails the step, and no image is used
+not ok 11 bash32: the image is never read from the clone's own ci.yml (it is the branch under test)
+not ok 12 bash32: a mutants-only run is refused behind a base with no passing bash32 line
+not ok 13 bash32: a hung check's container is killed by its name (by the timeout path too), a timeout line, nothing after it starts
+
+Existing tests whose expectations changed because of the new step (not run here; run at GREEN):
+- helpers: first_run names the gate's own container run (the bash 3.2 runs come first now); the docker stub answers
+  `docker image inspect` of the bash image by BASH32_INSPECT_RC (IMAGE_INSPECT_RC stays the kcov image's)
+- "TERM to a running gate ...": waits for the gate's own container run, and expects the bash32 container killed too
+- "a timed-out container is killed by the timeout path itself ...": the bash32 container is killed once, by the exit trap
+
+Addendum, review round (RED, on the bash32 step as first landed): a branch steers the gate's host writes (pins symlinks),
+the copy follows the branch's .gitattributes, and a timeout still lets the host copy run.
+Run: python3 -m unittest -v tests.test_linux_gate_bash32
+test_the_copy_is_ls_files_not_git_archive_not_gnu_cp ... FAIL   (renamed from ..._is_a_git_archive_...; the copy is git ls-files | tar)
+test_pins_is_checked_and_written_with_noclobber ... FAIL
+(the other 17 of the 19 ok; tests.test_bash32_contract: 7 ok)
+Run: .cache/bats-v1.14.0/bin/bats --filter 'bash32' tests/linux-gate.bats   (15 tests, 5 failing)
+not ok 3 bash32: a branch whose pins is a symlink to a directory outside the tree fails bash32, and nothing outside is written
+not ok 4 bash32: a branch whose pins/memsync.env is a symlink to a file outside the tree fails bash32, and the file is untouched
+not ok 5 bash32: a pins/memsync.env that comes back as a link after its removal is not written through (noclobber)
+not ok 6 bash32: a .gitattributes export-ignore on a tracked file does not drop it from the memsync copy
+not ok 15 bash32: a hung check's container is killed by its name (by the timeout path too), a timeout line, nothing after it starts
+  (3-5: the step ends "status 0 ... every step passed"; 15: git archive and tar ran after the hang)
+Test-side changes: the helpers' docker stub records "bash32 hang" in $CALLS.host; git and tar stubs record their calls
+there and run the real tool; an rm stub recreates pins/memsync.env as a link when RACE_LINK is set. The hung-gitleaks
+test also expects bash32(missing).
