@@ -112,6 +112,7 @@ jobs:
           - crewkit-outbox.json
           - crewkit-owner-send.json@1of2
           - crewkit-owner-send.json@2of2
+          - owner-api.json
           - crewkit-pointer.json
           - crewkit-node-report.json
           - crewkit-reach.json

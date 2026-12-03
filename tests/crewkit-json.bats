@@ -56,7 +56,7 @@ verb() { run --separate-stderr "$VERB" "$@"; }
 # --- the contract: schemas and fixtures ---------------------------------------------------------
 
 @test "the four schemas are pinned: a change to /v1 fails here" {
-  [ "$(sha_of "$REPO/schemas/crewkit.status.v1.json")" = 3998c101abbf030b28af9b4ee77174f25c9fc57f132076f0f10447668321f646 ]  # scrub:pinned-hash
+  [ "$(sha_of "$REPO/schemas/crewkit.status.v1.json")" = f43ce5f393dc701c17fc9ca6a3e2fa213d6e11a371323c2f4466b161bf83e484 ]  # scrub:pinned-hash
   [ "$(sha_of "$REPO/schemas/crewkit.doctor.v1.json")" = 9120b5c80dd54491a5306798a1bb86ffb8311354e444c23d513ac9b7b9e1a8d1 ]  # scrub:pinned-hash
   [ "$(sha_of "$REPO/schemas/crewkit.plan.v1.json")" = 74268b0678b00f6bd683fcfb0a61e7488fad88b709a007af56628e714fa81d7e ]  # scrub:pinned-hash
   [ "$(sha_of "$REPO/schemas/crewkit.result.v1.json")" = 311593b91c91ae048ecf9156577f9f0f5db6f1b5fdb1fad38726a106217beeb8 ]  # scrub:pinned-hash

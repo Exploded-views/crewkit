@@ -38,18 +38,19 @@
 CREW_FILE_ONLY='owner_send.* repo main_branch required_check ci.* min_green_checks ignored_checks
   release_workflows health_url high_risk_areas.* review_model review.* labels.do_not_merge
   labels.awaiting_approval land.* state_dir campaign_dir branch_prefix.batch nodes.*
-  registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'
+  registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'
 CREW_ENV_OK='checkout implement_model branch_prefix.lane branch_prefix.refresh lane.worktree_dir
   lane.note_dir lane.setup_hook lane.db_hook gates.* pool_command gh_write.min_gap_ms
   gh_write.retries gh_write.backoff_seconds gh_write.max_body_bytes labels.* owner_name
   orchestrator_name page_command notify_command poll_seconds poll_max lock_wait_seconds
   stale_seconds labels.fixed_in_main flakes_file merge_retries'
 # Which keys only the user file (~/.claude/crewkit.md) may set: they describe this machine (the
-# nodes it reaches and which sessions there are never typed into, the registry it clones and the
+# nodes it reaches and which sessions there are never typed into, the owner API it reads and the
+# token file it sends, the registry it clones and the
 # key it uses, its host limits, its push gate and its heavy lock), not a project, so a repository or a lane's
 # worktree must not widen, shrink or redirect them. Same entry syntax;
 # every entry must be file-only too (the lint checks).
-CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'
+CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'
 
 _CREW_LISTS_SRC="" _CREW_FO_FLAT="" _CREW_EO_FLAT="" _CREW_UO_FLAT=""
 # _crew_flatten_lists: each list as one space-separated string, split with read -a (no pathname

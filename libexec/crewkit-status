@@ -18,6 +18,14 @@
 # `nodes.<name>.node_id` and is no registry node: `pane-ask --status --node <name>`, the status word
 # only (it never reads the screen).
 #
+# With `owner_api.url` set (user settings only) the OWNER block follows the node rows: the needs total, the age of
+# the oldest waiting item and the stale sources, then one line per client with its open and blocked counts
+# (counts only: never a title, a url or an id). It is read by libexec/ck/owner-api.py (python3 -I, GET
+# /api/v1/meta and /api/v1/home of the crewkit-app owner API), started with the pulls and awaited after them.
+# A failure of any kind is one state, "OWNER  status unavailable" (owner {"reachable": false} in the document):
+# the node rows are still printed and the run exits 69. Nothing of an answer is ever printed. The three
+# settings (owner_api.url, owner_api.token_file, owner_api.walled) are checked with the others, before any pull.
+#
 # Every pull is bounded: its whole job is stopped (the job and every process under it, by exact PIDs
 # from one snapshot of the process table, never by name) after 3 x registry.report_timeout_seconds,
 # and a reply over 1 MiB is refused (ck_reach_report still holds the reply in memory until then, so
@@ -38,7 +46,8 @@
 # Exit (docs/exit-codes.md): 0 whenever it printed (an unreachable node or sync repo, a failed push
 # and a failed commit are shown, not errors); 64 usage (an argument, or a NODE that is not here); 78
 # a setting is wrong, or there is no registry and no nodes.* setting (with --json, no registry at
-# all). With --json stdout is empty on every exit but 0.
+# all); 69 the owner API could not be read (everything else was printed). With --json stdout is empty on
+# every exit but 0, with one exception: on 69 the document is printed, with owner {"reachable": false}.
 set -uo pipefail
 
 root=${CK_ROOT:?crewkit status is run by bin/crewkit}
@@ -102,6 +111,28 @@ lw=$(crew_setting lock_wait_seconds 30) || ck_die 1 "cannot read the lock_wait_s
 [[ $lw =~ ^[0-9]+$ ]] || ck_die 78 "lock_wait_seconds must be a whole number: $lw"
 bound=$((3 * 10#$t))
 
+# the owner API (optional): with no url there is nothing to check, and no owner section
+owner_url=$(crew_setting owner_api.url '') || ck_die 1 "cannot read the owner_api.url setting"
+owner_tf='' owner_walled=''
+if [[ -n $owner_url ]]; then
+  re_owner_url='^https?://[]A-Za-z0-9._:[-]+(/[^[:space:]?#]*)?$'
+  re_owner_walled='^[a-z0-9][a-z0-9._-]{0,31}(,[a-z0-9][a-z0-9._-]{0,31})*$'
+  (LC_ALL=C; [[ $owner_url =~ $re_owner_url ]]) || ck_die 78 "owner_api.url must be an http:// or https:// URL: a host, an optional port and path, no user, query or fragment"
+  owner_tf=$(crew_setting owner_api.token_file '') || ck_die 1 "cannot read the owner_api.token_file setting"
+  [[ -n $owner_tf ]] || ck_die 78 "owner_api.token_file is required when owner_api.url is set"
+  case $owner_tf in \~/*) owner_tf=$HOME/${owner_tf#\~/} ;; esac
+  [[ $owner_tf == /* ]] || ck_die 78 "owner_api.token_file must be an absolute path (or start with ~/)"
+  [[ -f $owner_tf && -O $owner_tf && -r $owner_tf ]] || ck_die 78 "owner_api.token_file must be a file of yours that you can read"
+  [[ -n $(LC_ALL=C tr -d '[:space:]' < "$owner_tf" 2> /dev/null | head -c 1) ]] || ck_die 78 "owner_api.token_file is empty"
+  owner_bad=$(find -L "$owner_tf" -maxdepth 0 \( -perm -010 -o -perm -040 -o -perm -020 -o -perm -001 -o -perm -004 -o -perm -002 \) -print 2> /dev/null) \
+    || ck_die 78 "owner_api.token_file: cannot read its mode"
+  [[ -z $owner_bad ]] || ck_die 78 "owner_api.token_file must not be readable or writable by group or world (chmod 600 it)"
+  owner_walled=$(crew_setting owner_api.walled '') || ck_die 1 "cannot read the owner_api.walled setting"
+  if [[ -n $owner_walled ]]; then
+    (LC_ALL=C; [[ $owner_walled =~ $re_owner_walled ]]) || ck_die 78 "owner_api.walled must be codenames separated by commas"
+  fi
+fi
+
 now=$(ck_now)
 now_iso=$(ck_json_now) || ck_die 1 "cannot read the time"
 
@@ -116,13 +147,14 @@ if compgen -G "$sd/node/*.json" > /dev/null; then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ckstatus.XXXXXX") || ck_die 1 "cannot make a scratch directory"
-locked=0
+locked=0 owner_pid=''
 declare -a running=()
 declare -a tk_kind=() tk_id=() tk_name=() tk_arg=() tk_pid=() tk_t0=() tk_to=() tk_rc=()
 # shellcheck disable=SC2329  # run by the EXIT trap
 st_cleanup() {
   local i
   for i in ${running[@]+"${running[@]}"}; do st_kill TERM "${tk_pid[i]}"; done
+  [[ -z $owner_pid ]] || st_kill TERM "$owner_pid"
   ((!locked)) || ck_unlock status
   rm -rf "$work"
 }
@@ -274,7 +306,23 @@ st_pool() {
     ((fin >= n)) || sleep 0.02
   done
 }
+# The owner reader runs beside the pulls (it stops itself: 5 s a request), and is awaited after them.
+if [[ -n $owner_url ]]; then
+  python3 -I "$root/libexec/ck/owner-api.py" "$owner_url" "$owner_tf" "$owner_walled" > "$work/owner.out" 2> /dev/null < /dev/null &
+  owner_pid=$!
+fi
 if ((${#tk_kind[@]})); then st_pool; fi
+owner='null' owner_fail=0
+if [[ -n $owner_url ]]; then
+  wait "$owner_pid" 2> /dev/null
+  owner_rc=$?
+  owner_pid=''
+  if ((owner_rc == 0)) && owner=$(jq -ce '{reachable: true} + .' "$work/owner.out" 2> /dev/null); then
+    :
+  else
+    owner='{"reachable":false}' owner_fail=1
+  fi
+fi
 
 # ---- what the pulls say ----------------------------------------------------------------------
 # A cleaned report: this node's own, only the report keys, no time and no token hash (the node file
@@ -434,7 +482,7 @@ ST_DOC='
                    ($rp.push_gate | if . == "absent" then "push gate absent" elif . == "no-denylist" then "push gate has no denylist" else empty end) ])};
     [ $rows[] | line ] as $lines
     | ($lines | map(.n)) as $nodes
-    | {doc: {
+    | {doc: ({
          schema: "crewkit.status/v1", generated_at: $now_iso,
          registry: {id: $rid, holder: $holder, synced_at: (if $synced_iso == "" then null else $synced_iso end), reachable: $reachable, push_pending: $push_pending},
          crews: [ $nodes | map(select(.crew != null and .node_id != null)) | group_by(.crew)[]
@@ -444,7 +492,7 @@ ST_DOC='
                      nodes: map(.node_id)} ],
          nodes: $nodes,
          services: [{id: "registry", health: (if $reachable and ($push_pending | not) then "ok" elif $reachable then "warn" else "fail" end), checked_at: $now_iso}]
-       },
+       } + (if $owner == null then {} else {owner: $owner} end)),
        table: [ $lines[] | [ .n.name, .n.role,
            (if .n.contact == "unreachable" then "unreachable" else .n.state end),
            (.age // "-"), (.n.versions.herdr // "-"),
@@ -458,13 +506,13 @@ out=$(jq -nc \
   --argjson rows "$rows_json" --arg sts "$CK_HERDR_STATUSES" --argjson has_reach "$( ((has_reach)) && echo true || echo false)" \
   --arg re_code "$(st_re "$_ck_re_code")" --arg re_ver "$re_ver" --arg re_proto "$(st_re "$_ck_re_proto")" --arg re_lkey "$(st_re "$_ck_re_lkey")" \
   --arg re_nid '\An-[a-z2-7]{10}\z' --arg re_ts '\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z\z' \
-  --argjson now "$now" --arg now_iso "$now_iso" --arg rid "$rid" --arg holder "$holder_name" --arg synced_iso "$synced_iso" \
+  --argjson owner "$owner" --argjson now "$now" --arg now_iso "$now_iso" --arg rid "$rid" --arg holder "$holder_name" --arg synced_iso "$synced_iso" \
   --argjson reachable "$( ((pull_ok)) && echo true || echo false)" --argjson push_pending "$push_pending" \
   "$ST_DOC") || ck_die 1 "cannot build the status document (jq failed)"
 
 if ((want_json)); then
   jq -c .doc <<< "$out"
-  exit 0
+  exit $((owner_fail ? 69 : 0))
 fi
 
 # ---- text ----------------------------------------------------------------------------------------
@@ -499,4 +547,19 @@ fi
   END { for (n = 1; n <= NR; n++) { m = split(r[n], f, "\t"); l = ""
           for (i = 1; i <= m; i++) l = l (i < m ? sprintf("%-" w[i] "s  ", f[i]) : f[i])
           print l } }'
-exit 0
+
+# ---- the owner block ---------------------------------------------------------------------------
+if [[ -n $owner_url ]]; then
+  if ((owner_fail)); then
+    echo "OWNER  status unavailable"
+  else
+    owner_oldest=- owner_ts=$(jq -r '.oldest_waiting_since // empty' <<< "$owner")
+    if [[ -n $owner_ts ]] && owner_ep=$(jq -rn --arg t "$owner_ts" '$t | fromdateiso8601' 2> /dev/null) && [[ $owner_ep =~ ^[0-9]+$ ]]; then
+      owner_oldest=$(ck_age "$((now - owner_ep))")
+    fi
+    printf 'OWNER  needs %s  oldest %s  stale: %s\n' "$(jq -r '.needs' <<< "$owner")" "$owner_oldest" \
+      "$(jq -r '.stale_sources | if length == 0 then "none" else join(",") end' <<< "$owner")"
+    jq -r '.clients[] | "  \(.codename)  \(.open) open  \(.blocked // "unknown") blocked"' <<< "$owner"
+  fi
+fi
+exit $((owner_fail ? 69 : 0))

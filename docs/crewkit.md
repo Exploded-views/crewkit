@@ -54,6 +54,14 @@ holder (<name>); showing synced state`, and makes no ssh call for a report.
   and are no registry node (a client's bridge, reached through crew-nodes). Each is probed with
   `pane-ask --status --node <name>`, which prints the bridge's status word and never reads the
   screen.
+- **The OWNER block** is there only when `owner_api.url` is set. After the node rows, one header line,
+  `OWNER  needs <n>  oldest <age>  stale: <sources or none>`, then one line per client,
+  `  <codename>  <n> open  <n|unknown> blocked`: counts only, never a title, a url or an id. `needs` is the sum
+  of the clients' open counts, `oldest` the age of the oldest waiting item (`-` if none), and a client in
+  `owner_api.walled` shows `unknown` blocked. It is read from the crewkit-app owner API (`GET /api/v1/meta`
+  and `/api/v1/home`, the bearer token only, 5 s and 64 KiB at most, v1 bodies of the exact shape).
+  Any failure is the one line `OWNER  status unavailable` (`owner` is `{"reachable": false}` in `--json`):
+  the node rows and the document are still printed, and the run exits 69.
 - **A pull is bounded.** Each runs in a job of its own, at most 4 at a time. A job that is not done
   after 3 x `registry.report_timeout_seconds` (the setting is the ssh connect timeout, and this is
   the bound on the whole pull) is stopped, with everything it started (by exact PIDs, never by

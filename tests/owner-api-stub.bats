@@ -23,6 +23,7 @@ sha() {
 get() {
   local route=$1
   shift
+  rm -f "$BATS_TEST_TMPDIR/body"
   code=$(curl -s --max-time 10 -o "$BATS_TEST_TMPDIR/body" -w '%{http_code}' -H "Authorization: Bearer $OA_TOKEN" "$@" "$OA_URL$route")
 }
 
