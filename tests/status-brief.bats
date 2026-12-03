@@ -1850,3 +1850,36 @@ PY
   redacts_to 'zqx' 'a zqxb c' 'a [redacted]b c'
   [[ $PAGE != *zqx* ]] || { echo "term on the page with GREP_OPTIONS set"; return 1; }
 }
+
+# ---- PR 19 review fix round 1: mutant survivors ----
+
+@test "a four-way overlap chain: a round that finds only a hidden match still leads to the next link" {
+  # Text "zqxvkwjyp". Round one finds "zqx" (0) and "vkw" (3). Round two, from the text after the first
+  # character of "zqx", finds "qxvkw" (1); it crosses the masked start of "vkw", so it is found only
+  # there and masks nothing new. The tool must still go on: the text after the start of "qxvkw" holds
+  # "xvkwjy" (2), which starts inside "qxvkw" and ends past every other match. A loop that stops when a
+  # round masks nothing new leaves "jyp" instead of "p".
+  redacts_to 'zqx|vkw|qxvkw|xvkwjy' 'zqxvkwjyp' '[redacted]p'
+  [[ $PAGE != *jy* ]] || { echo "fragment jy on the page"; return 1; }
+}
+
+@test "a match that overlaps itself is found at its second start too, and the text after that start is read" {
+  # Text "zqzqzqzjyk". "zqzqz" occurs at 0 and, overlapping itself, at 2. Round one finds "zqzqz" (0)
+  # and "qzjy" (5). "qzqzjyk" starts at 3, inside both occurrences of "zqzqz"; it hides from the first
+  # round, from the text after the start at 0 (where "zqzqz" at 2 comes first), and from the scratch
+  # copy (it crosses the masked start of "qzjy"). Only the text after the start at 2 shows it. A
+  # starts_of that skips past a whole match never records the start at 2 and leaves the "k".
+  redacts_to 'zqzqz|qzjy|qzqzjyk' 'zqzqzqzjyk' '[redacted]'
+  [[ $PAGE != *jyk* ]] || { echo "fragment jyk on the page"; return 1; }
+}
+
+@test "the locale grep runs in comes from the tool, not from the caller's LC_ALL" {
+  utf8_or_skip
+  local low up
+  low=$(printf 'm\303\274ller-zq')
+  up=$(printf 'M\303\234LLER-ZQ')
+  export LC_ALL=C LANG=C
+  unset LC_CTYPE
+  redacts_to "$low" "see $up here" 'see [redacted] here'
+  [[ $PAGE != *"$up"* ]] || { echo "capital form on the page"; return 1; }
+}

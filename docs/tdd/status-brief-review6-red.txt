@@ -1,0 +1,23 @@
+RED run for the fixes to tools/status-brief.py after the sixth review: a match that starts inside one
+match and crosses the start of the next, and the grep environment variables. Command: bats
+tests/status-brief.bats, with the new tests added and the tool not yet changed, on a macOS host.
+
+# RED fix1, head eb26ce445a054afc8d40b9a8256c490b9d525345 + uncommitted bats 745c760edd956cb460df3fd9bb5088efa8661e4686dcfa75124105d4c17c2b47
+1..139
+
+139 tests ran: 137 earlier tests passed, and of the 2 new tests (138 and 139) both failed.
+
+not ok 138 three-way overlap: a match that starts inside one match and crosses the start of the next leaves no fragment
+# (from function `redacts_to' in file tests/status-brief.bats, line 803,
+#  in test file tests/status-brief.bats, line 1828)
+#   `redacts_to 'foo|bar|obar-baz' 'foobar-baz' '[redacted]'' failed
+# foo|bar|obar-baz on foobar-baz: wanted <li>[redacted]</li>, got <li>[redacted]-baz</li>
+not ok 139 GREP_OPTIONS in the caller's environment does not weaken redaction
+# (from function `redacts_to' in file tests/status-brief.bats, line 803,
+#  in test file tests/status-brief.bats, line 1850)
+#   `redacts_to 'zqx' 'a zqxb c' 'a [redacted]b c'' failed
+# zqx on a zqxb c: wanted <li>a [redacted]b c</li>, got <li>a zqxb c</li>
+
+Summary: 2 of 139 fail (138, 139); rc=1.
+
+After the fixes: 142 of 142 passed (three more tests were added for mutation survivors).
