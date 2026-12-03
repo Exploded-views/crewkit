@@ -539,7 +539,7 @@
     {
       "name": "bash32 check (d) dropped: memsync pinned",
       "old": "  b32 0 \"$tree\" bash ./install.sh --only memsync\n",
-      "new": ""
+      "new": "  :\n"
     },
     {
       "name": "the bash32 step after the container",
