@@ -53,8 +53,8 @@ a pattern that can match from every position (`.*term.*`) needs a few rounds, no
 LIMIT: a fed suffix loses the text before it. A match that starts inside another match and begins
 with a left-context assertion (\b, \B, \>) can be missed, because the assertion fails at the start of
 the suffix (the masked copy has the same gap), and what it would have matched can stay on the page.
-Conversely a start anchor or \< at the start of a fed suffix can match there when it did not in the
-line, which can over-redact (accepted). Every substring that grep matched, and every containment
+Conversely a start anchor, \<, \b or \B at the start of a fed suffix can match there when it did not
+in the line, which can over-redact (accepted). Every substring that grep matched, and every containment
 term, is then redacted at every occurrence, case-insensitively, in every rendered string: so a term
 that grep matched in one field is also hidden where it stands alone in another (over-redaction is
 possible and accepted; hiding too little is the failure). Redaction is one pass: the spans of every

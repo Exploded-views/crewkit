@@ -6,9 +6,9 @@ added and the tool not yet changed.
 # RED fix2 try 2, head 308598adb102da9e1dc3aff203709ad750c3193e + uncommitted bats 40919bdfa4db2b2d7157fe4ee0df6f3d3e5cb2104eb4f923aac23d34774f98c7
 1..145
 
-145 tests ran: 143 earlier tests passed, and of the 2 new tests that can fail before the fix (144 and
-145) both failed. The other new tests (140 to 143) passed at once; they pin behaviour the tool already
-has and kill mutants.
+145 tests ran: 142 earlier tests passed; of the 3 new tests, 143 passed at once (it pins behaviour the
+tool already has and kills the GREP_COLOR / GREP_COLORS mutants, and GREP_OPTIONS on GNU hosts), and
+144 and 145 failed.
 
 not ok 144 a pattern that can match from every position, like .*term.*, redacts a long line instead of refusing
 # (from function `redacts_to' in file tests/status-brief.bats, line 801,
