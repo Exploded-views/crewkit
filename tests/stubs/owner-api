@@ -18,7 +18,7 @@
 #   STATE_DIR/endless/ROUTE   answer 200 with no Content-Length and send bytes until the client goes away
 #                             (60 s at most)
 #   STATE_DIR/page/CURSOR     the exact bytes of the needs-owner page whose `cursor` query value is CURSOR (a name of
-#                             letters, digits and _ . = + -); `_first` is the page of a request with no cursor. An
+#                             letters, digits and _ . = + -, not starting with a dot); `_first` is the page of a request with no cursor. An
 #                             override of the route wins; a request with no page file gets the fixture, as before.
 # Any other path is 404 with a LEAK-CANARY body.
 import http.server
@@ -99,7 +99,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def page(self):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         name = query.get("cursor", ["_first"])[0]
-        return toggle("page", name) if PAGE_NAME.fullmatch(name) else None
+        # A page name is one plain file name in the page directory: no dot name, no slash, and the
+        # resolved path must stay under that directory.
+        if not PAGE_NAME.fullmatch(name) or name.startswith(".") or "/" in name:
+            return None
+        pages = os.path.realpath(os.path.join(state, "page"))
+        path = os.path.realpath(os.path.join(pages, name))
+        if os.path.dirname(path) != pages:
+            return None
+        return slurp(path)
 
     def reply(self, code, body):
         self.send_response(code)

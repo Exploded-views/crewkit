@@ -125,6 +125,11 @@
       "name": "more not shown is dropped from the page",
       "old": "parts[\"needs\"] += \"<li>more not shown</li>\"",
       "new": "parts[\"needs\"] += \"\""
+    },
+    {
+      "name": "a named pipe as the token file is opened blocking (the brief waits for a writer)",
+      "old": "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, \"O_NOCTTY\", 0)",
+      "new": "os.O_RDONLY | os.O_NOFOLLOW | getattr(os, \"O_NOCTTY\", 0)"
     }
   ]
 }

@@ -163,7 +163,8 @@ def read_api_token(path, oa):
     if not os.path.isabs(path):
         raise Refusal("config key api.token_file must be an absolute path")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        # non-blocking, so a named pipe opens at once and is refused below instead of waiting for a writer
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
     except (OSError, ValueError):
         raise Refusal("config key api.token_file is missing, a symlink or not readable")
     try:
