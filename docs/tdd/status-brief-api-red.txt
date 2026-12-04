@@ -44,3 +44,10 @@ not ok 42 a refused connection is status unavailable and exit 0
 not ok 43 no cache: a success then a failure shows status unavailable, and nothing of the first run is reused
 not ok 44 no file is written besides the configured outputs, on success and on failure
 not ok 45 the token never reaches the page, stdout or stderr on success
+
+RED for the review round on the brief-api pull request (code scanning high in the stub; the FIFO token file), 2026-12-04T01:58:32Z:
+not ok 1 a page cursor that is a dot name or holds a slash never reaches a state file: the fixture is served
+#   `cmp "$BATS_TEST_TMPDIR/body" "$REPO/tests/fixtures/owner-api/needs.json" || { echo "$c: not the fixture"; return 1; }' failed
+# .hidden: not the fixture
+not ok 1 api.token_file: relative, missing, a directory, a symlink, or any mode but 0600 is a refusal, with no request and no token printed
+# status 124:

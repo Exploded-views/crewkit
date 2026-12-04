@@ -247,6 +247,11 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
   build
   refused api
   ln -s "$good" "$BATS_TEST_TMPDIR/link.token"
+  mkfifo -m 600 "$BATS_TEST_TMPDIR/fifo.token"
+  api_set token_file "\"$BATS_TEST_TMPDIR/fifo.token\""
+  # a named pipe must be refused, not opened and waited on: bounded, so a hang fails the test
+  run --separate-stderr timeout 20 python3 "$TOOL" "$CFG" "$NOW"
+  refused api
   api_set token_file "\"$BATS_TEST_TMPDIR/link.token\""
   build
   refused api
