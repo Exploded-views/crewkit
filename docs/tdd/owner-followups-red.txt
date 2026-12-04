@@ -1,0 +1,8 @@
+RED for issues 44, 45 and 46, 2026-12-04T21:18:21Z, bats v1.14.0 on macOS. New tests that fail before the fix:
+not ok 26 owner_api.url with a query, a fragment or user info, or http:// to a host that is not loopback, is one line and exit 78; a refused connection and an unknown name are the failure state
+#   `bad_setting owner_api.url' failed
+not ok 40 api.url with a query, a fragment or user info is a refusal that names api, with no request
+#   `refused api' failed
+not ok 41 api.url over http:// to a host that is not loopback is a refusal that names api; http to 127.0.0.1 and https to any host are accepted (the failure state)
+#   `refused api' failed
+The other new tests pass at the base: they pin the 12 s reader stop, a character-device token, an output equal to the token file and a lone surrogate.

@@ -92,6 +92,16 @@
       "new": ":"
     },
     {
+      "name": "the owner reader may run 60 s instead of 12",
+      "old": "((SECONDS - owner_t0 < 12))",
+      "new": "((SECONDS - owner_t0 < 60))"
+    },
+    {
+      "name": "a reader still running after the bound is not stopped",
+      "old": "  if kill -0 \"$owner_pid\" 2> /dev/null; then\n    st_kill TERM \"$owner_pid\"\n",
+      "new": "  if kill -0 \"$owner_pid\" 2> /dev/null; then\n    :\n"
+    },
+    {
       "name": "a relative token file path is accepted",
       "old": "[[ $owner_tf == /* ]] || ck_die 78 \"owner_api.token_file must be an absolute path (or start with ~/)\"",
       "new": ":"
