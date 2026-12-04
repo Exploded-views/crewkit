@@ -135,6 +135,26 @@
       "name": "a token with a trailing newline is not stripped",
       "old": "token = raw.decode(\"ascii\").strip()",
       "new": "token = raw.decode(\"ascii\")"
+    },
+    {
+      "name": "a url with a query is accepted",
+      "old": "    if \"?\" in url:\n        refuse()\n",
+      "new": "    if False:\n        refuse()\n"
+    },
+    {
+      "name": "a url with a fragment is accepted",
+      "old": "    if \"#\" in url:\n        refuse()\n",
+      "new": "    if False:\n        refuse()\n"
+    },
+    {
+      "name": "a url with user info is accepted",
+      "old": "if \"@\" in parts.netloc:",
+      "new": "if False:"
+    },
+    {
+      "name": "http to a host that is not loopback is accepted",
+      "old": "if parts.scheme == \"http\" and parts.hostname not in LOOPBACK_HOSTS:",
+      "new": "if False:"
     }
   ]
 }

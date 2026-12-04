@@ -105,6 +105,26 @@
       "name": "a relative token file path is accepted",
       "old": "[[ $owner_tf == /* ]] || ck_die 78 \"owner_api.token_file must be an absolute path (or start with ~/)\"",
       "new": ":"
+    },
+    {
+      "name": "a url with a query is accepted",
+      "old": "[[ $owner_url != *'?'* ]] || ck_die 78 \"$owner_msg\"",
+      "new": ":"
+    },
+    {
+      "name": "a url with a fragment is accepted",
+      "old": "[[ $owner_url != *'#'* ]] || ck_die 78 \"$owner_msg\"",
+      "new": ":"
+    },
+    {
+      "name": "a url with user info is accepted",
+      "old": "[[ $owner_auth != *@* ]] || ck_die 78 \"$owner_msg\"",
+      "new": ":"
+    },
+    {
+      "name": "http to a host that is not loopback is accepted",
+      "old": "127.0.0.1|'[::1]'|localhost) ;;",
+      "new": "*) ;;"
     }
   ]
 }

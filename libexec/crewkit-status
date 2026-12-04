@@ -115,9 +115,23 @@ bound=$((3 * 10#$t))
 owner_url=$(crew_setting owner_api.url '') || ck_die 1 "cannot read the owner_api.url setting"
 owner_tf='' owner_walled=''
 if [[ -n $owner_url ]]; then
-  re_owner_url='^https?://[]A-Za-z0-9._:[-]+(/[^[:space:]?#]*)?$'
+  re_owner_url='^https?://[]A-Za-z0-9._:@?#[-]+(/[^[:space:]]*)?$'
+  owner_msg="owner_api.url must be an http:// or https:// URL with a host, an optional port and path, no user info, query or fragment, and http:// only to a loopback host (127.0.0.1, [::1], localhost)"
   re_owner_walled='^[a-z0-9][a-z0-9._-]{0,31}(,[a-z0-9][a-z0-9._-]{0,31})*$'
-  (LC_ALL=C; [[ $owner_url =~ $re_owner_url ]]) || ck_die 78 "owner_api.url must be an http:// or https:// URL: a host, an optional port and path, no user, query or fragment"
+  (LC_ALL=C; [[ $owner_url =~ $re_owner_url ]]) || ck_die 78 "$owner_msg"
+  [[ $owner_url != *'?'* ]] || ck_die 78 "$owner_msg"
+  [[ $owner_url != *'#'* ]] || ck_die 78 "$owner_msg"
+  owner_auth=${owner_url#*://}
+  owner_auth=${owner_auth%%/*}
+  [[ $owner_auth != *@* ]] || ck_die 78 "$owner_msg"
+  if [[ $owner_url == http://* ]]; then
+    if [[ $owner_auth == '['* ]]; then owner_host=${owner_auth%%]*}]; else owner_host=${owner_auth%%:*}; fi
+    owner_host=$(printf '%s' "$owner_host" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    case $owner_host in
+      127.0.0.1|'[::1]'|localhost) ;;
+      *) ck_die 78 "$owner_msg" ;;
+    esac
+  fi
   owner_tf=$(crew_setting owner_api.token_file '') || ck_die 1 "cannot read the owner_api.token_file setting"
   [[ -n $owner_tf ]] || ck_die 78 "owner_api.token_file is required when owner_api.url is set"
   case $owner_tf in \~/*) owner_tf=$HOME/${owner_tf#\~/} ;; esac

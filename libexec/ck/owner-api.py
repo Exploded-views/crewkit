@@ -33,6 +33,8 @@ SOURCE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,63}")
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
 URL_CHARS = re.compile(r"[\x21-\x7e]+")
+# plain http is for these hosts only; https may go to any host
+LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 PAGE_LIMIT = 50
 PAGE_BOUND = 3
@@ -261,6 +263,14 @@ def read_base(url):
         refuse()
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
+        refuse()
+    if "?" in url:
+        refuse()
+    if "#" in url:
+        refuse()
+    if "@" in parts.netloc:
+        refuse()
+    if parts.scheme == "http" and parts.hostname not in LOOPBACK_HOSTS:
         refuse()
     return parts.scheme, parts.hostname, parts.port, parts.path.rstrip("/")
 
