@@ -17,16 +17,23 @@
 #   STATE_DIR/drip/ROUTE      answer 200 with the right Content-Length, then send one byte every 0.3 s
 #   STATE_DIR/endless/ROUTE   answer 200 with no Content-Length and send bytes until the client goes away
 #                             (60 s at most)
+#   STATE_DIR/page/CURSOR     the exact bytes of the needs-owner page whose `cursor` query value is CURSOR (a name of
+#                             letters, digits and _ . = + -, not starting with a dot); `_first` is the page of a
+#                             request with no cursor. An override of the route wins; a request with no page file
+#                             gets the fixture, as before.
 # Any other path is 404 with a LEAK-CANARY body.
 import http.server
 import json
 import os
+import re
 import socketserver
 import sys
 import time
+import urllib.parse
 
 state, fixtures = sys.argv[1], sys.argv[2]
 ROUTES = {"/api/v1/meta": "meta", "/api/v1/home": "home", "/api/v1/needs-owner": "needs"}
+PAGE_NAME = re.compile(r"[A-Za-z0-9_.=+-]+")
 
 
 def slurp(path):
@@ -80,6 +87,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if code != 200:
                 return self.reply(code, toggle("override", route) or b"LEAK-CANARY error body")
         body = toggle("override", route)
+        if body is None and route == "needs":
+            body = self.page()
         if body is None:
             body = slurp(os.path.join(fixtures, route + ".json"))
         if toggle("endless", route) is not None:
@@ -87,6 +96,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if toggle("drip", route) is not None:
             return self.drip(body)
         self.reply(200, body)
+
+    def page(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        name = query.get("cursor", ["_first"])[0]
+        # A page name is one plain file name in the page directory: no dot name, no slash, and the
+        # resolved path must stay under that directory.
+        if not PAGE_NAME.fullmatch(name) or name.startswith(".") or "/" in name:
+            return None
+        pages = os.path.realpath(os.path.join(state, "page"))
+        path = os.path.realpath(os.path.join(pages, name))
+        if not path.startswith(pages + os.sep) or os.path.dirname(path) != pages:
+            return None
+        return slurp(path)
 
     def reply(self, code, body):
         self.send_response(code)

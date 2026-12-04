@@ -38,6 +38,18 @@ fetch() {
   none -qE '(^|[^[:alnum:]_-])cu''rl -' "$BATS_TEST_FILENAME"
 }
 
+@test "a page cursor that is a dot name or holds a slash never reaches a state file: the fixture is served" {
+  oa_start
+  printf '{"leak":"LEAK-CANARY hidden page"}' > "$OA/page/.hidden"
+  printf '{"leak":"LEAK-CANARY state file"}' > "$OA/state-file"
+  local c
+  for c in . .. ./x a/b .hidden ../state-file %2e%2e%2fstate-file; do
+    get "/api/v1/needs-owner?limit=50&cursor=$c"
+    [ "$code" = 200 ] || { echo "$c: $code"; return 1; }
+    cmp "$BATS_TEST_TMPDIR/body" "$REPO/tests/fixtures/owner-api/needs.json" || { echo "$c: not the fixture"; return 1; }
+  done
+}
+
 @test "the vendored bodies match the MANIFEST: one line per file, the file's sha256 and the crewkit-app commit" {
   local m=$REPO/tests/fixtures/owner-api/MANIFEST n=0 name sum commit
   while read -r name sum commit _; do

@@ -13,7 +13,7 @@ OA_LEAK='LEAK-CANARY'
 oa_start() {
   OA=$BATS_TEST_TMPDIR/oa
   OA_FIX=$REPO/tests/fixtures/owner-api
-  mkdir -p "$OA/override" "$OA/status" "$OA/stall" "$OA/drip" "$OA/endless"
+  mkdir -p "$OA/override" "$OA/status" "$OA/stall" "$OA/drip" "$OA/endless" "$OA/page"
   printf '%s\n' "$OA_TOKEN" > "$OA/token"
   : > "$OA/requests.log"
   # 3>&-: the server must not hold bats' own descriptor open.
@@ -39,7 +39,7 @@ oa_stop() {
 
 # oa_reset: clear every toggle and override, and the request log.
 oa_reset() {
-  rm -f "$OA"/override/* "$OA"/status/* "$OA"/stall/* "$OA"/drip/* "$OA"/endless/*
+  rm -f "$OA"/override/* "$OA"/status/* "$OA"/stall/* "$OA"/drip/* "$OA"/endless/* "$OA"/page/*
   : > "$OA/requests.log"
 }
 

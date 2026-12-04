@@ -1,0 +1,53 @@
+RED for status-brief from the owner API (brief-api), 2026-12-03T18:23:02Z, bats v1.14.0
+ok 1 without api the tool reads its files and makes no request
+not ok 2 api together with items or projects, or both, is a refusal that names api; nothing is written and no request is made
+not ok 3 api alone is accepted: the page is written and the file keys are not needed
+not ok 4 api.url must be an http:// or https:// URL: anything else is a refusal, with no request
+not ok 5 an https url is a good scheme: a refused connection is the failure state, not a refusal
+not ok 6 api.token_file: relative, missing, a directory, a symlink, or any mode but 0600 is a refusal, with no request and no token printed
+not ok 7 api is a closed object: url and token_file are required, an unknown key or a non-object is a refusal
+not ok 8 api.walled is a list of codenames: anything else is a refusal; absent or empty it is no one
+not ok 9 the requests: GET /api/v1/meta then /api/v1/home, once each, the bearer token, no cookie, no If-None-Match, never needs-owner when not capped
+not ok 10 the proxy environment is ignored: the token goes to the configured host only
+not ok 11 a redirect is never followed: the token would go with it
+not ok 12 the golden bodies: one needs row per item in /home.needs order, one projects row per client in counts, stale sources after the rows
+not ok 13 a null project is unattributed, a null title is untitled, a null url has no how
+not ok 14 status is needs you when open is above 0, else moving; blocked is blocked[].items of the client, 0 when absent; a blocked row of a client with no count adds no row
+not ok 15 no counts is no projects row; the needs rows are still shown
+not ok 16 no needs rows is the None. line, not the failure state
+not ok 17 a client in api.walled shows blocked unknown, never 0, even when the server lists blocked rows for it
+not ok 18 a walled client with nothing open is moving with blocked unknown; a walled name no client has changes nothing
+not ok 19 stale sources of /meta are shown, in /meta order, after the needs rows; none when none is stale
+not ok 20 stale sources are shown even when there are no needs rows
+not ok 21 a stale source is shown, not hidden, and its rows are still listed
+not ok 22 49 rows in /home.needs is not capped: no needs-owner request, the rows of /home
+not ok 23 exactly 50 rows in /home.needs is capped: the rows come from the needs-owner pages only, followed by cursor, de-duplicated by id
+not ok 24 a repeated id inside a page, and across pages, is listed once, first seen first
+not ok 25 the page bound is 3 pages: more not shown once when the API still has more, and a 4th page is never requested
+not ok 26 capped: a failure on the first needs-owner page, or on a later one, is the failure state with none of the rows of the pages read before
+not ok 27 the cursor value is URL-encoded, so a cursor with a plus or an equals sign reaches the same page
+not ok 28 a denylisted term or a containment name in an API string is redacted as in a file-sourced one: title, project, url, id, codename, stale source
+not ok 29 an API string is HTML-escaped: markup in a title or a url is text
+not ok 30 a non-200 answer from any route, or an unrequested 304, is status unavailable with exit 0; an error body is printed nowhere
+not ok 31 a wrong token is a 401 and the failure state
+not ok 32 a body that is not a JSON object, or has anything after it, is status unavailable
+not ok 33 a control byte in any API string (title, project, url, id, codename, stale source) is the failure state, never a refusal of the page
+not ok 34 the whole schema string is compared, and a body served on another route is refused
+not ok 35 accepted_majors must list v1
+not ok 36 an unknown field at any depth, a missing required field or a wrong type is status unavailable
+not ok 37 a non-null timestamp that is not YYYY-MM-DDTHH:MM:SSZ is status unavailable, wherever it is
+not ok 38 null where the schema allows it is accepted: collected_at, a null title, a landed_today row
+not ok 39 the body cap is 64 KiB: 65536 bytes are read, 65537 are refused, for each route
+not ok 40 a stream without end is refused within 12 s, and so is a slow drip
+not ok 41 the timeout is 5 s a request: a stall is status unavailable within 12 s, a 2 s stall is fine
+not ok 42 a refused connection is status unavailable and exit 0
+not ok 43 no cache: a success then a failure shows status unavailable, and nothing of the first run is reused
+not ok 44 no file is written besides the configured outputs, on success and on failure
+not ok 45 the token never reaches the page, stdout or stderr on success
+
+RED for the review round on the brief-api pull request (code scanning high in the stub; the FIFO token file), 2026-12-04T01:58:32Z:
+not ok 1 a page cursor that is a dot name or holds a slash never reaches a state file: the fixture is served
+#   `cmp "$BATS_TEST_TMPDIR/body" "$REPO/tests/fixtures/owner-api/needs.json" || { echo "$c: not the fixture"; return 1; }' failed
+# .hidden: not the fixture
+not ok 1 api.token_file: relative, missing, a directory, a symlink, or any mode but 0600 is a refusal, with no request and no token printed
+# status 124:
