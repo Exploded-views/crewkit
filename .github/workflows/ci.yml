@@ -112,12 +112,14 @@ jobs:
           - crewkit-outbox.json
           - crewkit-owner-send.json@1of2
           - crewkit-owner-send.json@2of2
+          - owner-api.json
           - crewkit-pointer.json
           - crewkit-node-report.json
           - crewkit-reach.json
           - crewkit-registry.json
           - crewkit-status.json@1of2
           - crewkit-status.json@2of2
+          - crewkit-status-owner.json
           - crewkit-usersettings.json
           - crewkit-watchline.json
           - crewkit-watchline-cli.json

@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""owner-api.py: read the crewkit-app owner API for `crewkit status` and print one compact JSON summary.
+
+    python3 -I libexec/ck/owner-api.py URL TOKEN_FILE WALLED
+
+URL is the API's base (http:// or https://, no query); TOKEN_FILE holds the bearer token (the token is
+never an argument); WALLED is a comma-separated list of codenames (may be empty) whose blocked count is
+unknown. It does GET /api/v1/meta, then GET /api/v1/home (docs/clients.md of crewkit-app):
+the bearer token only (no cookie, no If-None-Match), redirects never followed, proxies ignored, one 5 s
+deadline per request, at most 64 KiB of body, the whole schema string of each body compared, closed field
+sets at every depth, every non-null timestamp YYYY-MM-DDTHH:MM:SSZ.
+
+Output on success (exit 0): {"needs", "oldest_waiting_since", "clients": [{"codename", "open", "blocked"}],
+"stale_sources"}. On any failure: exit 1 with nothing on stdout or stderr. No part of a response body, and
+no error text, is ever printed. Stdlib only.
+"""
+import http.client
+import json
+import re
+import signal
+import sys
+import urllib.parse
+
+DEADLINE = 5
+CAP = 65536
+CODENAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,31}")
+SOURCE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,63}")
+STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
+KINDS = ("owner_ask", "gate", "land_ask", "review", "decision", "blocked", "info")
+CLASSES = ("D", "G", "G+", None)
+CLOSED_BY = ("owner", "default", "revoke", "merged", "superseded", "done", None)
+CLOSED_BY_SOURCE = ("outbox", "github", None)
+LANDED_KINDS = ("pr_merged", "done_line")
+
+
+class Refused(Exception):
+    """A body or an answer this reader does not accept. It carries no text."""
+
+
+def refuse(*_):
+    raise Refused
+
+
+def alarm(*_):
+    raise TimeoutError
+
+
+def closed(value, keys):
+    if type(value) is not dict or set(value) != set(keys):
+        refuse()
+    return value
+
+
+def array(value):
+    if type(value) is not list:
+        refuse()
+    return value
+
+
+def text(value, null=False):
+    if type(value) is str or (null and value is None):
+        return value
+    return refuse()
+
+
+def one_of(value, allowed):
+    if type(value) is str or value is None:
+        if value in allowed:
+            return value
+    return refuse()
+
+
+def flag(value):
+    if type(value) is not bool:
+        refuse()
+    return value
+
+
+def count(value):
+    if type(value) is not int or value < 0:
+        refuse()
+    return value
+
+
+def stamp(value, null=False):
+    if value is None and null:
+        return None
+    if type(value) is not str or not STAMP.fullmatch(value):
+        refuse()
+    return value
+
+
+def parse(body):
+    try:
+        return json.loads(body.decode("utf-8"), parse_constant=refuse)
+    except (UnicodeError, ValueError):
+        return refuse()
+
+
+def fetch(base, route, token):
+    scheme, host, port, prefix = base
+    conn_class = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
+    signal.alarm(DEADLINE)
+    try:
+        conn = conn_class(host, port, timeout=DEADLINE)
+        try:
+            conn.request("GET", prefix + route, headers={
+                "Authorization": "Bearer " + token,
+                "Accept": "application/json",
+                "Accept-Encoding": "identity",
+                "Connection": "close",
+            })
+            resp = conn.getresponse()
+            if resp.status != 200:
+                refuse()
+            body = resp.read(CAP + 1)
+        finally:
+            conn.close()
+    finally:
+        signal.alarm(0)
+    if len(body) > CAP:
+        refuse()
+    return parse(body)
+
+
+def check_meta(meta):
+    closed(meta, ("schema", "generated_at", "version", "accepted_majors", "clients", "sources"))
+    if meta["schema"] != "crewkit.owner.meta/v1":
+        refuse()
+    stamp(meta["generated_at"])
+    text(meta["version"])
+    if "v1" not in [text(m) for m in array(meta["accepted_majors"])]:
+        refuse()
+    for name in array(meta["clients"]):
+        text(name)
+    stale = []
+    for src in array(meta["sources"]):
+        closed(src, ("source", "collected_at", "stale"))
+        text(src["source"])
+        stamp(src["collected_at"], null=True)
+        if flag(src["stale"]):
+            stale.append(src["source"])
+    for name in stale:
+        if not SOURCE.fullmatch(name):
+            refuse()
+    return stale
+
+
+def check_item(item):
+    closed(item, ("id", "client", "project", "kind", "class", "title", "url", "sources", "needs_owner",
+                  "opened_at", "waiting_since", "due", "state", "closed_at", "closed_by", "closed_by_source"))
+    text(item["id"])
+    text(item["client"])
+    text(item["project"], null=True)
+    one_of(item["kind"], KINDS)
+    one_of(item["class"], CLASSES)
+    text(item["title"], null=True)
+    text(item["url"], null=True)
+    for src in array(item["sources"]):
+        text(src)
+    flag(item["needs_owner"])
+    stamp(item["opened_at"])
+    stamp(item["due"], null=True)
+    one_of(item["state"], ("open", "closed"))
+    stamp(item["closed_at"], null=True)
+    one_of(item["closed_by"], CLOSED_BY)
+    one_of(item["closed_by_source"], CLOSED_BY_SOURCE)
+    return stamp(item["waiting_since"])
+
+
+def check_home(home):
+    closed(home, ("schema", "generated_at", "needs", "counts", "blocked", "landed_today"))
+    if home["schema"] != "crewkit.owner.home/v1":
+        refuse()
+    stamp(home["generated_at"])
+    waiting = [check_item(item) for item in array(home["needs"])]
+    counts = []
+    for row in array(home["counts"]):
+        closed(row, ("client", "open"))
+        if type(row["client"]) is not str or not CODENAME.fullmatch(row["client"]):
+            refuse()
+        counts.append((row["client"], count(row["open"])))
+    blocked = {}
+    for row in array(home["blocked"]):
+        closed(row, ("client", "items"))
+        blocked[text(row["client"])] = count(row["items"])
+    for row in array(home["landed_today"]):
+        closed(row, ("id", "title", "url", "sha", "landed_at", "kind"))
+        text(row["id"])
+        text(row["title"], null=True)
+        text(row["url"], null=True)
+        text(row["sha"])
+        stamp(row["landed_at"])
+        one_of(row["kind"], LANDED_KINDS)
+    return waiting, counts, blocked
+
+
+def read_token(path):
+    with open(path, "rb") as f:
+        raw = f.read(4097)
+    token = raw.decode("ascii").strip()
+    if not TOKEN.fullmatch(token):
+        refuse()
+    return token
+
+
+def read_base(url):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        refuse()
+    return parts.scheme, parts.hostname, parts.port, parts.path.rstrip("/")
+
+
+def summary(base, token, walled):
+    stale = check_meta(fetch(base, "/api/v1/meta", token))
+    waiting, counts, blocked = check_home(fetch(base, "/api/v1/home", token))
+    return {
+        "needs": sum(n for _, n in counts),
+        "oldest_waiting_since": min(waiting) if waiting else None,
+        "clients": [{"codename": name, "open": n, "blocked": None if name in walled else blocked.get(name, 0)}
+                    for name, n in counts],
+        "stale_sources": stale,
+    }
+
+
+def main(argv):
+    if len(argv) != 4:
+        return 1
+    signal.signal(signal.SIGALRM, alarm)
+    try:
+        walled = [w for w in argv[3].split(",") if w]
+        out = summary(read_base(argv[1]), read_token(argv[2]), walled)
+    except Exception:
+        return 1
+    sys.stdout.write(json.dumps(out, separators=(",", ":")) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

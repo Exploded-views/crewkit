@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+# Stub owner API (crewkit-app v1 read routes). No network beyond 127.0.0.1: it binds a random free port
+# there. Run: python3 -I tests/stubs/owner-api STATE_DIR FIXTURE_DIR
+#
+# It serves FIXTURE_DIR/{meta,home,needs}.json at /api/v1/meta, /api/v1/home and /api/v1/needs-owner (any
+# query string), with an ETag header, and writes its port to STATE_DIR/port once it listens. Every request
+# is logged as one JSON line in STATE_DIR/requests.log: {"method", "path" (with the query), "headers"
+# (names lower-cased)}. Everything below is read on each request, so a test changes it while the server runs.
+#
+#   STATE_DIR/token           when present, the expected bearer token: any other Authorization is 401
+#   STATE_DIR/override/ROUTE  the exact bytes to serve for ROUTE (meta, home or needs) instead of its fixture
+#   STATE_DIR/status/ROUTE    an HTTP status for ROUTE: 304 has no body, 301/302/307/308 carry a
+#                             "Location: /api/v1/meta?redirected" header, every other non-200 a body that
+#                             starts with LEAK-CANARY (a test asserts it is printed nowhere), or the
+#                             override's bytes when ROUTE has one (a well-formed body under a wrong status)
+#   STATE_DIR/stall/ROUTE     sleep this many seconds (20 when the file is empty) before answering
+#   STATE_DIR/drip/ROUTE      answer 200 with the right Content-Length, then send one byte every 0.3 s
+#   STATE_DIR/endless/ROUTE   answer 200 with no Content-Length and send bytes until the client goes away
+#                             (60 s at most)
+# Any other path is 404 with a LEAK-CANARY body.
+import http.server
+import json
+import os
+import socketserver
+import sys
+import time
+
+state, fixtures = sys.argv[1], sys.argv[2]
+ROUTES = {"/api/v1/meta": "meta", "/api/v1/home": "home", "/api/v1/needs-owner": "needs"}
+
+
+def slurp(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def toggle(kind, route):
+    return slurp(os.path.join(state, kind, route))
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *args):
+        pass
+
+    def handle_any(self):
+        rec = {"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}}
+        with open(os.path.join(state, "requests.log"), "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        route = ROUTES.get(self.path.split("?", 1)[0])
+        if route is None:
+            return self.reply(404, b"LEAK-CANARY not found")
+        stall = toggle("stall", route)
+        if stall is not None:
+            time.sleep(float(stall.strip() or b"20"))
+        token = slurp(os.path.join(state, "token"))
+        if token is not None and self.headers.get("Authorization") != "Bearer " + token.decode().strip():
+            return self.reply(401, b"LEAK-CANARY unauthorized")
+        code = toggle("status", route)
+        if code is not None:
+            code = int(code.strip())
+            if code == 304:
+                # No body and no Content-Length: a 304 never carries either.
+                self.send_response(304)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.flush()
+                self.close_connection = True
+                return
+            if code in (301, 302, 307, 308):
+                self.send_response(code)
+                self.send_header("Location", "/api/v1/meta?redirected")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if code != 200:
+                return self.reply(code, toggle("override", route) or b"LEAK-CANARY error body")
+        body = toggle("override", route)
+        if body is None:
+            body = slurp(os.path.join(fixtures, route + ".json"))
+        if toggle("endless", route) is not None:
+            return self.endless()
+        if toggle("drip", route) is not None:
+            return self.drip(body)
+        self.reply(200, body)
+
+    def reply(self, code, body):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        if code == 200:
+            self.send_header("ETag", '"stub-etag"')
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def drip(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.flush()
+        for i in range(len(body)):
+            self.wfile.write(body[i : i + 1])
+            self.wfile.flush()
+            time.sleep(0.3)
+
+    def endless(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        end = time.time() + 60
+        while time.time() < end:
+            self.wfile.write(b" " * 4096)
+            self.wfile.flush()
+
+    def run_safely(self):
+        try:
+            self.handle_any()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = run_safely
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+
+srv = Server(("127.0.0.1", 0), Handler)
+tmp = os.path.join(state, "port.tmp")
+with open(tmp, "w") as f:
+    f.write(str(srv.server_address[1]))
+os.rename(tmp, os.path.join(state, "port"))
+srv.serve_forever()
