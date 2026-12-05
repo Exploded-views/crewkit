@@ -227,10 +227,12 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
 
 @test "api.url with a query, a fragment or user info is a refusal that names api, with no request" {
   api_cfg
-  local u
+  local u a
+  a=$(printf '\303\244')
   for u in '"http://127.0.0.1:1/?a=1"' '"http://127.0.0.1:1?a=1"' '"http://127.0.0.1:1/#f"' '"http://127.0.0.1:1#f"' '"http://user@127.0.0.1:1"' \
     '"http://user:@127.0.0.1:1"' '"https://user:@example.invalid"' '"https://user@localhost"' '"https://example.invalid/?"' \
-    '"http://[::1"' '"http://[::1]evil.example"' '"http://[::1]:80:90"' '"http://127.0.0.1:99999"' '"http://127.0.0.1:0"' '"http://localhost:abc"' '"http://localhost.:1"' '"HTTP://127.0.0.1:1"' '"Http://localhost:1"' '"https://h%41.example"' '"https://:443"' '"http://127.0.0.1:1?"' '"http://127.0.0.1:1#"'; do
+    '"http://[::1"' '"http://[::1]evil.example"' '"http://[::1]:80:90"' '"http://127.0.0.1:99999"' '"http://127.0.0.1:0"' '"http://localhost:abc"' '"http://localhost.:1"' '"HTTP://127.0.0.1:1"' '"Http://localhost:1"' '"https://h%41.example"' '"https://:443"' '"http://127.0.0.1:1?"' '"http://127.0.0.1:1#"' \
+    '"http://[localhost]"' '"http://[LOCALHOST]:1"' '"http://[127.0.0.1]:1"' '"http://[127.0.0.1]"' "\"https://ex${a}mple.invalid\"" "\"https://example.invalid/p${a}\""; do
     api_set url "$u"
     build
     refused api
@@ -245,7 +247,7 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
     build
     refused api
   done
-  for u in '"http://localhost:1"' '"http://LOCALHOST:1"' '"http://[::1]:1"' '"http://127.0.0.1:1"' '"https://example.invalid"'; do
+  for u in '"http://localhost:1"' '"http://LOCALHOST:1"' '"http://[::1]:1"' '"http://[::1]"' '"http://127.0.0.1:1"' '"https://example.invalid"'; do
     api_set url "$u"
     build
     unavailable "$u"
