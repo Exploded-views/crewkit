@@ -114,6 +114,7 @@ jobs:
           - crewkit-owner-send.json@2of2
           - owner-api.json
           - owner-api-brief.json
+          - owner-api-url.json
           - crewkit-pointer.json
           - crewkit-node-report.json
           - crewkit-reach.json

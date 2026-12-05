@@ -588,7 +588,7 @@ bad_setting() {
   for u in 'http://127.0.0.1:1/?a=1' 'http://127.0.0.1:1?a=1' 'http://127.0.0.1:1/#f' 'http://127.0.0.1:1#f' 'http://user@127.0.0.1:1' \
     'http://user:@127.0.0.1:1' 'https://user:@example.invalid' 'https://user@localhost' 'http://example.invalid:8080' 'http://example.invalid' 'http://host.example.invalid:1' \
     'http://[::1' 'http://[::1]evil.example' 'http://[::1]:80:90' 'http://127.0.0.1:99999' 'http://127.0.0.1:0' 'http://localhost:abc' 'http://localhost.:1' 'HTTP://127.0.0.1:1' 'Http://localhost:1' 'https://h%41.example' 'https://:443' 'http://127.0.0.1:1?' 'http://127.0.0.1:1#' \
-    'http://[localhost]' 'http://[LOCALHOST]:1' 'http://[127.0.0.1]:1' 'http://[127.0.0.1]' "https://ex${a}mple.invalid" "https://example.invalid/p${a}"; do
+    'http://[localhost]' 'http://[LOCALHOST]:1' 'http://[127.0.0.1]:1' 'http://[127.0.0.1]' 'https://[localhost]' 'https://[127.0.0.1]:1' "https://ex${a}mple.invalid" "https://example.invalid/p${a}"; do
     user_setting "owner_api.url: \"$u\""
     run --separate-stderr ck status
     bad_setting owner_api.url

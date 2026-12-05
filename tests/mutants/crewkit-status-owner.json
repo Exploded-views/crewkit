@@ -155,6 +155,16 @@
       "name": "an uppercase scheme is accepted",
       "old": "re_owner_url='^(http|https)://",
       "new": "re_owner_url='^([Hh][Tt][Tt][Pp][Ss]?)://"
+    },
+    {
+      "name": "a bracketed host without a colon is accepted",
+      "old": "[[ $owner_host != '['* || $owner_host == *:* ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a url with a non-printable-ASCII byte is accepted",
+      "old": "(LC_ALL=C; [[ $owner_url =~ ^[!-~]+$ ]]) ||",
+      "new": "true ||"
     }
   ]
 }

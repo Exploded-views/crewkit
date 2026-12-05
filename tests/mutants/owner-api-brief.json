@@ -158,7 +158,7 @@
     },
     {
       "name": "loopback is narrowed to 127.0.0.1",
-      "old": "LOOPBACK_HOSTS = (\"127.0.0.1\", \"::1\", \"localhost\")",
+      "old": "LOOPBACK_HOSTS = (\"127.0.0.1\", \"[::1]\", \"localhost\")",
       "new": "LOOPBACK_HOSTS = (\"127.0.0.1\",)"
     },
     {
@@ -185,6 +185,16 @@
       "name": "an uppercase scheme is accepted",
       "old": "scheme not in (\"http\", \"https\")",
       "new": "scheme.lower() not in (\"http\", \"https\")"
+    },
+    {
+      "name": "loopback is checked after the brackets are stripped",
+      "old": "    if host.startswith(\"[\") and \":\" not in host:\n        refuse()\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n",
+      "new": "    if host.startswith(\"[\") and \":\" not in host:\n        refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n"
+    },
+    {
+      "name": "a bracketed host without a colon is accepted",
+      "old": "    if host.startswith(\"[\") and \":\" not in host:",
+      "new": "    if False:"
     }
   ]
 }
