@@ -6,3 +6,8 @@ not ok 40 api.url with a query, a fragment or user info is a refusal that names 
 not ok 41 api.url over http:// to a host that is not loopback is a refusal that names api; http to 127.0.0.1 and https to any host are accepted (the failure state)
 #   `refused api' failed
 The other new tests pass at the base: they pin the 12 s reader stop, a character-device token, an output equal to the token file and a lone surrogate.
+
+RED for the review round (url authority, host rules, test bounds), 2026-12-05T10:46:08Z:
+not ok 5 owner_api.url with a query, a fragment or user info, or http:// to a host that is not loopback, is one line and exit 78; a refused connection and an unknown name are the failure state
+not ok 9 api.url with a query, a fragment or user info is a refusal that names api, with no request
+The other tests of that run pass at the base.

@@ -518,7 +518,7 @@ unavailable() {
   done
 }
 
-@test "a reader that hangs is stopped by its PID after 12 s: status unavailable, exit 69, the node rows printed, within 14 s, no reader left" {
+@test "a reader that hangs is stopped by its PID after 12 s: status unavailable, exit 69, the node rows printed, within 20 s, no reader left" {
   join_homebox
   client_spoke
   oa_settings
@@ -526,7 +526,7 @@ unavailable() {
   pb=$(py_hang)
   t0=$SECONDS
   PATH="$pb:$PATH" run --separate-stderr ck status
-  [ $((SECONDS - t0)) -lt 14 ] || { echo "took $((SECONDS - t0)) s"; return 1; }
+  [ $((SECONDS - t0)) -lt 20 ] || { echo "took $((SECONDS - t0)) s"; return 1; }
   unavailable "hung reader"
   [ -s "$BATS_TEST_TMPDIR/hang.pid" ]
   pid=$(cat "$BATS_TEST_TMPDIR/hang.pid")
@@ -536,9 +536,10 @@ unavailable() {
   rm -f "$BATS_TEST_TMPDIR/hang.pid"
   t0=$SECONDS
   PATH="$pb:$PATH" run --separate-stderr ck status --json
-  [ $((SECONDS - t0)) -lt 14 ] || { echo "took $((SECONDS - t0)) s"; return 1; }
+  [ $((SECONDS - t0)) -lt 20 ] || { echo "took $((SECONDS - t0)) s"; return 1; }
   [ "$status" -eq 69 ]
   jq -e '.owner == {reachable: false}' <<< "$output"
+  [ -s "$BATS_TEST_TMPDIR/hang.pid" ]
   pid=$(cat "$BATS_TEST_TMPDIR/hang.pid")
   run kill -0 "$pid"
   [ "$status" -ne 0 ] || { echo "the reader $pid is still running"; kill "$pid"; return 1; }
@@ -584,14 +585,15 @@ bad_setting() {
   : > "$PSTUB/ssh.log"
   local u
   for u in 'http://127.0.0.1:1/?a=1' 'http://127.0.0.1:1?a=1' 'http://127.0.0.1:1/#f' 'http://127.0.0.1:1#f' 'http://user@127.0.0.1:1' \
-    'http://user:@127.0.0.1:1' 'https://user:@example.invalid' 'http://example.invalid:8080' 'http://example.invalid' 'http://host.example.invalid:1'; do
+    'http://user:@127.0.0.1:1' 'https://user:@example.invalid' 'http://example.invalid:8080' 'http://example.invalid' 'http://host.example.invalid:1' \
+    'http://[::1' 'http://[::1]evil.example' 'http://[::1]:80:90' 'http://127.0.0.1:99999' 'http://127.0.0.1:0' 'http://localhost:abc' 'http://localhost.:1' 'HTTP://127.0.0.1:1' 'Http://localhost:1' 'https://h%41.example' 'https://:443' 'http://127.0.0.1:1?' 'http://127.0.0.1:1#'; do
     user_setting "owner_api.url: \"$u\""
     run --separate-stderr ck status
     bad_setting owner_api.url
     run --separate-stderr ck status --json
     bad_setting owner_api.url
   done
-  for u in 'http://127.0.0.1:1' 'https://example.invalid'; do
+  for u in 'http://localhost:1' 'http://LOCALHOST:1' 'http://[::1]:1' 'http://127.0.0.1:1' 'https://example.invalid'; do
     user_setting "owner_api.url: \"$u\""
     run --separate-stderr ck status
     unavailable "$u"

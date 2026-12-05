@@ -229,7 +229,8 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
   api_cfg
   local u
   for u in '"http://127.0.0.1:1/?a=1"' '"http://127.0.0.1:1?a=1"' '"http://127.0.0.1:1/#f"' '"http://127.0.0.1:1#f"' '"http://user@127.0.0.1:1"' \
-    '"http://user:@127.0.0.1:1"' '"https://user:@example.invalid"' '"https://example.invalid/?"'; do
+    '"http://user:@127.0.0.1:1"' '"https://user:@example.invalid"' '"https://example.invalid/?"' \
+    '"http://[::1"' '"http://[::1]evil.example"' '"http://[::1]:80:90"' '"http://127.0.0.1:99999"' '"http://127.0.0.1:0"' '"http://localhost:abc"' '"http://localhost.:1"' '"HTTP://127.0.0.1:1"' '"Http://localhost:1"' '"https://h%41.example"' '"https://:443"' '"http://127.0.0.1:1?"' '"http://127.0.0.1:1#"'; do
     api_set url "$u"
     build
     refused api
@@ -244,7 +245,7 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
     build
     refused api
   done
-  for u in '"http://127.0.0.1:1"' '"https://example.invalid"'; do
+  for u in '"http://localhost:1"' '"http://LOCALHOST:1"' '"http://[::1]:1"' '"http://127.0.0.1:1"' '"https://example.invalid"'; do
     api_set url "$u"
     build
     unavailable "$u"
@@ -254,7 +255,7 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
   ok_page
 }
 
-@test "a token file that the running user owns passes the ownership check" {
+@test "a regular token file of mode 0600 that the running user owns is accepted" {
   api_cfg
   local tf
   tf=$(oa_token_file 600)
@@ -263,7 +264,6 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
   build
   ok_page
   none -q 'status unavailable' "$OUT"
-  # a file of another user is not testable as non-root: the owner refusal is left to a mutant note
 }
 
 @test "an https url is a good scheme: a refused connection is the failure state, not a refusal" {
