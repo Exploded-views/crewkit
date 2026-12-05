@@ -617,6 +617,8 @@ EOF
   local r pids=()
   for r in a b; do
     (
+      # A slow runner: run b starts after a is long past the point where they would overlap.
+      if [ "$r" = b ]; then sleep $((3 * TS)); fi
       env PATH="$BASE_PATH" RUN=$r CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/$r"
       : > "$MVR_DIR/done.$r"
     ) &
