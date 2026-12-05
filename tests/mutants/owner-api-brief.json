@@ -148,13 +148,43 @@
     },
     {
       "name": "a url with user info is accepted",
-      "old": "if \"@\" in parts.netloc:",
+      "old": "if \"@\" in auth:",
       "new": "if False:"
     },
     {
       "name": "http to a host that is not loopback is accepted",
-      "old": "if parts.scheme == \"http\" and parts.hostname not in LOOPBACK_HOSTS:",
+      "old": "if scheme == \"http\" and host not in LOOPBACK_HOSTS:",
       "new": "if False:"
+    },
+    {
+      "name": "loopback is narrowed to 127.0.0.1",
+      "old": "LOOPBACK_HOSTS = (\"127.0.0.1\", \"::1\", \"localhost\")",
+      "new": "LOOPBACK_HOSTS = (\"127.0.0.1\",)"
+    },
+    {
+      "name": "the host is not lowercased",
+      "old": "host = m.group(1).lower()",
+      "new": "host = m.group(1)"
+    },
+    {
+      "name": "a port out of range is accepted",
+      "old": "if port is not None and not 1 <= port <= 65535:",
+      "new": "if False:"
+    },
+    {
+      "name": "an empty host is accepted",
+      "old": "if not host:",
+      "new": "if False:"
+    },
+    {
+      "name": "a percent in the host is accepted",
+      "old": "if \"%\" in host:",
+      "new": "if False:"
+    },
+    {
+      "name": "an uppercase scheme is accepted",
+      "old": "scheme not in (\"http\", \"https\")",
+      "new": "scheme.lower() not in (\"http\", \"https\")"
     }
   ]
 }

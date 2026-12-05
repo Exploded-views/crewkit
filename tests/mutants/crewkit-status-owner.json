@@ -125,6 +125,36 @@
       "name": "http to a host that is not loopback is accepted",
       "old": "127.0.0.1|'[::1]'|localhost) ;;",
       "new": "*) ;;"
+    },
+    {
+      "name": "loopback is narrowed to 127.0.0.1",
+      "old": "127.0.0.1|'[::1]'|localhost) ;;",
+      "new": "127.0.0.1) ;;"
+    },
+    {
+      "name": "the host is not lowercased",
+      "old": "owner_host=$(printf '%s' \"$owner_host\" | LC_ALL=C tr '[:upper:]' '[:lower:]')",
+      "new": "owner_host=$owner_host"
+    },
+    {
+      "name": "a port out of range is accepted",
+      "old": "((10#$owner_port >= 1 && 10#$owner_port <= 65535))",
+      "new": "true"
+    },
+    {
+      "name": "an empty host is accepted",
+      "old": "[[ -n $owner_host ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a percent in the host is accepted",
+      "old": "[[ $owner_host != *%* ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "an uppercase scheme is accepted",
+      "old": "re_owner_url='^(http|https)://",
+      "new": "re_owner_url='^([Hh][Tt][Tt][Pp][Ss]?)://"
     }
   ]
 }

@@ -33,6 +33,8 @@ SOURCE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,63}")
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
 URL_CHARS = re.compile(r"[\x21-\x7e]+")
+# host plus an optional :port of 1 to 5 digits; the host is a bracketed address or anything without : [ ] /
+AUTHORITY = re.compile(r"(\[[^\]/]+\]|[^\]:\[/]*)(?::([0-9]{1,5}))?")
 # plain http is for these hosts only; https may go to any host
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -261,18 +263,32 @@ def read_token(path):
 def read_base(url):
     if not URL_CHARS.fullmatch(url):
         refuse()
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    scheme, sep, rest = url.partition("://")
+    if not sep or scheme not in ("http", "https"):
         refuse()
     if "?" in url:
         refuse()
     if "#" in url:
         refuse()
-    if "@" in parts.netloc:
+    auth, slash, path = rest.partition("/")
+    if "@" in auth:
         refuse()
-    if parts.scheme == "http" and parts.hostname not in LOOPBACK_HOSTS:
+    m = AUTHORITY.fullmatch(auth)
+    if not m:
         refuse()
-    return parts.scheme, parts.hostname, parts.port, parts.path.rstrip("/")
+    host = m.group(1).lower()
+    if not host:
+        refuse()
+    if "%" in host:
+        refuse()
+    port = int(m.group(2)) if m.group(2) else None
+    if port is not None and not 1 <= port <= 65535:
+        refuse()
+    if host.startswith("["):
+        host = host[1:-1]
+    if scheme == "http" and host not in LOOPBACK_HOSTS:
+        refuse()
+    return scheme, host, port, (slash + path).rstrip("/")
 
 
 def summary(base, token, walled):
