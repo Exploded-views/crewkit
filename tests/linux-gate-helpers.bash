@@ -212,3 +212,9 @@ ci_image() { awk '$1 == "BASH32:" { print $2; exit }' "$REPO/.github/workflows/c
 # base_run [ARGS...]: a plain gate run of topic into $BASE (no specs, unless given), its summary the base claim.
 base_run() { BASE="$BATS_TEST_TMPDIR/base"; run flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$BASE" "$@"; [ "$status" -eq 0 ]; : > "$CALLS"; }
 mo_gate() { LINUX_GATE_MUTANTS_ONLY=1 gate "$@"; }
+# host_quiet_after_hang LOG: true when LOG records no host work (git or tar) after its "bash32 hang" line.
+host_quiet_after_hang() {
+  local after
+  after=$(sed -n '/^bash32 hang$/,$p' "$1")
+  if grep -qE '^(tar|git .*(archive|ls-files))' <<< "$after"; then echo "host work after the timeout: $after" >&2; return 1; fi
+}

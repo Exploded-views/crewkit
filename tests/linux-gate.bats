@@ -1067,6 +1067,16 @@ STUB
   no_docker
 }
 
+@test "host_quiet_after_hang: git and tar records that interleave after the hang still count as host work" {
+  # Concurrent stubs append name, arguments and newline separately, so their pieces can mix.
+  printf 'bash32 check 1\nbash32 hang\ngittartar ls-files -z\n --null -T - -cf -\n -xf - -C /x/bash32\n' > "$BATS_TEST_TMPDIR/host.log"
+  run host_quiet_after_hang "$BATS_TEST_TMPDIR/host.log"
+  [ "$status" -ne 0 ]
+  printf 'git clone -q x y\nbash32 check 1\nbash32 hang\n' > "$BATS_TEST_TMPDIR/quiet.log"
+  run host_quiet_after_hang "$BATS_TEST_TMPDIR/quiet.log"
+  [ "$status" -eq 0 ]
+}
+
 # --- the hung-step tests (LIMIT, HANG) last: each takes about LIMIT seconds, and a mutant run
 # (bats --abort) only reaches them if no faster test killed it ---
 
@@ -1164,8 +1174,7 @@ STUB
   if grep -q '^docker run .* crewkit-ubuntu bash /run.sh' "$CALLS"; then echo "the container started after the timeout" >&2; return 1; fi
   # and no host work either: no git copy of the tree and no tar after the hang (the stubs record the calls)
   grep -qx 'bash32 hang' "$CALLS.host"
-  after=$(sed -n '/^bash32 hang$/,$p' "$CALLS.host")
-  if grep -qE '^(tar|git .*(archive|ls-files))' <<< "$after"; then echo "host work after the timeout: $after" >&2; return 1; fi
+  host_quiet_after_hang "$CALLS.host"
   [ ! -e "$CALLS.tree" ]
 }
 
