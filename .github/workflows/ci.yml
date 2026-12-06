@@ -178,7 +178,8 @@ jobs:
           - mutate.json@2of2
           - no-bypass-hook.json
           - pane-ask-settings.json
-          - pane-ask.json
+          - pane-ask.json@1of2
+          - pane-ask.json@2of2
           - public-watch.json
           - push-gate-2.json
           - push-gate-3.json
