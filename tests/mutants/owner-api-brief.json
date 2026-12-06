@@ -135,6 +135,66 @@
       "name": "a token with a trailing newline is not stripped",
       "old": "token = raw.decode(\"ascii\").strip()",
       "new": "token = raw.decode(\"ascii\")"
+    },
+    {
+      "name": "a url with a query is accepted",
+      "old": "    if \"?\" in url:\n        refuse()\n",
+      "new": "    if False:\n        refuse()\n"
+    },
+    {
+      "name": "a url with a fragment is accepted",
+      "old": "    if \"#\" in url:\n        refuse()\n",
+      "new": "    if False:\n        refuse()\n"
+    },
+    {
+      "name": "a url with user info is accepted",
+      "old": "if \"@\" in auth:",
+      "new": "if False:"
+    },
+    {
+      "name": "http to a host that is not loopback is accepted",
+      "old": "if scheme == \"http\" and host not in LOOPBACK_HOSTS:",
+      "new": "if False:"
+    },
+    {
+      "name": "loopback is narrowed to 127.0.0.1",
+      "old": "LOOPBACK_HOSTS = (\"127.0.0.1\", \"[::1]\", \"localhost\")",
+      "new": "LOOPBACK_HOSTS = (\"127.0.0.1\",)"
+    },
+    {
+      "name": "the host is not lowercased",
+      "old": "host = m.group(1).lower()",
+      "new": "host = m.group(1)"
+    },
+    {
+      "name": "a port out of range is accepted",
+      "old": "if port is not None and not 1 <= port <= 65535:",
+      "new": "if False:"
+    },
+    {
+      "name": "an empty host is accepted",
+      "old": "if not host:",
+      "new": "if False:"
+    },
+    {
+      "name": "a percent in the host is accepted",
+      "old": "if \"%\" in host:",
+      "new": "if False:"
+    },
+    {
+      "name": "an uppercase scheme is accepted",
+      "old": "scheme not in (\"http\", \"https\")",
+      "new": "scheme.lower() not in (\"http\", \"https\")"
+    },
+    {
+      "name": "loopback is checked after the brackets are stripped",
+      "old": "    if host.startswith(\"[\") and \":\" not in host:\n        refuse()\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n",
+      "new": "    if host.startswith(\"[\") and \":\" not in host:\n        refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n"
+    },
+    {
+      "name": "a bracketed host without a colon is accepted",
+      "old": "    if host.startswith(\"[\") and \":\" not in host:",
+      "new": "    if False:"
     }
   ]
 }

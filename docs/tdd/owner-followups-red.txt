@@ -1,0 +1,21 @@
+RED for issues 44, 45 and 46, 2026-12-04T21:18:21Z, bats v1.14.0 on macOS. New tests that fail before the fix:
+not ok 26 owner_api.url with a query, a fragment or user info, or http:// to a host that is not loopback, is one line and exit 78; a refused connection and an unknown name are the failure state
+#   `bad_setting owner_api.url' failed
+not ok 40 api.url with a query, a fragment or user info is a refusal that names api, with no request
+#   `refused api' failed
+not ok 41 api.url over http:// to a host that is not loopback is a refusal that names api; http to 127.0.0.1 and https to any host are accepted (the failure state)
+#   `refused api' failed
+The other new tests pass at the base: they pin the 12 s reader stop, a character-device token, an output equal to the token file and a lone surrogate.
+
+RED for the review round (url authority, host rules, test bounds), 2026-12-05T10:46:08Z:
+not ok 5 owner_api.url with a query, a fragment or user info, or http:// to a host that is not loopback, is one line and exit 78; a refused connection and an unknown name are the failure state
+not ok 9 api.url with a query, a fragment or user info is a refusal that names api, with no request
+The other tests of that run pass at the base.
+
+RED for review round 3 (default port, bracketed loopback names, non-ASCII urls), 2026-12-05T20:09:14Z:
+not ok 4 owner_api.url with a query, a fragment or user info, or http:// to a host that is not loopback, is one line and exit 78; a refused connection and an unknown name are the failure state
+not ok 8 api.url with a query, a fragment or user info is a refusal that names api, with no request
+FAIL: test_http_ipv6_literal_without_a_port_connects_to_the_address_on_port_80 (tests.test_owner_api_url.DefaultPort.test_http_ipv6_literal_without_a_port_connects_to_the_address_on_port_80)
+FAIL: test_https_name_without_a_port_connects_on_port_443 (tests.test_owner_api_url.DefaultPort.test_https_name_without_a_port_connects_on_port_443)
+Ran 3 tests in 0.014s
+FAILED (failures=2)

@@ -225,6 +225,49 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
   done
 }
 
+@test "api.url with a query, a fragment or user info is a refusal that names api, with no request" {
+  api_cfg
+  local u a
+  a=$(printf '\303\244')
+  for u in '"http://127.0.0.1:1/?a=1"' '"http://127.0.0.1:1?a=1"' '"http://127.0.0.1:1/#f"' '"http://127.0.0.1:1#f"' '"http://user@127.0.0.1:1"' \
+    '"http://user:@127.0.0.1:1"' '"https://user:@example.invalid"' '"https://user@localhost"' '"https://example.invalid/?"' \
+    '"http://[::1"' '"http://[::1]evil.example"' '"http://[::1]:80:90"' '"http://127.0.0.1:99999"' '"http://127.0.0.1:0"' '"http://localhost:abc"' '"http://localhost.:1"' '"HTTP://127.0.0.1:1"' '"Http://localhost:1"' '"https://h%41.example"' '"https://:443"' '"http://127.0.0.1:1?"' '"http://127.0.0.1:1#"' \
+    '"http://[localhost]"' '"http://[LOCALHOST]:1"' '"http://[127.0.0.1]:1"' '"http://[127.0.0.1]"' '"https://[localhost]"' '"https://[127.0.0.1]:1"' "\"https://ex${a}mple.invalid\"" "\"https://example.invalid/p${a}\""; do
+    api_set url "$u"
+    build
+    refused api
+  done
+}
+
+@test "api.url over http:// to a host that is not loopback is a refusal that names api; http to 127.0.0.1 and https to any host are accepted (the failure state)" {
+  api_cfg
+  local u
+  for u in '"http://example.invalid:8080"' '"http://example.invalid"' '"http://host.example.invalid:1"' '"http://lan.example.invalid"'; do
+    api_set url "$u"
+    build
+    refused api
+  done
+  for u in '"http://localhost:1"' '"http://LOCALHOST:1"' '"http://[::1]:1"' '"http://[::1]"' '"http://127.0.0.1:1"' '"https://example.invalid"'; do
+    api_set url "$u"
+    build
+    unavailable "$u"
+  done
+  api_set url "\"$OA_URL\""
+  build
+  ok_page
+}
+
+@test "a regular token file of mode 0600 that the running user owns is accepted" {
+  api_cfg
+  local tf
+  tf=$(oa_token_file 600)
+  [ -O "$tf" ]
+  api_set token_file "\"$tf\""
+  build
+  ok_page
+  none -q 'status unavailable' "$OUT"
+}
+
 @test "an https url is a good scheme: a refused connection is the failure state, not a refusal" {
   api_cfg
   api_set url '"https://127.0.0.1:1"'
@@ -269,6 +312,43 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
   api_set token_file "\"$(oa_token_file 600)\""
   build
   ok_page
+}
+
+@test "api.token_file that is a character device is a refusal that names api, bounded, with no request" {
+  api_cfg
+  api_set token_file '"/dev/null"'
+  run --separate-stderr timeout 20 python3 "$TOOL" "$CFG" "$NOW"
+  refused api
+}
+
+@test "an output that is the token file is a refusal that names outputs, and the token file is unchanged" {
+  api_cfg
+  local tf before
+  tf=$(oa_token_file 600)
+  before=$(cksum < "$tf")$(ls -l "$tf" | cut -d' ' -f1)
+  # the config is in $T, the token file one directory up
+  cfg_set outputs '["../owner.token"]'
+  build
+  refused outputs
+  [ "$(cksum < "$tf")$(ls -l "$tf" | cut -d' ' -f1)" = "$before" ]
+  [ "$(cat "$tf")" = "$OA_TOKEN" ]
+  # a hard link to it, and a symlink to it, under another name
+  mkdir -p "$T/links"
+  ln "$tf" "$T/links/hard.html"
+  cfg_set outputs '["links/hard.html"]'
+  build
+  [ "$status" -eq 2 ]
+  [[ $stderr == "status-brief: "*outputs* ]]
+  none -qF "$OA_TOKEN" <<< "$stderr"
+  [ "$(cat "$tf")" = "$OA_TOKEN" ]
+  ln -s "$tf" "$T/links/sym.html"
+  cfg_set outputs '["links/sym.html"]'
+  build
+  [ "$status" -eq 2 ]
+  [[ $stderr == "status-brief: "*outputs* ]]
+  [ "$(cat "$tf")" = "$OA_TOKEN" ]
+  [ "$(cksum < "$tf")$(ls -l "$tf" | cut -d' ' -f1)" = "$before" ]
+  [ ! -s "$OA/requests.log" ]
 }
 
 @test "api is a closed object: url and token_file are required, an unknown key or a non-object is a refusal" {
@@ -661,6 +741,25 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
     oa_edit meta ".sources[0].stale = true | .sources[0].source = \"s\" + ([$c] | implode)"
     build
     unavailable "source byte $c"
+  done
+}
+
+@test "a lone surrogate escape in an API string is the failure state with exit 0, not an internal error" {
+  api_cfg
+  local esc='\ud800' c route pat body
+  [ "${#esc}" -eq 6 ]
+  for c in 'home|title ob:el-1' 'home|ev/general' 'home|https://example.invalid/ev/1' 'home|ob:el-2' 'home|client-a' 'meta|client-a/outbox'; do
+    route=${c%%|*}
+    pat=${c#*|}
+    oa_reset
+    body=$(cat "$OA_FIX/$route.json")
+    [[ $body == *"$pat"* ]] || { echo "$route: no $pat in the golden body"; return 1; }
+    body=${body//"$pat"/"x$esc"}
+    oa_raw "$route" "$body"
+    # the served text holds the six characters, not a decoded one
+    grep -qF 'x\ud800' "$OA/override/$route"
+    gone "surrogate in $c"
+    none -qi 'internal error' <<< "$stderr"
   done
 }
 
