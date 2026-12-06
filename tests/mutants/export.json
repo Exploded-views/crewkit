@@ -952,6 +952,11 @@
       "name": "a file holding the cut mark is changed silently",
       "old": "    if CUT in text:\n        raise ValueError(f\"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently\")\n",
       "new": ""
+    },
+    {
+      "name": "the cut-mark refusal quotes the file text",
+      "old": "raise ValueError(f\"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently\")",
+      "new": "raise ValueError(f\"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently: {text}\")"
     }
   ]
 }

@@ -187,8 +187,15 @@ class Export(unittest.TestCase):
 
     def test_a_file_holding_the_exports_cut_mark_is_refused_not_changed(self):
         mark = chr(0xE000) + chr(0xE001)
-        self.refused({"a.md": "one " + mark + " two\n"}, "a.md")
+        self.refused({"a.md": "CANARY-LEFT " + mark + " CANARY-RIGHT\n"}, "a.md", hidden=("CANARY-LEFT", "CANARY-RIGHT"))
         self.refused({"b.sh": "if true; then\n  " + mark + ":\nfi\n"}, "b.sh")
+
+    def test_a_cut_mark_inside_an_export_drop_region_is_refused_too(self):
+        # Pins current behaviour: the cut-mark check runs on the whole text, before the drop regions are removed,
+        # so a mark that would have been dropped anyway still refuses the file.
+        mark = chr(0xE000) + chr(0xE001)
+        start, end = "\x3c!-- " + _S + " -->", "\x3c!-- " + _E + " -->"
+        self.refused({"a.md": "kept\n" + start + "\nCANARY-LEFT " + mark + " CANARY-RIGHT\n" + end + "\nkept\n"}, "a.md", hidden=("CANARY-LEFT", "CANARY-RIGHT"))
 
     def test_placeholder_definitions_and_marked_prose_are_dropped(self):
         r, out = export(repo({"README.md": README, "settings.example.md": SETTINGS}))
