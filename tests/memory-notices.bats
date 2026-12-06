@@ -769,23 +769,33 @@ EOF
 # stale judgment: the holder re-read under the mutex is then the only thing that stops it from
 # renaming the first run's live lock. The stand-in mkdir holds run b at the mutex until run a has
 # taken the lock and released the mutex; the stand-in mv records which run renames the lock.
-# Every wait polls a condition, at most MVR_N times 20 ms.
+# Every wait is a handshake on a file; none ends on a clock. MVR_N x 20 ms is only a hang guard: a
+# wait that reaches it makes $MVR_DIR/expired, and the test fails.
 @test "changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock" {
   stub_pidgate
   stale_lock
-  export MVR_DIR="$BATS_TEST_TMPDIR/lateb" MVR_N=$(($(ms_bound 3000) / 20))
+  export MVR_DIR="$BATS_TEST_TMPDIR/lateb" MVR_N=$(($(ms_bound 10000) / 20))
   mkdir -p "$MVR_DIR"
   cat > "$STUBS/mkdir" <<'EOF'
 #!/bin/sh
 d=$MVR_DIR
+# hold COND...: polls COND until it is true. The bound is only a hang guard: at it, the file
+# "expired" is made (the test fails on it) and the wait ends.
+hold() {
+  i=0
+  until "$@"; do
+    if [ "$i" -ge "$MVR_N" ]; then : > "$d/expired"; return; fi
+    sleep 0.02; i=$((i + 1))
+  done
+}
+both_arrived() { [ "$(ls "$d" | grep -c '^arrived\.')" -ge 2 ]; }
+b_may_go() { [ -e "$d/locked" ] && [ ! -e "$1" ]; }
 case "$1" in
   *changes-hook.lock.d.break)
     : > "$d/arrived.$RUN"
-    i=0
-    while [ "$(ls "$d" | grep -c '^arrived\.')" -lt 2 ] && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+    hold both_arrived
     if [ "$RUN" = b ]; then
-      i=0
-      while { [ ! -e "$d/locked" ] || [ -e "$1" ]; } && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+      hold b_may_go "$1"
     fi ;;
 esac
 exec /bin/mkdir "$@"
@@ -814,6 +824,8 @@ EOF
   wait "$b"
   touch "$STUB_DIR/go"
   wait "$a"
+  # A wait that hit its hang guard is a broken handshake, not a pass or a race lost.
+  [ ! -e "$MVR_DIR/expired" ]
   # Both judged the lock stale and reached the mutex, and only run a renamed the lock.
   [ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]
   [ -e "$MVR_DIR/mvcall.a" ]
