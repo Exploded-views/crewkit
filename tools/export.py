@@ -491,6 +491,9 @@ def transform(rel, text):
         return text
     if CUT in text:
         raise ValueError(f"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently")
+    # The cut-mark check above runs on the whole text, before the drop regions are removed, so a mark is
+    # refused even inside an export:drop region. That is intended: a file holding the mark is never one the
+    # export can fold safely, wherever the mark sits.
     lines, out, dropping, squeeze = text.split("\n"), [], False, False
     for n, line in enumerate(lines, 1):
         if line.strip() == START:
