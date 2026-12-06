@@ -805,7 +805,11 @@ EOF
   chmod +x "$STUBS/mkdir" "$STUBS/mv"
   env PATH="$BASE_PATH" RUN=a CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/a" &
   local a=$!
-  env PATH="$BASE_PATH" RUN=b CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/b" &
+  (
+    # A slow runner: run b starts after run a would have given up waiting for it on a clock.
+    sleep $((6 * TS))
+    env PATH="$BASE_PATH" RUN=b CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/b"
+  ) &
   local b=$!
   wait "$b"
   touch "$STUB_DIR/go"
