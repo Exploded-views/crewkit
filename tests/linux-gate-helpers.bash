@@ -141,6 +141,7 @@ GL
   chmod +x "$G"
   if command -v sha256sum >/dev/null; then sha256sum "$G" | cut -d' ' -f1 > "$G.sha256"; else shasum -a 256 "$G" | cut -d' ' -f1 > "$G.sha256"; fi
   # git and tar record each call in $CALLS.host (the host-side work of the gate) and run the real tool.
+  # Each record is built whole and written with one append, so concurrent stubs' records do not mix.
   # The stubs exec the real tool by absolute path, resolved here before the stub dir is on PATH: a stub
   # found by PATH-stripping recurses when a test puts another directory first on PATH.
   # They live in hostbin, after bin on PATH, so a test that writes its own git into bin shadows the logging stub.
@@ -149,12 +150,12 @@ GL
   real_git=$(command -v git) || { echo "lg_setup: git not found" >&2; return 1; }
   real_tar=$(command -v tar) || { echo "lg_setup: tar not found" >&2; return 1; }
   real_rm=$(command -v rm) || { echo "lg_setup: rm not found" >&2; return 1; }
-  printf '#!/usr/bin/env bash\nprintf "%s" >> "$CALLS.host"; printf " %%q" "$@" >> "$CALLS.host"; echo >> "$CALLS.host"\nexec %q "$@"\n' git "$real_git" > "$BATS_TEST_TMPDIR/hostbin/git"
+  printf '#!/usr/bin/env bash\nl=%s; l+=$(printf " %%q" "$@"); printf "%%s\\n" "$l" >> "$CALLS.host"\nexec %q "$@"\n' git "$real_git" > "$BATS_TEST_TMPDIR/hostbin/git"
   # tar: also keeps the name list it reads with -T - in $CALLS.tlist (NUL separated), for the tests.
   {
     printf '#!/usr/bin/env bash\nREAL=%q\n' "$real_tar"
     cat <<'STUB'
-printf 'tar' >> "$CALLS.host"; printf ' %q' "$@" >> "$CALLS.host"; echo >> "$CALLS.host"
+l=tar; l+=$(printf ' %q' "$@"); printf '%s\n' "$l" >> "$CALLS.host"
 if [[ " $* " == *" -T - "* ]]; then tee "$CALLS.tlist" | "$REAL" "$@"; else exec "$REAL" "$@"; fi
 STUB
   } > "$BATS_TEST_TMPDIR/hostbin/tar"
@@ -212,9 +213,10 @@ ci_image() { awk '$1 == "BASH32:" { print $2; exit }' "$REPO/.github/workflows/c
 # base_run [ARGS...]: a plain gate run of topic into $BASE (no specs, unless given), its summary the base claim.
 base_run() { BASE="$BATS_TEST_TMPDIR/base"; run flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$BASE" "$@"; [ "$status" -eq 0 ]; : > "$CALLS"; }
 mo_gate() { LINUX_GATE_MUTANTS_ONLY=1 gate "$@"; }
-# host_quiet_after_hang LOG: true when LOG records no host work (git or tar) after its "bash32 hang" line.
+# host_quiet_after_hang LOG: true when nothing at all is recorded in LOG after its "bash32 hang" line (the
+# hang is the last record), so any later git or tar write fails it however its pieces interleave.
 host_quiet_after_hang() {
-  local after
-  after=$(sed -n '/^bash32 hang$/,$p' "$1")
-  if grep -qE '^(tar|git .*(archive|ls-files))' <<< "$after"; then echo "host work after the timeout: $after" >&2; return 1; fi
+  local tail13
+  tail13=$(tail -c 13 "$1"; printf x); tail13=${tail13%x}   # the x guard keeps the trailing newline
+  if [[ $tail13 != $'\nbash32 hang\n' && $tail13 != $'bash32 hang\n' ]]; then echo "host work after the timeout: $(sed -n '/^bash32 hang$/,$p' "$1")" >&2; return 1; fi
 }
