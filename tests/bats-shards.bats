@@ -151,6 +151,61 @@ shard_files() { python3 -I "$TOOL" --root "${3:-$R}" files "$1/$2"; }
   [[ $output == *"gone.bats: no such file"* ]]
 }
 
+@test "--times: files and totals read the named table, not tests/bats-times.json" {
+  mk_root a.bats=300 b.bats=200 c.bats=100
+  printf '{"a.bats": 1, "b.bats": 1, "c.bats": 100}\n' > "$R/tests/bats-times-x.json"
+  run python3 -I "$TOOL" --root "$R" files --times tests/bats-times-x.json 1/2
+  [ "$status" -eq 0 ]
+  [ "$output" = "c.bats" ]
+  run python3 -I "$TOOL" --root "$R" files 2/2 --times tests/bats-times-x.json
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'a.bats\nb.bats')" ]
+  run python3 -I "$TOOL" --root "$R" files 1/2
+  [ "$output" = "a.bats" ]
+  run python3 -I "$TOOL" --root "$R" totals 2 --times tests/bats-times-x.json
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} == "shard 1/2: 100s (1 files)" ]]
+  [[ ${lines[1]} == "shard 2/2: 2s (2 files)" ]]
+  [[ ${lines[2]} == "largest: 100s" ]]
+  run python3 -I "$TOOL" --root "$R" totals --times tests/bats-times-x.json 2
+  [ "$status" -eq 0 ]
+  [[ ${lines[2]} == "largest: 100s" ]]
+}
+
+@test "--times: a missing, non-JSON, empty or bad-weight table stops with exit 1 and names the file" {
+  mk_root a.bats=1
+  local bad
+  run python3 -I "$TOOL" --root "$R" files --times tests/bats-times-x.json 1/1
+  [ "$status" -eq 1 ]
+  [[ $output == *bats-times-x.json* ]]
+  for bad in 'not json' '{}' '[1]' '{"a.bats": 0}' '{"a.bats": -3}' '{"a.bats": "x"}' '{"a.bats": true}'; do
+    printf '%s\n' "$bad" > "$R/tests/bats-times-x.json"
+    run python3 -I "$TOOL" --root "$R" files 1/1 --times tests/bats-times-x.json
+    [ "$status" -eq 1 ]
+    [[ $output == *bats-times-x.json* ]]
+    run python3 -I "$TOOL" --root "$R" totals 1 --times tests/bats-times-x.json
+    [ "$status" -eq 1 ]
+    [[ $output == *bats-times-x.json* ]]
+  done
+}
+
+@test "check: a second table tests/bats-times-<x>.json that misses a bats file or names a gone one fails, naming that table" {
+  mk_root a.bats=1 b.bats=2
+  printf '{"a.bats": 1, "b.bats": 2}\n' > "$R/tests/bats-times-x.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 0 ]
+  printf '{"a.bats": 1}\n' > "$R/tests/bats-times-x.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 1 ]
+  [[ $output == *bats-times-x.json* ]]
+  [[ $output == *b.bats* ]]
+  printf '{"a.bats": 1, "b.bats": 2, "gone.bats": 5}\n' > "$R/tests/bats-times-x.json"
+  run python3 -I "$TOOL" --root "$R" check
+  [ "$status" -eq 1 ]
+  [[ $output == *bats-times-x.json* ]]
+  [[ $output == *gone.bats* ]]
+}
+
 @test "totals N: prints each shard's seconds and the largest, and the largest" {
   mk_root a.bats=300 b.bats=200 c.bats=100
   run python3 -I "$TOOL" --root "$R" totals 2
@@ -188,6 +243,12 @@ shard_files() { python3 -I "$TOOL" --root "${3:-$R}" files "$1/$2"; }
 }
 
 @test "the repository's own table names exactly tests/*.bats" {
+  run python3 -I "$TOOL" --root "$REPO" check
+  [ "$status" -eq 0 ]
+}
+
+@test "the repository's own coverage-py table names exactly tests/*.bats" {
+  [ -f "$REPO/tests/bats-times-coverage-py.json" ]
   run python3 -I "$TOOL" --root "$REPO" check
   [ "$status" -eq 0 ]
 }

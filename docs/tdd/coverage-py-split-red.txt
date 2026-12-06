@@ -1,0 +1,10 @@
+RED for the coverage.py split and its per-test log (issue 59), 2026-12-06T21:46:43Z, bats v1.14.0 and python3 -B -m unittest on macOS:
+not ok 1 --times: files and totals read the named table, not tests/bats-times.json
+not ok 2 --times: a missing, non-JSON, empty or bad-weight table stops with exit 1 and names the file
+not ok 3 check: a second table tests/bats-times-<x>.json that misses a bats file or names a gone one fails, naming that table
+not ok 4 the repository's own coverage-py table names exactly tests/*.bats
+not ok 6 a shard splits by tests/bats-times-coverage-py.json, not the plain table
+not ok 9 a shard asks bats for test timings and a junit report in its own directory
+FAIL: test_log_uploaded_always: no later always() upload of .cache/coverage-py/shard-${{ matrix.shard }}/bats.log
+FAIL: test_shard_step_has_a_lower_timeout: the 'this shard' step needs its own timeout-minutes
+Cause: the coverage.py shards are split with tests/bats-times.json, which holds plain-bats seconds. Under coverage.py at CREWKIT_TEST_TIME_SCALE=10 files slow down by 0.7x to 29x, so shards 3 and 4 carried about 860-880 s of bats against a table that says 343. And a shard cancelled at the job's time limit leaves no log at all, so nothing shows what it was running.
