@@ -83,6 +83,7 @@ shard_repo() { # shard_repo [NAMES...]: a repo with the script's files and these
   done
   # equal weights: the planner then deals the sorted files out in turn
   printf '%s}\n' "$json" > "$R/tests/bats-times.json"
+  cp "$R/tests/bats-times.json" "$R/tests/bats-times-coverage-py.json"
   # the pinned-bats fetcher, replaced by a stub that records its arguments in the shard's directory
   cat > "$R/tools/get-bats.sh" <<'SH'
 #!/usr/bin/env bash
@@ -198,9 +199,9 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
   [ "$(tr '\n' ' ' < "$R/.cache/coverage-py/shard-2/bats.args")" = "a.bats b.bats c.bats " ]
 }
 
-@test "the shards come from tools/bats-shards.py: a heavy file in tests/bats-times.json has a shard to itself" {
+@test "the shards come from tools/bats-shards.py: a heavy file in tests/bats-times-coverage-py.json has a shard to itself" {
   setup_shards a b c d
-  printf '{"a.bats": 100, "b.bats": 1, "c.bats": 1, "d.bats": 1}\n' > "$R/tests/bats-times.json"
+  printf '{"a.bats": 100, "b.bats": 1, "c.bats": 1, "d.bats": 1}\n' > "$R/tests/bats-times-coverage-py.json"
   commit_all "times"
   shard --shard 1/2
   [ "$status" -eq 0 ]
@@ -235,6 +236,7 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
 @test "a shard counts the table's coverage.py extra (the unit tests in shard 1), and not the tests job's" {
   setup_shards a b c d e
   printf '{"a.bats": 60, "b.bats": 50, "c.bats": 40, "d.bats": 30, "e.bats": 20}\n' > "$R/tests/bats-times.json"
+  cp "$R/tests/bats-times.json" "$R/tests/bats-times-coverage-py.json"
   printf '{"tests": {"2": 500}, "coverage-py": {"1": 60}}\n' > "$R/tests/shard-extra.json"
   commit_all "times and extra"
   shard --shard 1/2
@@ -248,6 +250,7 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
 @test "a shard with no extra table splits by the bats times alone" {
   setup_shards a b c d e
   printf '{"a.bats": 60, "b.bats": 50, "c.bats": 40, "d.bats": 30, "e.bats": 20}\n' > "$R/tests/bats-times.json"
+  cp "$R/tests/bats-times.json" "$R/tests/bats-times-coverage-py.json"
   commit_all "times"
   shard --shard 1/2
   [ "$status" -eq 0 ]

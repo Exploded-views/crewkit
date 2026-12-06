@@ -43,6 +43,9 @@
     {"name": "a missing extra table is an error", "old": "    except FileNotFoundError:\n        return {}, []", "new": "    except FileNotFoundError:\n        return {}, [f\"{EXTRA_FILE}: missing\"]"},
     {"name": "extra prints the seconds before the shard", "old": "print(f\"{k}={plain_seconds(secs)}\")", "new": "print(f\"{plain_seconds(secs)}={k}\")"},
     {"name": "extra accepts any mode", "old": "if len(rest) != 1 or rest[0] not in MODES:", "new": "if len(rest) != 1:"},
-    {"name": "extra reports a bad table and still exits 0", "old": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 1", "new": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 0"}
+    {"name": "extra reports a bad table and still exits 0", "old": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 1", "new": "print(\"bats-shards: \" + \"\\nbats-shards: \".join(problems), file=sys.stderr)\n            return 0"},
+    {"name": "--times ignored (always the plain table)", "old": "load_table(root, times)), n, extra)", "new": "load_table(root)), n, extra)"},
+    {"name": "check skips the other tables", "old": "for times in times_tables(root):", "new": "for times in [DEFAULT_TIMES]:"},
+    {"name": "a repeated --times accepted", "old": "if times is not None or i + 1 >= len(args)", "new": "if i + 1 >= len(args)"}
   ]
 }

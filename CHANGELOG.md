@@ -23,6 +23,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Fixed
 
+- The coverage.py shards are split by their own measured table, `tests/bats-times-coverage-py.json` (seconds under coverage, read with the new `--times FILE` of `tools/bats-shards.py`, which `check` now applies to every `tests/bats-times*.json`), and the coverage-py extra in `tests/shard-extra.json` is 350 s. A coverage.py shard step stops at 27 minutes, so its per-test `bats.log` (bats now runs with `--timing`) is uploaded as `coverage-py-log-K` even when the shard times out (issue 59).
 - The test stubs (`tests/stubs/gh`, `tests/stub-gh`, `tests/stubs/herdr`) stop with a message naming the stub when a jq filter of their own fails, instead of falling back to an empty answer (`[]`, no labels, `agent_not_found`, a pane that "isn't there"). Fallbacks for a missing data file are kept, and a filter that is a call's last command already reports its own exit status. `tests/stub-jq-loud.bats` breaks each filter through a jq shim, and three mutation specs pin the fixes.
 - `docs/tdd/pane-ask-mutants.txt` lists the 63 mutants of the current `tests/mutants/pane-ask.json` spec (63 mutants, 63 killed, 0 survived, from a prior run at 27c6f7bb) in place of the stale older set (issue 180).
 - `pane-ask` waits for, prompts and reads the `pane_id` herdr resolved for the lead check, not the typed target, so an agent renamed between the check and the send can't redirect the send, or the reply read, to a lead pane (a missing or unusable `pane_id` refuses the send, exit 1).

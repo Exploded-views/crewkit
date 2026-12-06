@@ -189,6 +189,30 @@ shard_files() { python3 -I "$TOOL" --root "${3:-$R}" files "$1/$2"; }
   done
 }
 
+@test "--times: a repeated --times, or --times with no value, is a usage error (64)" {
+  mk_root a.bats=1
+  printf '{"a.bats": 1}\n' > "$R/tests/bats-times-x.json"
+  printf '{"a.bats": 2}\n' > "$R/tests/bats-times-y.json"
+  # the single --times first, so the refusals below are not just an unknown flag
+  run python3 -I "$TOOL" --root "$R" files 1/2 --times tests/bats-times-x.json
+  [ "$status" -eq 0 ]
+  run python3 -I "$TOOL" --root "$R" files 1/2 --times tests/bats-times-x.json --times tests/bats-times-y.json
+  [ "$status" -eq 64 ]
+  [[ $output == *usage:* ]]
+  run python3 -I "$TOOL" --root "$R" files 2/2 --times tests/bats-times-x.json --times tests/bats-times-y.json
+  [ "$status" -eq 64 ]
+  [[ $output == *usage:* ]]
+  run python3 -I "$TOOL" --root "$R" totals 2 --times tests/bats-times-x.json --times tests/bats-times-y.json
+  [ "$status" -eq 64 ]
+  [[ $output == *usage:* ]]
+  run python3 -I "$TOOL" --root "$R" files 1/2 --times
+  [ "$status" -eq 64 ]
+  [[ $output == *usage:* ]]
+  run python3 -I "$TOOL" --root "$R" totals 2 --times
+  [ "$status" -eq 64 ]
+  [[ $output == *usage:* ]]
+}
+
 @test "check: a second table tests/bats-times-<x>.json that misses a bats file or names a gone one fails, naming that table" {
   mk_root a.bats=1 b.bats=2
   printf '{"a.bats": 1, "b.bats": 2}\n' > "$R/tests/bats-times-x.json"

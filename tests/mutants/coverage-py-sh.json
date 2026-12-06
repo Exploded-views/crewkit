@@ -8,8 +8,8 @@
   "mutants": [
     {
       "name": "the planner is asked for shard 1 whatever K is",
-      "old": "files \"$shard_k/$shard_n\" ${extra_args[@]+\"${extra_args[@]}\"})",
-      "new": "files \"1/$shard_n\" ${extra_args[@]+\"${extra_args[@]}\"})"
+      "old": "files \"$shard_k/$shard_n\" --times tests/bats-times-coverage-py.json ${extra_args[@]+\"${extra_args[@]}\"})",
+      "new": "files \"1/$shard_n\" --times tests/bats-times-coverage-py.json ${extra_args[@]+\"${extra_args[@]}\"})"
     },
     {
       "name": "the extra is ignored",
@@ -115,6 +115,16 @@
       "name": "a shard's list is not named after the shard",
       "old": "[[ $mode != shard ]] || label=\"shard $shard_k/$shard_n\"",
       "new": "true"
+    },
+    {
+      "name": "the coverage.py split uses the plain table",
+      "old": "--times tests/bats-times-coverage-py.json ",
+      "new": ""
+    },
+    {
+      "name": "bats run without --timing",
+      "old": "run.sh\" --timing --report-formatter",
+      "new": "run.sh\" --report-formatter"
     }
   ]
 }
