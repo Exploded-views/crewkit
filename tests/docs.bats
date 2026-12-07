@@ -86,8 +86,8 @@ bare_waits() {
 # format argument of printf (single- or double-quoted, after -v NAME and --) is read the same way,
 # since printf expands a u or U escape by the locale too. So are the arguments of a printf whose
 # format has a %b, and of an echo whose leading options turn on escapes (-e; the last of -e/-E
-# wins), since those expand a u or U escape by the locale too. The tree test reads the files
-# u_escape_files names.
+# wins), since those expand a u or U escape by the locale too. Those arguments may run on over a
+# backslash-newline. The tree test reads the files u_escape_files names.
 u_escapes() {
   python3 - "$@" <<'PY'
 import re, sys
@@ -112,7 +112,7 @@ for path in sys.argv[1:]:
                 found.add(text.count("\n", 0, at + 2 + e.start()) + 1)
     pf = re.compile(r"[ \t]+(?:-v[ \t]+[^ \t;&|)]+[ \t]+)?(?:--[ \t]+)?")
     dq = re.compile(r'(?:\\.|[^"\\])*', re.S)
-    ws = re.compile(r"[ \t]*")
+    ws = re.compile(r"(?:[ \t]|\\\n)*")
     run = re.compile(r"[^ \t;&|)\n'\"]+")
     opt = re.compile(r"[ \t]+(-[neE]+)(?=[ \t;&|)\n]|$)")
     def in_comment(at):
@@ -166,7 +166,7 @@ for path in sys.argv[1:]:
             continue
         seen, offs, end = w
         hits(seen, offs)
-        if re.search(r"%[-+ #0]*[0-9]*(?:\.[0-9]*)?b", seen.replace("%%", "")):
+        if re.search(r"%[-+ #0]*(?:[1-9][0-9]*)?(?:\.[0-9]*)?b", seen.replace("%%", "")):
             for seen2, offs2, _ in args(end):
                 hits(seen2, offs2)
     for word in re.finditer(r"(?:^|(?<=[\s;&|(\x60]))echo(?=[ \t])", text, re.M):
