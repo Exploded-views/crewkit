@@ -135,6 +135,7 @@ jobs:
           - heavy-lock.json@1of2
           - heavy-lock.json@2of2
           - install-bitc-record.json
+          - install-closing-line.json
           - install-hooks.json
           - kcov-dockerfile.json
           - land-batch-merge.json
