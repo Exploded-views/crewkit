@@ -1,0 +1,84 @@
+Mutation check for tools/status-brief.py: tests/mutants/status-brief.json, run with tools/mutate.py in
+three slices (--slice K/3), one at a time under the shared heavy slot, on a macOS host. The raw output of
+the three slices follows. 59 mutants ran: 57 killed and 2 survived.
+
+The 2 survivors:
+- "a timezone offset of 24 is accepted" is an equivalent mutant. The range check is the first of two
+  guards; the second (the timezone object cannot be built) refuses the same offset with a different message;
+  both messages name the key, so no test can tell them apart. The mutant is removed from the spec (58 remain).
+- "case variants of an existing name are not resolved to it" survives on this host because the filesystem
+  folds case: the output's own stat already finds the input, so the name-folding fallback is never
+  needed. The fallback matters on a case-sensitive filesystem. The test for it no longer skips there
+  (an entry such as Deny-Terms.txt next to deny-terms.txt must be refused on either kind), so the mutant
+  is expected to die on the Linux runner; that is not shown by this run. The mutant stays in the spec.
+
+Not covered by a mutant: the surrogate check, the last-resort handler and the two out-of-range time
+guards all end in the same exit 2 refusal as the handler, so a mutant of one alone cannot be told apart.
+
+tools/status-brief.py:
+  killed       title skips the denylist  [by: the page has every section, in order, and the configured title]
+  killed       the project status cell is not escaped  [by: html metacharacters are escaped in each field]
+  killed       the denylist is matched case-sensitively  [by: a denylist term and a containment term are redacted in each field, in any letter case]
+  killed       containment deny lines are ignored  [by: the page has every section, in order, and the configured title]
+  killed       midnight hour shown as 0  [by: a different offset, label and minute change the header]
+  killed       urgent lines also wait on the owner  [by: the queue splits: the urgent line is stripped of its tag, the rest wait on the owner]
+  killed       a POSIX bracket class is dropped  [by: POSIX bracket classes and word anchors in a denylist line redact as in ERE]
+  killed       an unknown bracket class is accepted  [by: a denylist line that does not compile is refused, naming the denylist, with no output]
+  killed       spans are merged out of order  [by: overlapping and nested terms redact in full, from either source]
+  killed       containment terms are matched case-sensitively  [by: a denylist term and a containment term are redacted in each field, in any letter case]
+  SURVIVED     a timezone offset of 24 is accepted
+  killed       noon is shown as AM  [by: the header shows AM and PM correctly at 12 o'clock local]
+  killed       the day of the month is the UTC one  [by: the header uses the local date across a UTC day boundary]
+  killed       the projects key type is not checked  [by: a key of the wrong type is refused, naming the key]
+  SURVIVED     case variants of an existing name are not resolved to it
+  killed       empty matches are redacted  [by: an empty alternative neither hides the other branch nor leaves a remainder]
+  killed       a (? group is accepted  [by: Python-only regex syntax in a denylist line is refused, naming the denylist]
+  killed       a near-miss deny line is not refused  [by: a containment line that looks like a deny line but is not one is refused, naming containment_dir]
+  killed       containment file extensions are matched case-sensitively  [by: containment files named .MD, .Md or .markdown are read as well as .md]
+  killed       a non-UTF-8 containment file is read with replacement characters  [by: a containment file that is not valid UTF-8 is refused, naming containment_dir]
+  slice 1/3: a mutant survived, timed out, did not apply or was invalid
+
+tools/status-brief.py:
+  killed       list items are not escaped  [by: html metacharacters are escaped in each field]
+  killed       an empty denylist passes  [by: an empty denylist is refused and nothing is written]
+  killed       the class suffix stays in the pattern  [by: the page has every section, in order, and the configured title]
+  killed       wrong timezone sign  [by: the header shows the update time in the config zone and the next update at the set minute]
+  killed       off by one in the activity lines  [by: activity is the last lines of each file that match the line pattern, file by file]
+  killed       items of every status are listed  [by: only items with status needs you are listed, with ask or next and the how as code]
+  killed       the word anchors are not translated  [by: POSIX bracket classes and word anchors in a denylist line redact as in ERE]
+  killed       an unterminated bracket is accepted  [by: a denylist line that does not compile is refused, naming the denylist, with no output]
+  killed       symlinked containment directories are not followed  [by: deny terms in a symlinked subdirectory of containment_dir are applied]
+  killed       an output may be an input or inside containment_dir  [by: an outputs entry that names an input or lies inside containment_dir is refused, inputs untouched]
+  killed       the zone label in the header is not redacted  [by: the zone label in the header is redacted and escaped]
+  killed       the weekday is the UTC one  [by: the header uses the local date across a UTC day boundary]
+  killed       the queue key type is not checked  [by: a key of the wrong type is refused, naming the key]
+  killed       outputs are not compared to inputs by file identity  [by: an outputs entry that is a hard link of an input is refused, the input and the link untouched]
+  killed       outputs that are one file by identity or folded name are not refused  [by: an outputs entry whose case differs from an input is refused where the filesystem folds case]
+  killed       the search restarts after the match instead of one past its start  [by: a pattern that overlaps itself is found at every start]
+  killed       lazy and possessive quantifiers are accepted  [by: Python-only regex syntax in a denylist line is refused, naming the denylist]
+  killed       the near-miss word is compared case-sensitively  [by: a containment line that looks like a deny line but is not one is refused, naming containment_dir]
+  killed       the .markdown extension is not read  [by: containment files named .MD, .Md or .markdown are read as well as .md]
+  killed       an offset that breaks the datetime zone is accepted by the config check  [by: a tz_offset_hours that rounds to 24 hours is refused, naming tz_offset_hours]
+  slice 2/3: all 20 mutants killed
+
+tools/status-brief.py:
+  killed       the how code is not escaped  [by: html metacharacters are escaped in each field]
+  killed       output written before the denylist is loaded  [by: a missing denylist is refused and nothing is written]
+  killed       comment lines are patterns  [by: the class suffix on a denylist line is not part of the pattern, and comments are not patterns]
+  killed       next update minute fixed at 35  [by: a different offset, label and minute change the header]
+  killed       urgent prefix not stripped  [by: the queue splits: the urgent line is stripped of its tag, the rest wait on the owner]
+  killed       next update minute above 59 accepted  [by: a next_update_minute outside 0 to 59 is refused]
+  killed       a non-compiling line falls back to a literal  [by: a denylist line that does not compile is refused, naming the denylist, with no output]
+  killed       overlapping spans are not merged  [by: overlapping and nested terms redact in full, from either source]
+  killed       containment walk errors are ignored  [by: an unreadable containment_dir is refused and nothing is written]
+  killed       an activity file is not counted as an input  [by: an outputs entry that names an input or lies inside containment_dir is refused, inputs untouched]
+  killed       the item id in the JSON copy is not redacted  [by: the needs-you item id is redacted and escaped in the JSON copy]
+  killed       the month is the UTC one  [by: the header uses the local date across a UTC day boundary]
+  killed       the items key type is not checked  [by: a key of the wrong type is refused, naming the key]
+  killed       an output directory is not checked against containment_dir by identity  [by: an outputs entry whose case differs from an input is refused where the filesystem folds case]
+  killed       the longest end is not taken, the shortest is  [by: an alternation redacts the longest alternative at a match start]
+  killed       a merged span takes the later end even when shorter  [by: a span strictly inside an earlier longer span does not shorten it]
+  killed       a bounded quantifier is not recognised  [by: Python-only regex syntax in a denylist line is refused, naming the denylist]
+  killed       leading bullets are not stripped before the near-miss check  [by: a containment line that looks like a deny line but is not one is refused, naming containment_dir]
+  killed       a non-UTF-8 denylist is read with replacement characters  [by: a denylist that is not valid UTF-8 is refused, naming the denylist]
+  slice 3/3: all 19 mutants killed

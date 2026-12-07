@@ -169,6 +169,34 @@ class Export(unittest.TestCase):
         self.assertIn("| Load generators | They aren't time-boxed. |\n", text)
         self.assertNotIn("\n  .\n", text)
 
+    def test_a_line_of_bare_punctuation_with_no_citation_before_it_is_kept(self):
+        # Only a citation the export removed may leave a line of bare punctuation to fold back; a
+        # shell no-op (a line that is only ":") or a lone full stop elsewhere is the file's own text.
+        files = {"a.sh": "if true; then\n  :\nfi\n", "b.md": "One\n.\nTwo\n;\n"}
+        r, out = export(repo(files))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for rel, text in files.items():
+            self.assertEqual((out / rel).read_text(), text, rel)
+
+    def test_a_wrapped_line_of_several_citations_or_a_spaced_stop_folds_back_too(self):
+        r, out = export(repo({"a.md": "Two of them\n  ([lesson 2](URL#2)) ([lesson 3](URL#3)).\n"
+                                      "A See form\n  See [lesson 4](URL#4). ([lesson 5](URL#5)).\n"
+                                      "A spaced stop\n  ([lesson 6](URL#6)) .\nNext\n"}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((out / "a.md").read_text(), "Two of them.\nA See form.\nA spaced stop.\nNext\n")
+
+    def test_a_file_holding_the_exports_cut_mark_is_refused_not_changed(self):
+        mark = chr(0xE000) + chr(0xE001)
+        self.refused({"a.md": "CANARY-LEFT " + mark + " CANARY-RIGHT\n"}, "a.md", hidden=("CANARY-LEFT", "CANARY-RIGHT"))
+        self.refused({"b.sh": "if true; then\n  " + mark + ":\nfi\n"}, "b.sh")
+
+    def test_a_cut_mark_inside_an_export_drop_region_is_refused_too(self):
+        # Pins current behaviour: the cut-mark check runs on the whole text, before the drop regions are removed,
+        # so a mark that would have been dropped anyway still refuses the file.
+        mark = chr(0xE000) + chr(0xE001)
+        start, end = "\x3c!-- " + _S + " -->", "\x3c!-- " + _E + " -->"
+        self.refused({"a.md": "kept\n" + start + "\nCANARY-LEFT " + mark + " CANARY-RIGHT\n" + end + "\nkept\n"}, "a.md", hidden=("CANARY-LEFT", "CANARY-RIGHT"))
+
     def test_placeholder_definitions_and_marked_prose_are_dropped(self):
         r, out = export(repo({"README.md": README, "settings.example.md": SETTINGS}))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -1554,11 +1582,33 @@ class PrivateRepos(unittest.TestCase):
         self.assertIn("gh repo list ORG --visibility private --limit 1000 --json name --jq '.[].name'", doc)
 
 
+# One character of the old CLASS_TRIGGER's alternation, ([ \t]|[^ -~]), with no quantifier.
+OLD_CHAR = re.compile(r"[ \t]|[^ -~]")
+
+
+def old_class_trigger(text):
+    """True when the old CLASS_TRIGGER, #([ \t]|[^ -~])*[cC][lL][aA][sS][sS]([ \t]|[^ -~])*=, would find a match in text.
+    #, = and the letters of class are not in the alternation, so each run of it has one reading: skip it whole."""
+    def skip(i):
+        while i < len(text) and OLD_CHAR.fullmatch(text[i]):
+            i += 1
+        return i
+
+    for at, c in enumerate(text):
+        if c != "#":
+            continue
+        i = skip(at + 1)
+        if all(i + k < len(text) and text[i + k] in (ch, ch.upper()) for k, ch in enumerate("class")):
+            j = skip(i + 5)
+            if j < len(text) and text[j] == "=":
+                return True
+    return False
+
+
 class ClassTriggerDoesNotBacktrack(unittest.TestCase):
     """CLASS_TRIGGER was #([ \\t]|[^ -~])*class([ \\t]|[^ -~])*=: a tab matched both alternatives, so a long
     run of tabs backtracked exponentially. It is one character class now, [^!-~] (everything but the
-    printable ASCII that is not a space)."""
-    OLD = re.compile(r"#([ \t]|[^ -~])*[cC][lL][aA][sS][sS]([ \t]|[^ -~])*=")
+    printable ASCII that is not a space). The old pattern is kept as old_class_trigger and OLD_CHAR, which read it without a quantifier."""
 
     def timed(self, text):
         mod = load_export()
@@ -1593,8 +1643,21 @@ class ClassTriggerDoesNotBacktrack(unittest.TestCase):
             c = chr(cp)
             for text in ("#" + c + "class=", "#class" + c + "=", "#" + c + "CLaSS" + c + "=", "#" + c + "class",
                          "x" + c + "#class=", "#" + c + c + "class=" + c, "#class" + c + "x="):
-                self.assertEqual(bool(mod.CLASS_TRIGGER.search(text)), bool(self.OLD.search(text)),
+                self.assertEqual(bool(mod.CLASS_TRIGGER.search(text)), old_class_trigger(text),
                                  (hex(cp), text))
+
+    def test_the_old_alternation_is_the_new_class_on_every_code_point(self):
+        new = re.compile(r"[^!-~]")
+        for cp in range(0x110000):
+            c = chr(cp)
+            self.assertEqual(bool(OLD_CHAR.fullmatch(c)), bool(new.fullmatch(c)), hex(cp))
+
+    def test_the_old_reference_is_fast_on_a_long_run_of_tabs(self):
+        started = time.monotonic()
+        self.assertFalse(old_class_trigger("#" + "\t" * 50000 + "CLASS" + "\t" * 50000 + "x"))
+        self.assertTrue(old_class_trigger("T #" + "\t" * 50000 + "CLASS" + "\t" * 50000 + "=x"))
+        self.assertFalse(old_class_trigger("#" + "\t" * 50000 + "x"))
+        self.assertLess(time.monotonic() - started, 2.0)
 
 
 class DevProcessDocIsExportIgnored(unittest.TestCase):

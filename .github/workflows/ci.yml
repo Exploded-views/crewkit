@@ -15,7 +15,7 @@ concurrency:
 jobs:
   scrub:
     name: scrub (secret rules)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,7 +28,7 @@ jobs:
 
   secrets:
     name: secrets (gitleaks over every commit, the pinned build)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,7 +42,7 @@ jobs:
 
   lint:
     name: skills and markdown lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,7 +78,7 @@ jobs:
     # from a run's measured time per mutant); the job's 90 minutes leave room for a slower runner.
     # tools/lint-skills.py checks that every spec is listed whole or as every slice of one N.
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -112,12 +112,15 @@ jobs:
           - crewkit-outbox.json
           - crewkit-owner-send.json@1of2
           - crewkit-owner-send.json@2of2
+          - owner-api.json
+          - owner-api-brief.json
           - crewkit-pointer.json
           - crewkit-node-report.json
           - crewkit-reach.json
           - crewkit-registry.json
           - crewkit-status.json@1of2
           - crewkit-status.json@2of2
+          - crewkit-status-owner.json
           - crewkit-usersettings.json
           - crewkit-watchline.json
           - crewkit-watchline-cli.json
@@ -163,8 +166,10 @@ jobs:
           - run-time-scale.json
           - lint-markdown.json
           - lint-waiters.json
-          - linux-gate.json@1of2
-          - linux-gate.json@2of2
+          - linux-gate.json@1of4
+          - linux-gate.json@2of4
+          - linux-gate.json@3of4
+          - linux-gate.json@4of4
           - linux-gate-holds.json
           - linux-gate-holds-run.json
           - mutate-check-workflows-lock.json
@@ -173,7 +178,8 @@ jobs:
           - mutate.json@2of2
           - no-bypass-hook.json
           - pane-ask-settings.json
-          - pane-ask.json
+          - pane-ask.json@1of2
+          - pane-ask.json@2of2
           - public-watch.json
           - push-gate-2.json
           - push-gate-3.json
@@ -191,6 +197,12 @@ jobs:
           - scrub-rules.json
           - secrets-scan.json
           - settings.json
+          - status-brief.json@1of2
+          - status-brief.json@2of2
+          - status-brief-api.json
+          - stub-jq-loud.json
+          - stub-jq-loud-gh.json
+          - stub-jq-loud-stub-gh.json
           - stub-reaper.json
           - token-prefix-scan.json
           - verdict.json
@@ -213,7 +225,7 @@ jobs:
 
   install-mutants:
     name: mutation check on install.sh's key lines
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -224,7 +236,7 @@ jobs:
 
   shell:
     name: shellcheck and install dry run
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -251,7 +263,7 @@ jobs:
     # The bats files in 4 groups, split by measured file time (tests/bats-times.json,
     # tools/bats-shards.py), so each group fits its limit. ci-ok needs this job: every shard.
     name: bats suites and performance budgets (shard ${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # Shard 1 also runs the ck_lock race loop (up to 11 minutes).
     timeout-minutes: ${{ matrix.shard == 1 && 25 || 15 }}
     strategy:
@@ -295,7 +307,7 @@ jobs:
     # ck_lock's exclusivity test with a mkdir and ln that succeed on an existing target (as uutils
     # mkdir did under a race), and the flock invocations ck_lock uses, on a runner's own flock.
     name: ck_lock regression (ubuntu)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -312,7 +324,7 @@ jobs:
     name: ck_lock regression (macOS, Homebrew flock)
     # Off while the repo is private (macOS minutes bill at 10x), like the macos job.
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -335,7 +347,7 @@ jobs:
     # building at once would be four times the load on the Debian snapshot mirror, which has stalled and timed out.
     # Keyed by the recipe and the pinned base image; three tries of 7 minutes each.
     name: kcov image (built once, kept in the cache)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -371,7 +383,7 @@ jobs:
     # kcov over the bash scripts in 4 shards: `tools/coverage.sh --shard K/4` runs the bats files
     # tools/bats-shards.py gives it, in the image kcov-image built or found in the cache.
     name: coverage under kcov (bash), shard ${{ matrix.shard }}/4
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: kcov-image
     timeout-minutes: 40
     strategy:
@@ -426,7 +438,7 @@ jobs:
     # coverage.py over the plugins' Python tools in 4 groups: `tools/coverage-py.sh --shard K/4`
     # runs the bats files tools/bats-shards.py gives it (and the Python unit tests, in shard 1).
     name: coverage.py shard ${{ matrix.shard }}/4
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -460,7 +472,7 @@ jobs:
     # The ratchet: the kcov report and the combined coverage.py shards, against the floors.
     name: coverage (kcov for bash, coverage.py for Python), and the ratchet
     needs: [kcov, coverage-py]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -535,7 +547,7 @@ jobs:
     # 3.2 and the macos job is off while the repo is private. docker run, not a container: job,
     # so the same commands run locally (with RUNNER_TEMP set to a scratch directory).
     name: install.sh under bash 3.2 (Linux)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
       BASH32: bash:3.2@sha256:b6252c62fc86114f93f02104a486c71e6569371d95950ea7479a2ffd6b47f16a # scrub:pinned-hash
@@ -578,7 +590,7 @@ jobs:
     name: install.sh on macOS (stock bash 3.2)
     # Off while the repo is private (macOS minutes bill at 10x); bash32 covers bash 3.2 meanwhile.
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -616,7 +628,7 @@ jobs:
     name: ci-ok
     if: always()
     needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, lock-race, lock-race-macos, kcov-image, kcov, coverage-py, coverage, bash32, macos]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

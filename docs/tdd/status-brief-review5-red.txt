@@ -1,0 +1,30 @@
+RED run for the fixes to tools/status-brief.py: containment terms in the final pass, case folding in the
+final pass, near-miss containment lines, and containment file names in refusals. Command:
+bats tests/status-brief.bats, with the new tests added and the tool not yet changed, on a macOS host.
+
+136 tests ran: 121 earlier tests passed, and of the 15 new tests (122 to 136) 11 failed and 4 passed.
+Before the new tests were added, the suite passed 121 of 121.
+
+Failed:
+  122  a containment term that matches only the status class name built after redaction is refused
+  123  a containment term split across two adjacent list items is refused, with or without a space between
+  124  a containment term split across fields is refused in another letter case, ASCII or not
+  125  a containment term that matches only the escaped written form of input data is refused
+  126  a containment match in the final pass is named by its file number and line, never by file name or term
+  130  a containment line with only markup before the word deny is refused, in every near-miss form
+  132  a containment file name that the denylist matches is not printed
+  133  a containment file name that matches a denylist line with other separators is not printed
+  134  a containment file name that holds a containment term is not printed, even a term read later
+  135  a containment file name that holds what a near-miss line tried to deny is not printed
+  136  a withheld containment file name is given as the file's number in reading order
+
+Passed at once, because the behaviour they pin already held:
+  127  a containment term that matches only the tool's fixed markup does not refuse
+  128  a denylist match split across fields is refused in another letter case
+  129  a non-ASCII denylist match split across fields is refused in another letter case
+  131  prose with words before deny, and longer words, stay accepted, and a term may hold the word
+
+128 and 129 guard the final pass's -i, its UTF-8 locale run and the locale probe; the mutants added for
+those three lines are what shows the tests bite. No mutation run is part of this record.
+
+After the fixes: 136 of 136 passed.

@@ -563,29 +563,42 @@ EOF
 }
 
 # mv_race: a stand-in mv that plays a slow second breaker of one stale mkdir lock. Both runs
-# (RUN=a, RUN=b, in $MVR_DIR) are held at the break rename until both have arrived; the first
-# through is the winner. The winner's rename into place returns only after the loser has moved
-# the winner's fresh lock away, and the loser's put-back waits until the winner has exited.
-# Every wait polls a condition, at most MVR_N times 20 ms.
-# On the fixed hook only one run ever reaches the break rename (the other is stopped by the break
-# mutex), so the first barrier below waits out its full bound: that expiry is this test's passing
-# path, not something to tighten.
+# (RUN=a, RUN=b, in $MVR_DIR; the test writes done.<run> when a run has exited) are held at the
+# break rename until the other run has arrived there too or has exited; the first through is the
+# winner. The winner's rename into place returns only after the loser has moved the winner's fresh
+# lock away, and the loser's put-back waits until the winner has exited. Every wait is a handshake
+# on a file; none ends on a clock. On the fixed hook only one run reaches the break rename (the
+# other is stopped by the break mutex and exits), so the first wait ends on done.<other>. MVR_N x
+# 20 ms is only a hang guard: a wait that reaches it makes $MVR_DIR/expired, and the test fails.
 mv_race() {
-  export MVR_DIR="$BATS_TEST_TMPDIR/mvrace" MVR_N=$(($(ms_bound 1500) / 20))
+  export MVR_DIR="$BATS_TEST_TMPDIR/mvrace" MVR_N=$(($(ms_bound 10000) / 20))
   mkdir -p "$MVR_DIR"
   cat > "$STUBS/mv" <<'EOF'
 #!/bin/sh
 d=$MVR_DIR
-wait_for() { i=0; while [ ! -e "$1" ] && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done; }
+other=a
+if [ "$RUN" = a ]; then other=b; fi
+# hold COND...: polls COND until it is true. The bound is only a hang guard: at it, the file
+# "expired" is made (the test fails on it) and the wait ends.
+hold() {
+  i=0
+  until "$@"; do
+    if [ "$i" -ge "$MVR_N" ]; then : > "$d/expired"; return; fi
+    sleep 0.02; i=$((i + 1))
+  done
+}
+both_arrived() { [ "$(ls "$d" | grep -c '^arrived\.')" -ge 2 ]; }
+other_here_or_gone() { both_arrived || [ -e "$d/done.$other" ]; }
 case "$1" in
   *changes-hook.lock.d)
     : > "$d/arrived.$RUN"
-    i=0
-    while [ "$(ls "$d" | grep -c '^arrived\.')" -lt 2 ] && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+    # Held until the other run has reached this rename too (a hook with no break mutex) or has
+    # exited (a hook whose break mutex stopped it): never on a clock.
+    hold other_here_or_gone
     if /bin/mkdir "$d/winner" 2>/dev/null; then
       : > "$d/winner.$RUN"
     else
-      wait_for "$d/locked"
+      hold test -e "$d/locked"
       /bin/mv "$@"; rc=$?
       : > "$d/moved"
       exit "$rc"
@@ -593,12 +606,10 @@ case "$1" in
   *changes-hook.lock.d.new.*)
     /bin/mv "$@"; rc=$?
     : > "$d/locked"
-    if [ "$(ls "$d" | grep -c '^arrived\.')" -ge 2 ]; then wait_for "$d/moved"; fi
+    if both_arrived; then hold test -e "$d/moved"; fi
     exit "$rc" ;;
   *changes-hook.lock.d.stale.*)
-    other=a
-    if [ "$RUN" = a ]; then other=b; fi
-    wait_for "$d/done.$other" ;;
+    hold test -e "$d/done.$other" ;;
 esac
 exec /bin/mv "$@"
 EOF
@@ -617,12 +628,16 @@ EOF
   local r pids=()
   for r in a b; do
     (
+      # A slow runner: run b starts after a is long past the point where they would overlap.
+      if [ "$r" = b ]; then sleep $((3 * TS)); fi
       env PATH="$BASE_PATH" RUN=$r CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/$r"
       : > "$MVR_DIR/done.$r"
     ) &
     pids+=($!)
   done
   wait "${pids[@]}"
+  # A wait that hit its hang guard is a broken handshake, not a pass or a race lost.
+  [ ! -e "$MVR_DIR/expired" ]
   [ "$(cat "$STUB_DIR/starts" 2>/dev/null | wc -l | tr -d ' ')" = 1 ]
   [ "$(cat "$BATS_TEST_TMPDIR/a" "$BATS_TEST_TMPDIR/b" | grep -c '^notice ')" = 1 ]
   [ -z "$(ls "$STATE" | grep 'lock\.d')" ]
@@ -754,23 +769,33 @@ EOF
 # stale judgment: the holder re-read under the mutex is then the only thing that stops it from
 # renaming the first run's live lock. The stand-in mkdir holds run b at the mutex until run a has
 # taken the lock and released the mutex; the stand-in mv records which run renames the lock.
-# Every wait polls a condition, at most MVR_N times 20 ms.
+# Every wait is a handshake on a file; none ends on a clock. MVR_N x 20 ms is only a hang guard: a
+# wait that reaches it makes $MVR_DIR/expired, and the test fails.
 @test "changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock" {
   stub_pidgate
   stale_lock
-  export MVR_DIR="$BATS_TEST_TMPDIR/lateb" MVR_N=$(($(ms_bound 3000) / 20))
+  export MVR_DIR="$BATS_TEST_TMPDIR/lateb" MVR_N=$(($(ms_bound 10000) / 20))
   mkdir -p "$MVR_DIR"
   cat > "$STUBS/mkdir" <<'EOF'
 #!/bin/sh
 d=$MVR_DIR
+# hold COND...: polls COND until it is true. The bound is only a hang guard: at it, the file
+# "expired" is made (the test fails on it) and the wait ends.
+hold() {
+  i=0
+  until "$@"; do
+    if [ "$i" -ge "$MVR_N" ]; then : > "$d/expired"; return; fi
+    sleep 0.02; i=$((i + 1))
+  done
+}
+both_arrived() { [ "$(ls "$d" | grep -c '^arrived\.')" -ge 2 ]; }
+b_may_go() { [ -e "$d/locked" ] && [ ! -e "$1" ]; }
 case "$1" in
   *changes-hook.lock.d.break)
     : > "$d/arrived.$RUN"
-    i=0
-    while [ "$(ls "$d" | grep -c '^arrived\.')" -lt 2 ] && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+    hold both_arrived
     if [ "$RUN" = b ]; then
-      i=0
-      while { [ ! -e "$d/locked" ] || [ -e "$1" ]; } && [ "$i" -lt "$MVR_N" ]; do sleep 0.02; i=$((i + 1)); done
+      hold b_may_go "$1"
     fi ;;
 esac
 exec /bin/mkdir "$@"
@@ -790,11 +815,17 @@ EOF
   chmod +x "$STUBS/mkdir" "$STUBS/mv"
   env PATH="$BASE_PATH" RUN=a CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/a" &
   local a=$!
-  env PATH="$BASE_PATH" RUN=b CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/b" &
+  (
+    # A slow runner: run b starts after run a would have given up waiting for it on a clock.
+    sleep $((6 * TS))
+    env PATH="$BASE_PATH" RUN=b CREWKIT_CHANGES_HOOK_NO_FLOCK=1 CREWKIT_CHANGES_HOOK_TIMEOUT_MS=5000 "$HOOK" <<<'{}' > "$BATS_TEST_TMPDIR/b"
+  ) &
   local b=$!
   wait "$b"
   touch "$STUB_DIR/go"
   wait "$a"
+  # A wait that hit its hang guard is a broken handshake, not a pass or a race lost.
+  [ ! -e "$MVR_DIR/expired" ]
   # Both judged the lock stale and reached the mutex, and only run a renamed the lock.
   [ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]
   [ -e "$MVR_DIR/mvcall.a" ]

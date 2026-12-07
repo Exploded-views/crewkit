@@ -1,0 +1,7 @@
+RED for the linux-gate mutants job, recorded 2026-12-05:
+The spec has 128 mutants and ran as 2 slices of 64. On one pull request's run (2026-12-04):
+  linux-gate.json@1of2  success   84 min
+  linux-gate.json@2of2  cancelled at the job's 90 minute limit
+So a mutant costs at least 1.41 min on a slow runner. ci.yml asks for the smallest N that keeps one job
+under an hour: 3 slices (43 mutants) is about 60 min or more on that runner; 4 slices (32) is about 45.
+There is no test for a job's time; the check is the next CI run, each slice under an hour.
