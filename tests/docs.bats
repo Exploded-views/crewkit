@@ -265,3 +265,40 @@ u_escape_files() {
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "the u-escape lint reports a u or U escape in a printf %b argument or an echo -e argument" {
+  local d='$' q="'" dq='"' b='\' f="$BATS_TEST_TMPDIR/bad.sh" n want=""
+  printf '%s\n' \
+    "printf ${q}%b$q ${q}${b}u00e9$q" \
+    "printf ${q}%s%b${b}n$q x ${dq}${b}u00e9$dq" \
+    "printf -v v ${q}%-3b$q ${q}${b}U0001F600$q" \
+    "echo -e ${q}${b}u00e9$q" \
+    "echo -ne ${dq}a${b}u202e$dq" \
+    "echo -n -e ${q}x$q ${q}${b}u00e9$q" \
+    "out=$d(echo -e ${q}${b}u200b$q)" \
+    "true && echo -E -e ${q}${b}u00e9$q" > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  for n in 1 2 3 4 5 6 7 8; do want+="$f:$n"$'\n'; done
+  [ "$(printf '%s\n' "$output" | cut -d: -f1,2)" = "${want%$'\n'}" ]
+}
+
+@test "the u-escape lint passes hex bytes in %b and echo -e, %%b, echo without -e, a later -E and a literal backslash" {
+  local q="'" b='\' f="$BATS_TEST_TMPDIR/good.sh"
+  printf '%s\n' \
+    "printf ${q}%b$q ${q}${b}xe2${b}x80${b}xae$q" \
+    "printf ${q}%s${b}n$q ${q}${b}u00e9$q" \
+    "printf ${q}%%b$q ${q}${b}u00e9$q" \
+    "printf ${q}%b$q ${q}${b}${b}u00e9$q" \
+    "echo ${q}${b}u00e9$q" \
+    "echo -n ${q}${b}u00e9$q" \
+    "echo -e -E ${q}${b}u00e9$q" \
+    "echo -ex ${q}${b}u00e9$q" \
+    "echo -e ${q}${b}${b}u00e9$q" \
+    "echo -e ${q}a$q; echo ${q}${b}u00e9$q" \
+    "# echo -e ${q}${b}u00e9$q" \
+    "true # printf ${q}%b$q ${q}${b}u00e9$q" > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
