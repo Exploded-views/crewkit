@@ -1,0 +1,15 @@
+RED for check_install_function (issue 31), 2026-12-07T23:36:04Z, python3 -m unittest -v tests.test_lint_install_function:
+test_a_different_bootstrap_flags_line_is_refused ... ERROR
+test_a_different_function_in_readme_is_refused ... ERROR
+test_a_flags_append_line_is_not_a_definition ... ERROR
+test_a_missing_file_is_refused_naming_it ... ERROR
+test_identical_definitions_pass ... ERROR
+test_install_doc_with_no_definition_is_refused ... ERROR
+test_leading_indentation_does_not_matter ... ERROR
+test_missing_bootstrap_flags_in_readme_is_refused ... ERROR
+test_readme_with_only_a_call_defines_no_function ... ERROR
+test_the_lint_runs_the_check ... FAIL
+test_the_real_tree_passes ... ERROR
+test_two_bootstrap_flags_lines_are_refused ... ERROR
+test_two_definitions_in_one_file_are_refused ... ERROR
+Ran 13 tests: 12 errors (AttributeError: tools/lint-skills.py has no check_install_function yet) and 1 failure (main() prints no crewkit_install error).
