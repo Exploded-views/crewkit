@@ -19,10 +19,31 @@ def run(command, tool="Bash"):
     return subprocess.run([sys.executable, str(HOOK)], input=payload, capture_output=True, text=True)
 
 
-OLD_GIT_MESSAGE_LINE = re.compile(
-    r"\s*(?:[A-Za-z_]\w*=[^\s$`]*\s+)*(?:(?:sudo|env|command|nice|nohup|time)\s+)*(?:[^\s$`]*/)?git"
-    r"(?:\s+(?:-[Cc]|--git-dir|--work-tree|--namespace)\s+[^\s$`]+|\s+-[^\s$`]+)*\s+(?:commit|tag|notes|merge)(?=\s)"
+# The message-line pattern before the hook's fix, kept as an oracle for "the new pattern matches what the old one
+# did". The old regex read its run of option words as (?:\s+VALUE-FLAG\s+VALUE|\s+-OPTION)*, two readings of a value
+# flag whose value starts with -, so it backtracked exponentially. The same language is read here piece by piece: the
+# prefix up to git, then every position reachable by one option word (each piece matches at most one way from a
+# position, since the next piece must start with whitespace), then the old tail from any of those positions.
+OLD_PREFIX = re.compile(r"\s*(?:[A-Za-z_]\w*=[^\s$`]*\s+)*(?:(?:sudo|env|command|nice|nohup|time)\s+)*(?:[^\s$`]*/)?git")
+OLD_VALUE_FLAG = re.compile(r"\s+(?:-[Cc]|--git-dir|--work-tree|--namespace)\s+[^\s$`]+")
+OLD_OPTION = re.compile(r"\s+-[^\s$`]+")
+OLD_TAIL = re.compile(
+    r"\s+(?:commit|tag|notes|merge)(?=\s)"
     r"(?:(?!\$\(|`).)*(?:\s(?:-[A-Za-z]*m|--message)[=\s]*\"?\$\(\s*cat|\s(?:-[A-Za-z]*F|--file)[=\s]*(?:-|\"?\$\(\s*cat))\s*$")
+
+
+def old_git_message_line(text):
+    """True when the old GIT_MESSAGE_LINE would match text (re.match, from its start)."""
+    reached = {j for j in range(3, len(text) + 1) if text[j - 3:j] == "git" and OLD_PREFIX.fullmatch(text, 0, j)}
+    todo = list(reached)
+    while todo:
+        at = todo.pop()
+        for piece in (OLD_VALUE_FLAG, OLD_OPTION):
+            found = piece.match(text, at)
+            if found and found.end() not in reached:
+                reached.add(found.end())
+                todo.append(found.end())
+    return any(OLD_TAIL.match(text, at) for at in reached)
 
 
 def load_hook():
@@ -34,7 +55,8 @@ def load_hook():
 
 class MessageLineDoesNotBacktrack(unittest.TestCase):
     """GIT_MESSAGE_LINE had two ways to read a value flag (-C DIR): as one item with its value, or as
-    two plain options, so a run of them backtracked exponentially. Each option word has one reading now."""
+    two plain options, so a run of them backtracked exponentially. Each option word has one reading now.
+    The old pattern is kept as old_git_message_line, which reads it without an ambiguous quantifier."""
 
     def timed(self, text):
         regex = load_hook().GIT_MESSAGE_LINE

@@ -1574,11 +1574,33 @@ class PrivateRepos(unittest.TestCase):
         self.assertIn("gh repo list ORG --visibility private --limit 1000 --json name --jq '.[].name'", doc)
 
 
+# One character of the old CLASS_TRIGGER's alternation, ([ \t]|[^ -~]), with no quantifier.
+OLD_CHAR = re.compile(r"[ \t]|[^ -~]")
+
+
+def old_class_trigger(text):
+    """True when the old CLASS_TRIGGER, #([ \t]|[^ -~])*[cC][lL][aA][sS][sS]([ \t]|[^ -~])*=, would find a match in text.
+    #, = and the letters of class are not in the alternation, so each run of it has one reading: skip it whole."""
+    def skip(i):
+        while i < len(text) and OLD_CHAR.fullmatch(text[i]):
+            i += 1
+        return i
+
+    for at, c in enumerate(text):
+        if c != "#":
+            continue
+        i = skip(at + 1)
+        if all(i + k < len(text) and text[i + k] in (ch, ch.upper()) for k, ch in enumerate("class")):
+            j = skip(i + 5)
+            if j < len(text) and text[j] == "=":
+                return True
+    return False
+
+
 class ClassTriggerDoesNotBacktrack(unittest.TestCase):
     """CLASS_TRIGGER was #([ \\t]|[^ -~])*class([ \\t]|[^ -~])*=: a tab matched both alternatives, so a long
     run of tabs backtracked exponentially. It is one character class now, [^!-~] (everything but the
-    printable ASCII that is not a space)."""
-    OLD = re.compile(r"#([ \t]|[^ -~])*[cC][lL][aA][sS][sS]([ \t]|[^ -~])*=")
+    printable ASCII that is not a space). The old pattern is kept as old_class_trigger and OLD_CHAR, which read it without a quantifier."""
 
     def timed(self, text):
         mod = load_export()
