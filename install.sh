@@ -45,8 +45,9 @@
 # 64 = usage, 130 = interrupted (SIGINT), 143 = stopped (SIGTERM).
 # Every run that gets past its options ends with one closing line: "done: N steps run (...),
 # exit 0", "dry run: N steps planned (...), nothing changed, exit 0" (both on stdout),
-# "paused: the S step, exit 3", "failed: the S step, exit 1" or "interrupted: the S step
-# (SIGINT|SIGTERM), exit 130|143" (on stderr). Usage errors and --help print none. The work
+# "paused: the S step, exit 3", "paused: the S step (its bootstrap), exit 3" (bootstrap.sh's own
+# pause), "failed: the S step, exit 1", "failed: before any step, exit 1" or "interrupted: the S
+# step (SIGINT|SIGTERM), exit 130|143" (on stderr). Usage errors and --help print none. The work
 # directory is removed on every exit.
 set -Eeuo pipefail
 # on_exit: runs on every exit (the EXIT trap). It removes the work directory, then, for a run

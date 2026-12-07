@@ -1569,11 +1569,11 @@ signal_bootstrap() {
   run_install --bogus
   [ "$status" -eq 64 ]
   for l in "${lines[@]}"; do
-    case $l in done:*|"dry run:"*|paused:*|failed:*) return 1 ;; esac
+    case $l in done:*|"dry run:"*|paused:*|failed:*|interrupted:*) return 1 ;; esac
   done
   run_install --help
   [ "$status" -eq 0 ]
   for l in "${lines[@]}"; do
-    case $l in done:*|"dry run:"*|paused:*|failed:*) return 1 ;; esac
+    case $l in done:*|"dry run:"*|paused:*|failed:*|interrupted:*) return 1 ;; esac
   done
 }
