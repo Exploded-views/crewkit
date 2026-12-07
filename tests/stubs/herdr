@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # $p, $n, $u ... in single quotes are jq's variables, not the shell's
 # Stub herdr for the pane-ask tests: the agent commands pane-ask uses, with herdr's JSON on
 # stdout (in herdr 0.9.5's shape: tests/fixtures/herdr/agent-schema.json, checked by
 # tests/herdr-stub.bats), its errors as JSON on stderr with exit 1, and exit 2 for a syntax error. State lives
@@ -84,6 +85,25 @@ if [ -d "$PSTUB/herdr" ]; then
   }
   running() { [ -d "$sdir" ] && [ ! -e "$sdir/stopped" ]; }
   panes() { cat "$sdir/panes.json" 2>/dev/null || echo '[]'; }
+  # jq_test JSON ARGS...: jq -e on JSON as a yes/no question: 0 yes, 1 no. Any other exit is jq
+  # failing on the stub's own filter, which stops the stub instead of reading as a "no". (Called
+  # directly, not at the end of a pipeline, so its exit ends the stub, not a subshell.)
+  jq_test() {
+    local rc json=$1
+    shift
+    jq -e "$@" <<<"$json" > /dev/null
+    rc=$?
+    [ "$rc" -le 1 ] || { echo "herdr stub: jq failed (exit $rc) in the stub's own filter" >&2; exit 1; }
+    [ "$rc" -eq 0 ]
+  }
+  # jq_out WHAT JQ_ARGS...: jq, with a message naming the stub if it fails. Callers run it in
+  # $(...) and add `|| exit 1`, so a failing filter of the stub's own stops the stub and is never
+  # an empty answer that reads as a domain result (agent_not_found, an empty pane list).
+  jq_out() {
+    local what=$1
+    shift
+    jq "$@" || { echo "herdr stub: jq failed in the $what filter" >&2; return 1; }
+  }
   save() { printf '%s\n' "$1" > "$sdir/panes.json.new" && mv "$sdir/panes.json.new" "$sdir/panes.json"; }
   INFO='{terminal_id: ("term-" + .pane_id), workspace_id, tab_id, pane_id, focused: false, revision: 1, agent, name, agent_status, cwd, tokens}
         | if (.tokens | length) == 0 then del(.tokens) else . end'
@@ -97,9 +117,10 @@ if [ -d "$PSTUB/herdr" ]; then
           for d in "$hroot"/*/; do
             [ -d "$d" ] || continue
             n=$(basename "$d")
-            out="$out$(jq -cn --arg n "$n" --argjson d "$([ -e "${d}default" ] && echo true || echo false)" \
+            one=$(jq_out "session list" -cn --arg n "$n" --argjson d "$([ -e "${d}default" ] && echo true || echo false)" \
               --argjson r "$([ -e "${d}stopped" ] && echo false || echo true)" \
-              '{name: $n, default: $d, running: $r, socket_path: ("/run/herdr/" + $n + ".sock"), session_dir: ("/var/lib/herdr/sessions/" + $n)}'),"
+              '{name: $n, default: $d, running: $r, socket_path: ("/run/herdr/" + $n + ".sock"), session_dir: ("/var/lib/herdr/sessions/" + $n)}') || exit 1
+            out="$out$one,"
           done
           printf '{"sessions":[%s]}\n' "${out%,}"
           ;;
@@ -133,8 +154,8 @@ if [ -d "$PSTUB/herdr" ]; then
       case ${2:-} in
         list)
           [ $# -eq 2 ] || { echo "usage: herdr agent list" >&2; exit 2; }
-          printf '{"id":"cli:agent","result":{"type":"agent_list","agents":%s}}\n' \
-            "$(panes | jq -c "[.[] | select(.agent != null) | $INFO]")"
+          agents=$(panes | jq_out "agent list" -c "[.[] | select(.agent != null) | $INFO]") || exit 1
+          printf '{"id":"cli:agent","result":{"type":"agent_list","agents":%s}}\n' "$agents"
           ;;
         start)
           name=${3:-} kind="" pane=""
@@ -149,15 +170,17 @@ if [ -d "$PSTUB/herdr" ]; then
             shift
           done
           [ -n "$name" ] && [ -n "$kind" ] && [ -n "$pane" ] || { echo "usage: herdr agent start NAME --kind K --pane P" >&2; exit 2; }
-          panes | jq -e --arg p "$pane" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found
+          # shellcheck disable=SC2016  # $p is jq's variable (--arg), not the shell's
+          jq_test "$(panes)" --arg p "$pane" 'any(.[]; .pane_id == $p)' || herr pane_not_found
           [ ! -e "$sdir/start_not_ready" ] || herr agent_not_ready
-          save "$(panes | jq -c --arg p "$pane" --arg n "$name" --arg k "$kind" \
-            'map(if .pane_id == $p then .agent = $k | .name = $n | .agent_status = "idle" else . end)')"
-          printf '{"id":"cli:agent","result":{"type":"agent_info","agent":%s}}\n' \
-            "$(panes | jq -c --arg p "$pane" "first(.[] | select(.pane_id == \$p)) | $INFO")"
+          new=$(panes | jq_out "agent start" -c --arg p "$pane" --arg n "$name" --arg k "$kind" \
+            'map(if .pane_id == $p then .agent = $k | .name = $n | .agent_status = "idle" else . end)') || exit 1
+          save "$new"
+          one=$(panes | jq_out "agent start reply" -c --arg p "$pane" "first(.[] | select(.pane_id == \$p)) | $INFO") || exit 1
+          printf '{"id":"cli:agent","result":{"type":"agent_info","agent":%s}}\n' "$one"
           ;;
         focus | get)
-          one=$(panes | jq -c --arg t "${3:-}" "first(.[] | select(.agent != null and (.pane_id == \$t or .name == \$t))) | $INFO")
+          one=$(panes | jq_out "agent get" -c --arg t "${3:-}" "first(.[] | select(.agent != null and (.pane_id == \$t or .name == \$t))) | $INFO") || exit 1
           [ -n "$one" ] || herr agent_not_found
           printf '{"id":"cli:agent","result":{"type":"agent_info","agent":%s}}\n' "$one"
           ;;
@@ -167,8 +190,8 @@ if [ -d "$PSTUB/herdr" ]; then
     pane)
       case ${2:-} in
         list)
-          printf '{"id":"cli:pane","result":{"type":"pane_list","panes":%s}}\n' \
-            "$(panes | jq -c '[.[] | {terminal_id: ("term-" + .pane_id), workspace_id, tab_id, pane_id, focused: false, revision: 1, agent, agent_status, cwd, tokens} | if (.tokens | length) == 0 then del(.tokens) else . end]')"
+          plist=$(panes | jq_out "pane list" -c '[.[] | {terminal_id: ("term-" + .pane_id), workspace_id, tab_id, pane_id, focused: false, revision: 1, agent, agent_status, cwd, tokens} | if (.tokens | length) == 0 then del(.tokens) else . end]') || exit 1
+          printf '{"id":"cli:pane","result":{"type":"pane_list","panes":%s}}\n' "$plist"
           ;;
         report-metadata)
           shift 2
@@ -185,19 +208,20 @@ if [ -d "$PSTUB/herdr" ]; then
           done
           [ -n "$pane" ] && [ -n "$source" ] || { echo "usage: herdr pane report-metadata --source ID PANE" >&2; exit 2; }
           [ "${#sets[@]}" -le 16 ] || herr invalid_metadata
-          panes | jq -e --arg p "$pane" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found
+          # shellcheck disable=SC2016  # $p is jq's variable (--arg), not the shell's
+          jq_test "$(panes)" --arg p "$pane" 'any(.[]; .pane_id == $p)' || herr pane_not_found
           upd="{}"
           for kv in ${sets[@]+"${sets[@]}"}; do
             case $kv in *=*) ;; *) herr invalid_metadata ;; esac
             k=${kv%%=*} v=${kv#*=}
             case $k in ''|*[!A-Za-z0-9_-]*) herr invalid_metadata ;; esac
             [ -n "$v" ] && [ "${#v}" -le 80 ] || herr invalid_metadata
-            upd=$(jq -cn --argjson u "$upd" --arg k "$k" --arg v "$v" '$u + {($k): $v}')
+            upd=$(jq_out "report-metadata token object" -cn --argjson u "$upd" --arg k "$k" --arg v "$v" '$u + {($k): $v}') || exit 1
           done
-          clr=$(jq -cn '$ARGS.positional' --args ${clears[@]+"${clears[@]}"})
-          new=$(panes | jq -c --arg p "$pane" --argjson u "$upd" --argjson c "$clr" \
-            'map(if .pane_id == $p then .tokens = ((.tokens // {}) + $u | delpaths($c | map([.]))) else . end)')
-          echo "$new" | jq -e --arg p "$pane" 'all(.[]; (.tokens // {} | length) <= 32)' > /dev/null || herr invalid_metadata
+          clr=$(jq_out "report-metadata clear list" -cn '$ARGS.positional' --args ${clears[@]+"${clears[@]}"}) || exit 1
+          new=$(panes | jq_out "report-metadata token merge" -c --arg p "$pane" --argjson u "$upd" --argjson c "$clr" \
+            'map(if .pane_id == $p then .tokens = ((.tokens // {}) + $u | delpaths($c | map([.]))) else . end)') || exit 1
+          jq_test "$new" --arg p "$pane" 'all(.[]; (.tokens // {} | length) <= 32)' || herr invalid_metadata
           save "$new"
           printf '{"id":"cli:pane","result":{"type":"ok"}}\n'
           ;;
@@ -215,11 +239,13 @@ if [ -d "$PSTUB/herdr" ]; then
         esac
         shift
       done
-      n=$(panes | jq -r '([.[].workspace_id | ltrimstr("w") | tonumber] | max // 0) + 1')
-      save "$(panes | jq -c --arg w "w$n" --arg c "$cwd" \
-        '. + [{pane_id: ($w + ":p1"), workspace_id: $w, tab_id: ($w + ":t1"), agent: null, name: null, agent_status: "unknown", tokens: {}, cwd: $c}]')"
+      n=$(panes | jq_out "workspace number" -r '([.[].workspace_id | ltrimstr("w") | tonumber] | max // 0) + 1') || exit 1
+      new=$(panes | jq_out "workspace save" -c --arg w "w$n" --arg c "$cwd" \
+        '. + [{pane_id: ($w + ":p1"), workspace_id: $w, tab_id: ($w + ":t1"), agent: null, name: null, agent_status: "unknown", tokens: {}, cwd: $c}]') || exit 1
+      save "$new"
+      label_json=$(jq_out "workspace label" -cn --arg l "$label" '$l') || exit 1
       printf '{"id":"cli:workspace","result":{"type":"workspace_created","workspace":{"workspace_id":"w%s","label":%s},"root_pane":{"pane_id":"w%s:p1"}}}\n' \
-        "$n" "$(jq -cn --arg l "$label" '$l')" "$n"
+        "$n" "$label_json" "$n"
       ;;
     *) echo "herdr stub: unexpected call: $*" >&2; exit 2 ;;
   esac
@@ -262,8 +288,13 @@ case ${2:-} in
     [ ! -e "$PSTUB/get_fail" ] || error agent_not_found
     if [ -e "$PSTUB/get_pane_id" ]; then
       gp=$(cat "$PSTUB/get_pane_id")
-      if [ "$gp" = none ]; then agent_json agent_info "$(pop)" | jq -c 'del(.result.agent.pane_id)'
-      else agent_json agent_info "$(pop)" | jq -c --arg p "$gp" '.result.agent.pane_id = $p'; fi
+      info_json=$(agent_json agent_info "$(pop)")
+      if [ "$gp" = none ]; then
+        out=$(jq -c 'del(.result.agent.pane_id)' <<<"$info_json") || { echo "herdr stub: jq failed in the get_pane_id none filter" >&2; exit 1; }
+      else
+        out=$(jq -c --arg p "$gp" '.result.agent.pane_id = $p' <<<"$info_json") || { echo "herdr stub: jq failed in the get_pane_id replacement filter" >&2; exit 1; }
+      fi
+      printf '%s\n' "$out"
     else
       agent_json agent_info "$(pop)"
     fi

@@ -1,0 +1,90 @@
+{
+  "target": "tests/stubs/herdr",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/stub-jq-loud.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a jq exit above 1 in jq_test reads as a no",
+      "old": "[ \"$rc\" -le 1 ] ||",
+      "new": "[ \"$rc\" -le 9 ] ||"
+    },
+    {
+      "name": "a jq error in the pane-exists check in agent start reads as pane_not_found",
+      "old": "          jq_test \"$(panes)\" --arg p \"$pane\" 'any(.[]; .pane_id == $p)' || herr pane_not_found\n          [ ! -e \"$sdir/start_not_ready\" ]",
+      "new": "          panes | jq -e --arg p \"$pane\" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found\n          [ ! -e \"$sdir/start_not_ready\" ]"
+    },
+    {
+      "name": "a jq error in the pane-exists check in report-metadata reads as pane_not_found",
+      "old": "          jq_test \"$(panes)\" --arg p \"$pane\" 'any(.[]; .pane_id == $p)' || herr pane_not_found\n          upd=",
+      "new": "          panes | jq -e --arg p \"$pane\" 'any(.[]; .pane_id == $p)' > /dev/null || herr pane_not_found\n          upd="
+    },
+    {
+      "name": "a jq error in the token-count check reads as invalid_metadata",
+      "old": "          jq_test \"$new\" --arg p",
+      "new": "          echo \"$new\" | jq -e --arg p"
+    },
+    {
+      "name": "the stub does not name itself when jq_test fails",
+      "old": "echo \"herdr stub: jq failed (exit",
+      "new": "echo \"jq failed (exit"
+    },
+    {
+      "name": "the stub does not name itself when jq_out fails",
+      "old": "echo \"herdr stub: jq failed in the $what filter\"",
+      "new": "echo \"jq failed in the $what filter\""
+    },
+    {
+      "name": "a broken agent get filter reads as agent_not_found",
+      "old": ".name == \\$t))) | $INFO\") || exit 1",
+      "new": ".name == \\$t))) | $INFO\") || true"
+    },
+    {
+      "name": "a broken agent list filter is ignored",
+      "old": "select(.agent != null) | $INFO]\") || exit 1",
+      "new": "select(.agent != null) | $INFO]\") || true"
+    },
+    {
+      "name": "a broken pane list filter is ignored",
+      "old": "else . end]') || exit 1",
+      "new": "else . end]') || true"
+    },
+    {
+      "name": "a broken filter that saves the started agent is ignored",
+      "old": ".agent_status = \"idle\" else . end)') || exit 1",
+      "new": ".agent_status = \"idle\" else . end)') || true"
+    },
+    {
+      "name": "a broken workspace number filter is ignored",
+      "old": "max // 0) + 1') || exit 1",
+      "new": "max // 0) + 1') || true"
+    },
+    {
+      "name": "a broken workspace label filter is ignored",
+      "old": "--arg l \"$label\" '$l') || exit 1",
+      "new": "--arg l \"$label\" '$l') || true"
+    },
+    {
+      "name": "a broken session list filter is ignored",
+      "old": "(\"/var/lib/herdr/sessions/\" + $n)}') || exit 1",
+      "new": "(\"/var/lib/herdr/sessions/\" + $n)}') || true"
+    },
+    {
+      "name": "a broken get_pane_id none filter is ignored",
+      "old": "{ echo \"herdr stub: jq failed in the get_pane_id none filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
+      "name": "a broken get_pane_id replacement filter is ignored",
+      "old": "{ echo \"herdr stub: jq failed in the get_pane_id replacement filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
+      "name": "a broken token-merge filter in report-metadata is ignored",
+      "old": "delpaths($c | map([.]))) else . end)') || exit 1",
+      "new": "delpaths($c | map([.]))) else . end)') || true"
+    }
+  ]
+}

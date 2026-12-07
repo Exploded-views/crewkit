@@ -31,6 +31,31 @@ row() { grep "^$1 " <<< "$output"; }
 # node_json NAME: the node entry of a --json output.
 node_json() { jq -c --arg n "$1" '.nodes[] | select(.name == $n)' <<< "$output"; }
 
+@test "a failed read of a setting status checks is exit 1 naming the key, not a config error (78)" {
+  join_homebox
+  local k
+  for k in registry.report_timeout_seconds registry.sync_min_seconds lock_wait_seconds; do
+    fail_awk "$k"
+    PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck status
+    [ "$status" -eq 1 ] || { echo "$k: status $status: $output"; return 1; }
+    [[ $output == *"cannot read the $k setting"* ]] || { echo "$k: $output"; return 1; }
+  done
+}
+
+@test "on a spoke, a failed read of lock_wait_seconds is exit 1 naming the key, once" {
+  # A spoke takes no status lock of its own, but its registry pull does (ck_lock registry inside
+  # ck_reg_pull), and that ck_lock rereads lock_wait_seconds and dies 1 too. Its stderr is discarded,
+  # so the phrase on stderr, once, can only come from the read up front in crewkit-status: it is what
+  # decides here. On a hub ck_lock status would print the same phrase and hide a missing guard.
+  join_homebox
+  as_spoke
+  fail_awk lock_wait_seconds
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run --separate-stderr ck status
+  [ "$status" -eq 1 ] || { echo "status $status: $output $stderr"; return 1; }
+  [ "$(grep -c 'cannot read the lock_wait_seconds setting' <<< "$stderr")" -eq 1 ]
+  [ -z "$output" ]
+}
+
 @test "shows laptop, homebox and the bridge-only client spoke" {
   join_homebox
   client_spoke

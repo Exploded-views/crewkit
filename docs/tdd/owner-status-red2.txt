@@ -1,0 +1,6 @@
+RED2 for crewkit status owner section (owner-status), 2026-12-03T16:41:42Z, bats v1.14.0: the new review tests
+ok 1 a codename in /home.counts with a control byte, an uppercase letter, a newline or 33 characters is status unavailable, printed nowhere
+ok 2 a stale source in /meta with a space, a control byte, an uppercase letter or a newline is status unavailable, printed nowhere
+ok 3 a token that is not 1 to 4096 printable ASCII characters is never sent: status unavailable, no request
+not ok 4 owner_api.token_file: a symlink, even to a file of yours with mode 600, and a relative path are one line and exit 78
+ok 5 the status schema takes an optional, closed owner object

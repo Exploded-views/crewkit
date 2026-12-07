@@ -39,7 +39,12 @@ def setting(key, default):
     if out.returncode == 78:
         print("lane-verdict: can't find this repository's main checkout to read settings from", file=sys.stderr)
         sys.exit(78)
-    return out.stdout.rstrip("\n") if out.returncode == 0 else default
+    if out.returncode != 0:
+        # A failed read is an error, never the default (a record would go to another directory).
+        sys.stderr.write(out.stderr)
+        print(f"lane-verdict: cannot read the {key} setting", file=sys.stderr)
+        sys.exit(1)
+    return out.stdout.rstrip("\n")
 
 
 def verdict_dir():

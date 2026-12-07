@@ -69,6 +69,7 @@ import unicodedata
 import urllib.parse
 
 PLACEHOLDER = "PLAYBOOK_" + "LESSONS_URL"
+CUT = "\ue000\ue001"  # two private-use characters: where transform() removed a citation, for its fold only; gone before the text is written
 LINK = r"\[(?:lessons?|see lessons?) [^\]]*\]\(" + PLACEHOLDER + r"#\d+\)"
 # Files that may name the placeholder: this tool, the lint that allows it, and their tests.
 # They are copied verbatim (see transform).
@@ -442,7 +443,8 @@ def dev_problem(rel, text, prose=None):
             if pair == HOME_REPO and HOME_END.match(view, m.end()):
                 homes.append(m.span())
             elif pair not in PUBLIC_REPOS + OTHER_REPOS + (TEST_FIXTURE_REPOS if tests_path(rel) else ()):
-                return line_of(m, view), "links to a repo that isn't public; move it into an export:drop region"
+                return line_of(m, view), ("links to a repo that isn't public; use a placeholder pair already on OTHER_REPOS (or add one there), "
+                                                   "or move it into an export:drop region")
         for m in SLUG.finditer(view):
             if any(a <= m.start() < b for a, b in homes):
                 continue
@@ -488,6 +490,11 @@ def transform(rel, text):
         if problem:
             raise ValueError(f"{rel}:{problem} (in a file copied verbatim; nothing would be dropped)")
         return text
+    if CUT in text:
+        raise ValueError(f"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently")
+    # The cut-mark check above runs on the whole text, before the drop regions are removed, so a mark is
+    # refused even inside an export:drop region. That is intended: a file holding the mark is never one the
+    # export can fold safely, wherever the mark sits.
     lines, out, dropping, squeeze = text.split("\n"), [], False, False
     for n, line in enumerate(lines, 1):
         if line.strip() == START:
@@ -513,11 +520,17 @@ def transform(rel, text):
     if dropping:
         raise ValueError(f"{rel}: a dropped region is never closed")
     text = "\n".join(out)
-    text = re.sub(r"[ \t]*See " + LINK + r"\.", "", text)
-    text = re.sub(r"[ \t]*\(" + LINK + r"\)", "", text)
-    text = re.sub(r"\s*" + LINK, "", text)
+    # Each removed citation leaves a mark (CUT, a pair no source text holds), so the
+    # fold below touches only a line that a removal emptied, never a file's own line of bare punctuation
+    # (a shell no-op ":" line, say).
+    text = re.sub(r"[ \t]*See " + LINK + r"\.", CUT, text)
+    text = re.sub(r"[ \t]*\(" + LINK + r"\)", CUT, text)
+    text = re.sub(r"\s*" + LINK, CUT, text)
     # A citation that wrapped onto its own line leaves only its punctuation there: fold it back.
-    text = re.sub(r"\n[ \t]*([.,;:])[ \t]*(?=\n)", r"\1", text)
+    # One or more removed citations, spaces between, then the punctuation: a citation that ended a line
+    # does not pull up a next line that was only punctuation of its own (the removal didn't empty it).
+    text = re.sub(r"\n[ \t]*(?:" + CUT + r"[ \t]*)+([.,;:])[ \t]*(?=\n)", r"\1", text)
+    text = text.replace(CUT, "")
     problem = marker_problem(text, verbatim=False)
     if problem:
         raise ValueError(f"{rel}:{problem}")

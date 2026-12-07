@@ -1,0 +1,6 @@
+{"rows": [
+  {"item": "i-1", "project": "alpha-zephyrcorp", "status": "needs you", "ask": "approve the zephyrcorp plan", "how": "crewkit go zephyrcorp"},
+  {"item": "i-2", "project": "beta-site", "status": "needs you", "next": "review the quasarlabs draft"},
+  {"item": "i-3", "project": "hidden-moving", "status": "moving", "ask": "should not appear moving"},
+  {"item": "i-4", "project": "hidden-done", "status": "done", "ask": "should not appear done"}
+]}

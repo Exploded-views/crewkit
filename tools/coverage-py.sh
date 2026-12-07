@@ -8,7 +8,8 @@
 # To split the run across machines (a slot's time cap): run `tools/coverage-py.sh --shard K/N` for
 # each K in 1..N (1 <= K <= N <= 16), on any machines, then `tools/coverage-py.sh --combine N` with
 # every shard's directory .cache/coverage-py/shard-K/ in place. A shard runs its share of the bats files
-# (tests/*.bats split by measured file time: tools/bats-shards.py) and, in shard 1, the Python unit tests; it
+# (tests/*.bats split by measured file time, and by the unit tests' extra seconds in shard 1:
+# tools/bats-shards.py, tests/shard-extra.json) and, in shard 1, the Python unit tests; it
 # writes its data and logs under shard-K/ and a `done` marker on success, and no report. --combine
 # refuses (exit 1) a missing, unfinished or stale shard (the marker records N, K, the commit, the bats
 # files and the data files of the run) and writes report.json as the unsharded run does.
@@ -120,6 +121,30 @@ for f in json.load(open(sys.argv[1]))["files"]:
 PY
 }
 
+# file_seconds LABEL REPORT: each bats file's seconds in this run, slowest first, from bats' junit
+# report. They are what a split of this lane has to balance (tests/bats-times.json holds plain bats
+# seconds, which coverage does not follow). Information only: no report to read fails nothing.
+# The report is the one this run's own bats wrote, so the standard library parser is enough.
+file_seconds() {
+  python3 -I - "$1" "$2" <<'PY' || echo "coverage-py: no per-file seconds (bats wrote no report that can be read)"
+import sys
+import xml.etree.ElementTree as ET
+
+label, path = sys.argv[1:]
+try:
+    suites = ET.parse(path).getroot().iter("testsuite")
+    rows = sorted(((float(s.attrib["time"]), s.attrib["name"]) for s in suites), key=lambda r: (-r[0], r[1]))
+except (OSError, ET.ParseError, KeyError, ValueError):
+    sys.exit(1)
+if not rows:
+    sys.exit(1)
+print("coverage-py: bats file seconds under coverage (%s):" % label)
+for seconds, name in rows:
+    print("%9.1f  %s" % (seconds, name))
+print("%9.1f  total of %d files" % (sum(r[0] for r in rows), len(rows)))
+PY
+}
+
 if [[ $mode == combine ]]; then
   check_shards
   mkdir -p "$out"
@@ -142,8 +167,13 @@ if [[ $mode == shard ]]; then
   mkdir -p "$dir"
   # This shard's bats files, split by measured file time (tools/bats-shards.py, tests/bats-times.json;
   # the same on every machine).
-  bats_files=()
-  planned=$(python3 -I "$root/tools/bats-shards.py" --root "$root" files "$shard_k/$shard_n") ||
+  # Shard 1 also runs the Python unit tests under coverage; that time is the coverage-py row of
+  # tests/shard-extra.json, and the split counts it.
+  bats_files=() extra_args=()
+  extra=$(python3 -I "$root/tools/bats-shards.py" --root "$root" extra coverage-py 2>&1) ||
+    die "cannot read the shard extra table (tools/bats-shards.py): $extra"
+  while IFS= read -r e; do [[ -z $e ]] || extra_args+=(--extra "$e"); done <<<"$extra"
+  planned=$(python3 -I "$root/tools/bats-shards.py" --root "$root" files "$shard_k/$shard_n" ${extra_args[@]+"${extra_args[@]}"}) ||
     die "cannot plan the bats shards (tools/bats-shards.py)"
   while IFS= read -r f; do
     [[ -z $f ]] || bats_files+=("$root/tests/$f")
@@ -162,10 +192,18 @@ export CREWKIT_TEST_TIME_SCALE=${CREWKIT_TEST_TIME_SCALE:-10}
 # The tools' shebang is `#!/usr/bin/env python3`, so the venv first on PATH runs them.
 if [[ $mode == shard && ${#bats_files[@]} -eq 0 ]]; then
   echo "no bats files in this shard" > "$dir/bats.log"
-elif ! PATH="$venv/bin:$PATH" "$root/tests/run.sh" ${bats_files[@]+"${bats_files[@]}"} >"$dir/bats.log" 2>&1; then
-  grep -E '^(not ok|# )' "$dir/bats.log" | head -40 || tail -20 "$dir/bats.log"
-  echo "coverage-py: the suites failed (full output: ${dir#"$root"/}/bats.log)"
-  exit 1
+else
+  # bats writes its junit report, with each file's time, only into a directory that exists.
+  mkdir -p "$dir/junit"
+  if ! PATH="$venv/bin:$PATH" "$root/tests/run.sh" --report-formatter junit --output "$dir/junit" \
+    ${bats_files[@]+"${bats_files[@]}"} >"$dir/bats.log" 2>&1; then
+    grep -E '^(not ok|# )' "$dir/bats.log" | head -40 || tail -20 "$dir/bats.log"
+    echo "coverage-py: the suites failed (full output: ${dir#"$root"/}/bats.log)"
+    exit 1
+  fi
+  label=all
+  [[ $mode != shard ]] || label="shard $shard_k/$shard_n"
+  file_seconds "$label" "$dir/junit/report.xml"
 fi
 # The Python unit tests start some tools themselves (shared-index, with sys.executable), so they
 # run with the venv's Python too. A sharded run does them once, in shard 1.

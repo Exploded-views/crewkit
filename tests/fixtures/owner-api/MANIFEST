@@ -1,0 +1,6 @@
+# Vendored golden bodies of the crewkit-app owner API (docs/clients.md there, "Golden example bodies").
+# One line per file: <file name>  <sha256 hex>  <crewkit-app commit sha>, marked scrub:pinned-hash. A test fails when a file
+# differs from its pin; update the pin in the same change that re-vendors.
+meta.json  2e53a16dac4605bf0b2ad1594a37ee3a461cbbf7b9892bdce8466d7092b773ad  38a534212c55c0693c46c4b75f38c6250fe2c673  # scrub:pinned-hash
+home.json  4207f9efcc5a53fe064ca8e3179543f8f94db73f181f80e673e661abed528031  38a534212c55c0693c46c4b75f38c6250fe2c673  # scrub:pinned-hash
+needs.json  53f972fe78bd2d4a07a5473e76af5ce0d81230c9ddef734bc818152b6581bb7d  38a534212c55c0693c46c4b75f38c6250fe2c673  # scrub:pinned-hash

@@ -1,0 +1,13 @@
+RED for the memory-notices mutex-after-release test, 2026-12-06T15:26:48Z, bats v1.14.0 on macOS, 5 runs with run b starting 6 s late:
+not ok 1 changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock
+#   `[ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]' failed
+not ok 1 changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock
+#   `[ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]' failed
+not ok 1 changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock
+#   `[ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]' failed
+not ok 1 changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock
+#   `[ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]' failed
+not ok 1 changes-hook: a breaker that gets the mutex after the winner released it backs off without renaming the live lock
+#   `[ "$(ls "$MVR_DIR" | grep -c '^arrived\.')" = 2 ]' failed
+Starting run b 0.5, 1, 2, 2.9, 3.1 or 3.5 s late still passed; 6 s failed.
+Cause: a test bug, not a lock bug. The stand-in mkdir holds each run at the break mutex until both have arrived, but only for MVR_N x 20 ms (3 s). Run a gives up on that clock and goes on alone, so a run b that starts later never reaches the mutex and the arrival count is 1.

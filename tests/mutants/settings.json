@@ -28,8 +28,8 @@
     },
     {
       "name": "default ignored",
-      "old": "  if (($# > 1)); then printf '%s\\n' \"$2\"; fi",
-      "new": "  :"
+      "old": "  if (($# > 1)); then printf '%s\\n' \"$2\"; fi\n  return 0\n}",
+      "new": "  :\n  return 0\n}"
     },
     {
       "name": "require accepts unset",
@@ -83,7 +83,7 @@
     },
     {
       "name": "not primed at source time",
-      "old": "\n_crew_find_files\n",
+      "old": "\n_crew_find_files || true   # a failure is not cached: crew_setting tries again and reports it\n",
       "new": "\n:\n"
     },
     {
@@ -158,23 +158,23 @@
     },
     {
       "name": "nodes.* not user-only (a project could change the lead list or host)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'",
-      "new": "CREW_USER_ONLY='registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
+      "new": "CREW_USER_ONLY='registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'"
     },
     {
       "name": "registry.* not user-only (a project could redirect the sync repo or its key)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'",
-      "new": "CREW_USER_ONLY='nodes.* limits.* push_gate.* heavy_lock watch.trusted_authors'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
+      "new": "CREW_USER_ONLY='nodes.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'"
     },
     {
       "name": "limits.* not user-only (a project could raise the host's session cap)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* push_gate.* heavy_lock watch.trusted_authors'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'"
     },
     {
       "name": "push_gate.* not user-only (a project could point the gate at an empty denylist)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* heavy_lock watch.trusted_authors'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* heavy_lock watch.trusted_authors owner_api.*'"
     },
     {
       "name": "crew_setting reads a user-only key from every file",
@@ -198,8 +198,63 @@
     },
     {
       "name": "heavy_lock not user-only (a project could redirect the heavy lock)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* watch.trusted_authors'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* watch.trusted_authors owner_api.*'"
+    },
+    {
+      "name": "a failed awk read is swallowed (no error, the miss path runs)",
+      "old": "      err=\"the lookup of $key failed\"",
+      "new": "      :"
+    },
+    {
+      "name": "a failed read returns success",
+      "old": "using the default for $key\" >&2\n    if (($# > 1)); then printf '%s\\n' \"$2\"; fi\n    return 1",
+      "new": "using the default for $key\" >&2\n    if (($# > 1)); then printf '%s\\n' \"$2\"; fi\n    return 0"
+    },
+    {
+      "name": "a failed read drops the default (prints nothing)",
+      "old": "using the default for $key\" >&2\n    if (($# > 1)); then printf '%s\\n' \"$2\"; fi\n    return 1",
+      "new": "using the default for $key\" >&2\n    return 1"
+    },
+    {
+      "name": "a failed read drops the warning",
+      "old": "    echo \"crewkit: cannot read settings ($err); using the default for $key\" >&2\n",
+      "new": ""
+    },
+    {
+      "name": "the warning does not name the setting",
+      "old": "($err); using the default for $key\" >&2",
+      "new": "($err)\" >&2"
+    },
+    {
+      "name": "a failed permission check of the settings files is taken for no insecure file",
+      "old": "  if ! bad=$(find \"${found[@]}\" -perm -002 -print 2>/dev/null); then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a failed permission check stays cached as a success",
+      "old": "    _CREW_FILES=() _CREW_FILES_FOR='' _CREW_ERR=\"the permission check of the settings files failed\"",
+      "new": "    _CREW_ERR=\"the permission check of the settings files failed\""
+    },
+    {
+      "name": "crew_setting carries on when the settings files cannot be checked",
+      "old": "    err=${_CREW_ERR:-the settings files}",
+      "new": "    :"
+    },
+    {
+      "name": "sourcing exits when the permission check fails at source time (under set -e)",
+      "old": "\n_crew_find_files || true   # a failure is not cached: crew_setting tries again and reports it\n",
+      "new": "\n_crew_find_files   # a failure is not cached: crew_setting tries again and reports it\n"
+    },
+    {
+      "name": "crew_keys lists nothing without saying the settings files cannot be checked",
+      "old": "crew_settings_files() {\n  _crew_find_files || { echo \"crewkit: cannot read settings (${_CREW_ERR:-the settings files})\" >&2; return 1; }",
+      "new": "crew_settings_files() {\n  _crew_find_files"
+    },
+    {
+      "name": "owner_api.* is not user-only",
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'"
     }
   ]
 }
