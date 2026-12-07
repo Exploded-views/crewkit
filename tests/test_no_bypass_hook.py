@@ -94,7 +94,7 @@ class MessageLineDoesNotBacktrack(unittest.TestCase):
                 text = (rnd.choice(["", "A=b ", "sudo ", "A=b env "]) + "git " + opts + " "
                         + rnd.choice(["commit", "tag", "notes add", "merge", "status"])
                         + rnd.choice([" -m \"$(cat", " -F -", " --file=- ", " -F $(cat", " -m $(cat ", " -x", ""]))
-            want = OLD_GIT_MESSAGE_LINE.match(text)
+            want = old_git_message_line(text)
             self.assertEqual(bool(new.match(text)), bool(want), repr(text))
             positives += bool(want)
         self.assertGreater(positives, 3000)
@@ -104,10 +104,18 @@ class MessageLineDoesNotBacktrack(unittest.TestCase):
         for text in ("git commit -m \"$(cat", "git -C repo commit -F -", "git -c a=b -C x tag -F $(cat",
                      "A=1 sudo git --git-dir /tmp/g notes add -F-", "  /usr/bin/git merge --message=\"$(cat ",
                      "git -C - commit -m $(cat"):
-            self.assertEqual(bool(new.match(text)), bool(OLD_GIT_MESSAGE_LINE.match(text)), text)
+            self.assertEqual(bool(new.match(text)), old_git_message_line(text), text)
         self.assertTrue(new.match("git commit -m \"$(cat"))
         self.assertTrue(new.match("git -C repo commit -F -"))
         self.assertFalse(new.match("git -C repo status"))
+
+    def test_the_old_reference_is_fast_on_an_ambiguous_run(self):
+        for n in (40, 50000):
+            started = time.monotonic()
+            self.assertFalse(old_git_message_line("git" + " -C -!" * n + " zzz"), n)
+            self.assertTrue(old_git_message_line("git" + " -C -!" * n + ' commit -m "$(cat'), n)
+            self.assertTrue(old_git_message_line("git" + " -C x" * n + " commit -F -"), n)
+            self.assertLess(time.monotonic() - started, 2.0, n)
 
 
 BLOCKED = [
