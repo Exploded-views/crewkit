@@ -439,7 +439,7 @@ jobs:
     # runs the bats files tools/bats-shards.py gives it (and the Python unit tests, in shard 1), split by
     # tests/bats-times-coverage-py.json (seconds under coverage.py). A job cancelled at its own limit keeps
     # no log, so the "this shard" step stops at 27 minutes, and its bats.log (one line per test, with
-    # --timing) is uploaded by the always() step after the shard's data.
+    # each test's duration from --timing) is uploaded by the always() step after the shard's data.
     name: coverage.py shard ${{ matrix.shard }}/4
     runs-on: ubuntu-26.04
     timeout-minutes: 30

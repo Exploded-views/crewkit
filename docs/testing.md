@@ -482,8 +482,8 @@ file, and `totals 4 --times tests/bats-times-coverage-py.json --extra 1=SECONDS`
 
 A coverage.py shard's step stops at 27 minutes (`timeout-minutes: 27`; the job keeps 30). A job cancelled at its
 own limit keeps no log, so the step stops first and an `if: always()` step uploads the shard's `bats.log` as
-`coverage-py-log-K` (one line per test, because `tools/coverage-py.sh` passes `--timing` to bats), even when the
-shard fails or times out.
+`coverage-py-log-K` (one line per test, with each test's duration because `tools/coverage-py.sh` passes
+`--timing` to bats), even when the shard fails or times out.
 
 The kcov shards need the derived image (git, jq, procps, openssh-client), built from a dated Debian
 snapshot, which has timed out and stalled. So the recipe gives apt retries and timeouts, the hosted job
