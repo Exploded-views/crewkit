@@ -82,7 +82,10 @@ bare_waits() {
 # dollar-quote opening outside a comment is read on its own up to its closing quote (over later
 # lines too), so a stray one, as at the end of a quoted regex, can't hide the next. Escapes are
 # read in pairs, so two backslashes before a u are a literal backslash. A trailing comment counts
-# as one only when the quoting before it on its line reads cleanly; otherwise it is reported.
+# as one only when the quoting before it on its line reads cleanly; otherwise it is reported. The
+# format argument of printf (single- or double-quoted, after -v NAME and --) is read the same way,
+# since printf expands a u or U escape by the locale too. The tree test reads the files
+# u_escape_files names.
 u_escapes() {
   python3 - "$@" <<'PY'
 import re, sys
@@ -105,9 +108,47 @@ for path in sys.argv[1:]:
         for e in re.finditer(r"\\(.)", string.match(text, at).group()[2:], re.S):
             if e.group(1) in ("u", "U"):
                 found.add(text.count("\n", 0, at + 2 + e.start()) + 1)
+    pf = re.compile(r"[ \t]+(?:-v[ \t]+[^ \t;&|)]+[ \t]+)?(?:--[ \t]+)?")
+    dq = re.compile(r'(?:\\.|[^"\\])*', re.S)
+    for word in re.finditer(r"(?:^|(?<=[\s;&|(`]))printf(?=[ \t])", text, re.M):
+        at = word.start()
+        start = text.rfind("\n", 0, at) + 1
+        c = comment.match(text[start:].split("\n", 1)[0])
+        if c and c.end() <= at - start:
+            continue
+        p = pf.match(text, word.end()).end()
+        quote = text[p:p + 1]
+        if quote == "'":
+            end = text.find("'", p + 1)
+            if end < 0:
+                continue
+            seen = text[p + 1:end]
+            offs = list(range(len(seen)))
+        elif quote == '"':
+            end = dq.match(text, p + 1).end()
+            if text[end:end + 1] != '"':
+                continue
+            chars, offs = [], []
+            for t in re.finditer(r'\\([\\"$`])|.', text[p + 1:end], re.S):
+                chars.append(t.group(1) or t.group())
+                offs.append(t.start())
+            seen = "".join(chars)
+        else:
+            continue
+        for e in re.finditer(r"\\(.)", seen, re.S):
+            if e.group(1) in ("u", "U"):
+                found.add(text.count("\n", 0, p + 1 + offs[e.start()]) + 1)
     for line in sorted(found):
-        print(f"{path}:{line}: a u or U escape in a dollar-quoted string; use hex bytes (docs/testing.md)")
+        print(f"{path}:{line}: a u or U escape in a dollar-quoted string or a printf format; use hex bytes (docs/testing.md)")
 PY
+}
+
+# u_escape_files ROOT: the files the u-escape lint reads, the bats files, the bash helpers and the tools' shell scripts.
+u_escape_files() {
+  local f
+  for f in "$1"/tests/*.bats "$1"/tests/*.bash "$1"/tools/*.sh; do
+    if [[ -e $f ]]; then printf '%s\n' "$f"; fi
+  done
 }
 
 @test "no bats file, bash helper or tools script has a u or U escape in a dollar-quoted string or a printf format (spell the bytes in hex)" {

@@ -37,9 +37,10 @@ Use the `none` helper from `tests/helpers.bash` to assert that something did **n
 (`none -q '^curl' "$CALLS"`). A bare `! grep …` only counts on a test's last line: bats
 ignores a negated command anywhere else, so it would assert nothing.
 
-In a `$'…'` string, spell non-ASCII bytes as hex escapes, for example `$'\xe2\x80\xae'`, never as
-`\u` or `\U` escapes, which can stay literal backslash text in a Linux container with no UTF-8
-locale (`tests/docs.bats` fails on them).
+In a `$'…'` string or a `printf` format, spell non-ASCII bytes as hex escapes, for example
+`$'\xe2\x80\xae'`, never as `\u` or `\U` escapes, which can stay literal backslash text in a Linux
+container with no UTF-8 locale (`tests/docs.bats` fails on them in `tests/*.bats`, `tests/*.bash` and
+`tools/*.sh`).
 
 ## How the install.sh tests work
 
