@@ -23,6 +23,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Fixed
 
+- The u-escape lint in `tests/docs.bats` also reads the arguments of a `printf` whose format has `%b`, and of `echo -e`, which expand a `\u` or `\U` escape by the locale too (issue 65).
 - The u-escape lint in `tests/docs.bats` also reads `tests/*.bash` and `tools/*.sh`, and a `printf` format, where a `\u` or `\U` escape depends on the locale the same way as in a `$'…'` string (issue 3).
 - The tests that check the fixed `GIT_MESSAGE_LINE` and `CLASS_TRIGGER` patterns against the old ones no longer keep the old regexes, which backtrack exponentially (CodeQL py/redos). `old_git_message_line` and `old_class_trigger` read the same old patterns piece by piece, with no ambiguous quantifier, and `OLD_CHAR` is the old alternation for one character (issue 62).
 - The test stubs (`tests/stubs/gh`, `tests/stub-gh`, `tests/stubs/herdr`) stop with a message naming the stub when a jq filter of their own fails, instead of falling back to an empty answer (`[]`, no labels, `agent_not_found`, a pane that "isn't there"). Fallbacks for a missing data file are kept, and a filter that is a call's last command already reports its own exit status. `tests/stub-jq-loud.bats` breaks each filter through a jq shim, and three mutation specs pin the fixes.

@@ -84,7 +84,9 @@ bare_waits() {
 # read in pairs, so two backslashes before a u are a literal backslash. A trailing comment counts
 # as one only when the quoting before it on its line reads cleanly; otherwise it is reported. The
 # format argument of printf (single- or double-quoted, after -v NAME and --) is read the same way,
-# since printf expands a u or U escape by the locale too. The tree test reads the files
+# since printf expands a u or U escape by the locale too. So are the arguments of a printf whose
+# format has a %b, and of an echo whose leading options turn on escapes (-e; the last of -e/-E
+# wins), since those expand a u or U escape by the locale too. The tree test reads the files
 # u_escape_files names.
 u_escapes() {
   python3 - "$@" <<'PY'
@@ -110,36 +112,80 @@ for path in sys.argv[1:]:
                 found.add(text.count("\n", 0, at + 2 + e.start()) + 1)
     pf = re.compile(r"[ \t]+(?:-v[ \t]+[^ \t;&|)]+[ \t]+)?(?:--[ \t]+)?")
     dq = re.compile(r'(?:\\.|[^"\\])*', re.S)
-    for word in re.finditer(r"(?:^|(?<=[\s;&|(`]))printf(?=[ \t])", text, re.M):
-        at = word.start()
+    ws = re.compile(r"[ \t]*")
+    run = re.compile(r"[^ \t;&|)\n'\"]+")
+    opt = re.compile(r"[ \t]+(-[neE]+)(?=[ \t;&|)\n]|$)")
+    def in_comment(at):
         start = text.rfind("\n", 0, at) + 1
         c = comment.match(text[start:].split("\n", 1)[0])
-        if c and c.end() <= at - start:
-            continue
-        p = pf.match(text, word.end()).end()
+        return bool(c and c.end() <= at - start)
+    def quoted_word(p):
         quote = text[p:p + 1]
         if quote == "'":
             end = text.find("'", p + 1)
             if end < 0:
-                continue
+                return None
             seen = text[p + 1:end]
-            offs = list(range(len(seen)))
-        elif quote == '"':
+            return seen, [p + 1 + i for i in range(len(seen))], end + 1
+        if quote == '"':
             end = dq.match(text, p + 1).end()
             if text[end:end + 1] != '"':
-                continue
+                return None
             chars, offs = [], []
-            for t in re.finditer(r'\\([\\"$`])|.', text[p + 1:end], re.S):
+            for t in re.finditer(r'\\([\\"$\x60])|.', text[p + 1:end], re.S):
                 chars.append(t.group(1) or t.group())
-                offs.append(t.start())
-            seen = "".join(chars)
-        else:
-            continue
+                offs.append(p + 1 + t.start())
+            return "".join(chars), offs, end + 1
+        return None
+    def args(p):
+        while True:
+            p = ws.match(text, p).end()
+            if p >= len(text) or text[p] in ";&|)\n#":
+                return
+            if text[p] in "'\"":
+                w = quoted_word(p)
+                if w is None:
+                    return
+                yield w
+                p = w[2]
+            else:
+                m = run.match(text, p)
+                if m.end() == p:
+                    return
+                p = m.end()
+    def hits(seen, offs):
         for e in re.finditer(r"\\(.)", seen, re.S):
             if e.group(1) in ("u", "U"):
-                found.add(text.count("\n", 0, p + 1 + offs[e.start()]) + 1)
+                found.add(text.count("\n", 0, offs[e.start()]) + 1)
+    for word in re.finditer(r"(?:^|(?<=[\s;&|(\x60]))printf(?=[ \t])", text, re.M):
+        if in_comment(word.start()):
+            continue
+        p = pf.match(text, word.end()).end()
+        w = quoted_word(p)
+        if w is None:
+            continue
+        seen, offs, end = w
+        hits(seen, offs)
+        if re.search(r"%[-+ #0]*[0-9]*(?:\.[0-9]*)?b", seen.replace("%%", "")):
+            for seen2, offs2, _ in args(end):
+                hits(seen2, offs2)
+    for word in re.finditer(r"(?:^|(?<=[\s;&|(\x60]))echo(?=[ \t])", text, re.M):
+        if in_comment(word.start()):
+            continue
+        p, escapes = word.end(), False
+        while True:
+            m = opt.match(text, p)
+            if not m:
+                break
+            letters = re.findall(r"[eE]", m.group(1))
+            if letters:
+                escapes = letters[-1] == "e"
+            p = m.end(1)
+        if escapes:
+            for seen2, offs2, _ in args(p):
+                hits(seen2, offs2)
     for line in sorted(found):
-        print(f"{path}:{line}: a u or U escape in a dollar-quoted string or a printf format; use hex bytes (docs/testing.md)")
+        print(f"{path}:{line}: a u or U escape in a dollar-quoted string, a printf format, or a printf %b or echo -e argument; use hex bytes (docs/testing.md)")
 PY
 }
 
