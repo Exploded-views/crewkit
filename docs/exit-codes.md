@@ -16,6 +16,8 @@ the codes it can return.
 | 75 | Try again later: a lock stayed busy, or a resource is starved. | Wait, then run the same command again. Never treat it as a failure of the change. |
 | 78 | Config: a required setting is missing or invalid. | Fix the settings ([settings.md](settings.md)). |
 
+A code of 128+N means the script was stopped by signal N (130 for INT, 143 for TERM).
+
 ## Landing
 
 Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
