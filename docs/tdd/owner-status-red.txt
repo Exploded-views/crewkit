@@ -1,0 +1,35 @@
+RED for crewkit status owner section (owner-status), 2026-12-03T13:21:10Z, bats v1.14.0
+ok 1 the vendored bodies match the MANIFEST: one line per file, the file's sha256 and the crewkit-app commit
+ok 2 the vendored bodies are the three v1 schemas, with codenames and placeholders only
+ok 3 the stub serves the bodies byte for byte on 127.0.0.1, with an ETag, for the right bearer only
+ok 4 the stub logs method, path and lower-cased headers of every request
+not ok 5 the stub's toggles: a status with a canary body, 304 with none, a redirect, an override and a stall
+ok 6 with owner_api.url unset there is no owner section, no key in --json, no request and no owner-api.py call
+not ok 7 the owner block follows the node rows: needs total, oldest, stale sources, one line per client
+not ok 8 the requests: GET /api/v1/meta and /api/v1/home once each, the bearer token, no cookie, no If-None-Match, never needs-owner
+not ok 9 the reader runs as python3 -I libexec/ck/owner-api.py, once, with the token in no argument
+not ok 10 a client in owner_api.walled shows blocked unknown, even when the server lists blocked rows for it
+not ok 11 blocked is blocked[].items of that client, 0 when absent; a blocked row of a client with no count adds no line
+not ok 12 needs is the sum of counts.open, not the number of rows; oldest is the minimum waiting_since, aged with ck_age
+not ok 13 no rows in /home.needs is oldest - (null in --json), and the total still counts; no counts is needs 0 and no client line
+not ok 14 stale sources are the /meta sources with stale true, by source name, in order; none when there are none
+not ok 15 --json: the owner object of the golden bodies, validated against crewkit.status/v1, and no title, url or id
+not ok 16 valid optional values are accepted: null collected_at, a null title, a landed_today row
+not ok 17 an unreachable node is not an owner failure: the run still exits 0 and the owner block is shown
+not ok 18 the proxy environment is ignored: the token goes to the configured host only
+not ok 19 a non-200 answer from either route, or an unrequested 304, is status unavailable and exit 69; an error body is printed nowhere
+not ok 20 a body that is not a JSON object, or has anything after it, is status unavailable
+not ok 21 the whole schema string is compared: another route's, another major, a variant or none is status unavailable
+not ok 22 accepted_majors must list v1
+not ok 23 an unknown field at any depth, a missing required field or a wrong type is status unavailable
+not ok 24 a non-null timestamp that is not YYYY-MM-DDTHH:MM:SSZ is status unavailable, wherever it is
+not ok 25 the body cap is 64 KiB: 65536 bytes are read, 65537 are refused, and a stream without end is refused, for each route
+not ok 26 the timeout is 5 s for the whole request: a stall and a slow drip are status unavailable within 12 s, a 2 s stall is fine
+not ok 27 a connection refused is status unavailable, and the document says so: owner reachable false, the document printed, exit 69
+not ok 28 --json with a failing server: exit 69, the document printed with owner reachable false, nothing of the failure in it
+not ok 29 owner_api.url must be an http:// or https:// URL: anything else is one line and exit 78, before any pull, with --json too
+not ok 30 owner_api.token_file: missing, unset with a url, empty, a directory, or readable by group or world is one line and exit 78
+not ok 31 owner_api.walled holds codenames: anything else is one line and exit 78
+not ok 32 the status schema takes an optional, closed owner object: reachable alone when false, every field when true
+not ok 33 docs/exit-codes.md has a 69 UNAVAILABLE row in the crewkit table that names the --json exception
+not ok 34 docs/settings.md documents owner_api.url, owner_api.token_file (0600) and owner_api.walled; docs/json.md the owner object

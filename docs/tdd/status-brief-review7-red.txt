@@ -1,0 +1,26 @@
+RED run for the fixes to tools/status-brief.py after the seventh review: a pattern that can match from
+every position (`.*term.*`, `\S*term\S*`) was refused after 40 rounds, and the grep environment
+variables are checked with a wrapper grep. Command: bats tests/status-brief.bats, with the new tests
+added and the tool not yet changed.
+
+# RED fix2 try 2, head 308598adb102 + uncommitted bats 40919bdfa4db
+1..145
+
+145 tests ran: 142 earlier tests passed; of the 3 new tests, 143 passed at once (it pins behaviour the
+tool already has and kills the GREP_COLOR / GREP_COLORS mutants, and GREP_OPTIONS on GNU hosts), and
+144 and 145 failed.
+
+not ok 144 a pattern that can match from every position, like .*term.*, redacts a long line instead of refusing
+# (from function `redacts_to' in file tests/status-brief.bats, line 801,
+#  in test file tests/status-brief.bats, line 1920)
+#   `redacts_to '.*zq.*' "$line" '[redacted]'' failed
+# .*zq.* on aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaazq: exit 2: status-brief: denylist: too many overlapping matches
+not ok 145 \S*term\S* on a long path-like token redacts the whole token
+# (from function `redacts_to' in file tests/status-brief.bats, line 801,
+#  in test file tests/status-brief.bats, line 1927)
+#   `redacts_to '\S*zq\S*' "see $tok for details" 'see [redacted] for details'' failed
+# \S*zq\S* on see /srv/x/aa/bb/cc/dd/ee/ff/gg/hh/ii/jj/kk/ll/mm/nn/zq-file for details: exit 2: status-brief: denylist: too many overlapping matches
+
+Summary: 2 of 145 fail (144, 145); rc=1.
+
+After the fixes: 146 of 146 passed (one more test was added for mutation survivors).

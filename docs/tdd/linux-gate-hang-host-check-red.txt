@@ -1,0 +1,5 @@
+RED for the linux-gate bash32 hang test's host check (issue 58), 2026-12-06T19:36:44Z, bats v1.14.0 on macOS:
+not ok 1 host_quiet_after_hang: git and tar records that interleave after the hang still count as host work
+#   `[ "$status" -ne 0 ]' failed
+ok 2 bash32: a hung check's container is killed by its name (by the timeout path too), a timeout line, nothing after it starts
+Cause: a test bug. The host git and tar stubs append each record's name, arguments and newline separately. With the early return dropped, the gate runs git and two tars at once after the timeout, and their pieces can interleave (for example "gittartar ls-files -z"). The check only matches "tar" or "git ... ls-files" at the start of a line, so it misses them, and the mutant "bash32 early return after a timeout dropped" survived once in CI.
