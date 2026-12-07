@@ -1411,3 +1411,169 @@ all_releases() {
   [ "$status" -eq 3 ]
   [[ $output == *"finish with: ./install.sh --yes --only memsync -- <bootstrap flags>"* ]]
 }
+
+# The closing line (issue 36)
+
+@test "closing line: a dry run of every step ends with 'dry run: N steps planned (...), nothing changed, exit 0'" {
+  memsync_release v0.1.0
+  run_install
+  [ "$status" -eq 0 ]
+  local re='^dry run: [0-9]+ steps planned \(.*\), nothing changed, exit 0$'
+  [[ ${lines[${#lines[@]}-1]} =~ $re ]]
+  [[ ${lines[${#lines[@]}-1]} == *"(bitc, gitleaks, memsync, herdr, rtk, plugins, cli)"* ]]
+}
+
+@test "closing line: a dry run of one step names it" {
+  run_install --only cli
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "dry run: 1 steps planned (cli), nothing changed, exit 0" ]
+}
+
+@test "closing line: a real run that finishes ends with done and its steps, on stdout" {
+  bats_require_minimum_version 1.5.0
+  memsync_release v0.1.0
+  run --separate-stderr "$TREE/install.sh" --yes --only memsync -- --host h1
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (memsync), exit 0" ]
+}
+
+# install.sh accepts --only more than once, and runs the steps in the order given.
+@test "closing line: two steps run are named in run order" {
+  run_install --yes --only plugins --only cli
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 2 steps run (plugins, cli), exit 0" ]
+}
+
+@test "closing line: a pause for want of bootstrap flags ends with 'paused: the memsync step, exit 3' on stderr" {
+  bats_require_minimum_version 1.5.0
+  memsync_release v0.1.0
+  run --separate-stderr "$TREE/install.sh" --yes --only memsync
+  [ "$status" -eq 3 ]
+  [[ ${stderr_lines[${#stderr_lines[@]}-2]} == "install.sh: paused at the memsync step"* ]]
+  [ "${stderr_lines[${#stderr_lines[@]}-1]}" = "paused: the memsync step, exit 3" ]
+}
+
+@test "closing line: bootstrap's own pause ends with 'paused: the memsync step (its bootstrap), exit 3'" {
+  memsync_release v0.1.0 3
+  run_install --yes --only memsync -- --host h1
+  [ "$status" -eq 3 ]
+  [ "${lines[${#lines[@]}-1]}" = "paused: the memsync step (its bootstrap), exit 3" ]
+}
+
+@test "closing line: a failed step ends with 'failed: the <step> step, exit 1' on stderr, after die's message" {
+  bats_require_minimum_version 1.5.0
+  memsync_release v0.1.0
+  printf '%s  claude-utils-v0.1.0-linux-amd64.tar.gz\n' "$(hex64 2)" > "$FIXTURES/SHA256SUMS"
+  run --separate-stderr "$TREE/install.sh" --yes --only memsync -- --host h1
+  [ "$status" -eq 1 ]
+  [ "${stderr_lines[${#stderr_lines[@]}-1]}" = "failed: the memsync step, exit 1" ]
+  [[ ${stderr_lines[${#stderr_lines[@]}-2]} == "install.sh: "* ]]
+}
+
+@test "closing line: a step whose own command fails (not a die) ends with failed and exit 1" {
+  printf '#!/usr/bin/env bash\necho "claude $*" >> "$CALLS"\nexit 3\n' > "$BATS_TEST_TMPDIR/stubs/claude"
+  run_install --yes --only plugins
+  [ "$status" -eq 1 ]
+  [ "${lines[${#lines[@]}-1]}" = "failed: the plugins step, exit 1" ]
+}
+
+@test "closing line: a dry run that fails ends with failed" {
+  old_bash 3.2
+  run_install --only cli
+  [ "$status" -eq 1 ]
+  [ "${lines[${#lines[@]}-1]}" = "failed: the cli step, exit 1" ]
+}
+
+# work_tmp: a mktemp on PATH whose "mktemp -d" (no other arguments) makes its directory under
+# $BATS_TEST_TMPDIR/work and records "mktemp-d DIR" in $CALLS; any other call goes to the real mktemp.
+# (macOS's mktemp -d ignores TMPDIR, so TMPDIR cannot watch install.sh's work directory.)
+work_tmp() {
+  mkdir -p "$BATS_TEST_TMPDIR/work"
+  local real; real=$(command -v mktemp)
+  printf '#!/bin/sh\nif [ "$#" -eq 1 ] && [ "$1" = -d ]; then\n  d=%q/d.$$\n  mkdir "$d" || exit 1\n  echo "mktemp-d $d" >> "$CALLS"\n  printf '"'"'%%s\\n'"'"' "$d"\n  exit 0\nfi\nexec %q "$@"\n' \
+    "$BATS_TEST_TMPDIR/work" "$real" > "$BATS_TEST_TMPDIR/stubs/mktemp"
+  chmod +x "$BATS_TEST_TMPDIR/stubs/mktemp"
+}
+
+@test "closing line: a failure still removes the work directory" {
+  memsync_release v0.1.0
+  printf '%s  claude-utils-v0.1.0-linux-amd64.tar.gz\n' "$(hex64 2)" > "$FIXTURES/SHA256SUMS"
+  work_tmp
+  run_install --yes --only memsync -- --host h1
+  [ "$status" -eq 1 ]
+  [ "${lines[${#lines[@]}-1]}" = "failed: the memsync step, exit 1" ]
+  grep -q '^mktemp-d ' "$CALLS"
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/work")" ]
+}
+
+@test "closing line: the work directory is removed after a run that finishes, a dry run and a pause" {
+  local dir
+  memsync_release v0.1.0
+  work_tmp
+
+  : > "$CALLS"
+  run_install --yes --only memsync -- --host h1
+  [ "$status" -eq 0 ]
+  grep -q '^mktemp-d ' "$CALLS"
+  dir=$(sed -n 's/^mktemp-d //p' "$CALLS" | head -n 1)
+  grep -q "^bootstrap --prebuilt-dir $dir/" "$CALLS"
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/work")" ]
+
+  : > "$CALLS"
+  run_install
+  [ "$status" -eq 0 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/work")" ]
+
+  : > "$CALLS"
+  run_install --yes --only memsync
+  [ "$status" -eq 3 ]
+  grep -q '^mktemp-d ' "$CALLS"
+  grep -q '^curl' "$CALLS"
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/work")" ]
+}
+
+# signal_bootstrap SIG: rewrite the packed fixture bootstrap so it sends SIG to its parent
+# (install.sh itself, since step_memsync runs it directly), waits, and exits 0; then repack.
+signal_bootstrap() {
+  local top=claude-utils-v0.1.0-linux-amd64 stage="$BATS_TEST_TMPDIR/stage-memsync"
+  printf '#!/bin/sh\nkill -%s "$PPID"\nsleep 1\nexit 0\n' "$1" > "$stage/$top/scripts/bootstrap.sh"
+  chmod +x "$stage/$top/scripts/bootstrap.sh"
+  tar -czf "$FIXTURES/$top.tar.gz" -C "$stage" "$top"
+  republish "$top.tar.gz"
+}
+
+@test "closing line: an interrupt (INT) ends with exit 130 and says so" {
+  memsync_release v0.1.0
+  signal_bootstrap INT
+  work_tmp
+  run_install --yes --only memsync -- --host h1
+  [ "$status" -eq 130 ]
+  [ "${lines[${#lines[@]}-1]}" = "interrupted: the memsync step (SIGINT), exit 130" ]
+  grep -q '^mktemp-d ' "$CALLS"
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/work")" ]
+}
+
+@test "closing line: a TERM ends with exit 143 and says so" {
+  memsync_release v0.1.0
+  signal_bootstrap TERM
+  work_tmp
+  run_install --yes --only memsync -- --host h1
+  [ "$status" -eq 143 ]
+  [ "${lines[${#lines[@]}-1]}" = "interrupted: the memsync step (SIGTERM), exit 143" ]
+  grep -q '^mktemp-d ' "$CALLS"
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/work")" ]
+}
+
+@test "closing line: usage and --help print none" {
+  local l
+  run_install --bogus
+  [ "$status" -eq 64 ]
+  for l in "${lines[@]}"; do
+    case $l in done:*|"dry run:"*|paused:*|failed:*) return 1 ;; esac
+  done
+  run_install --help
+  [ "$status" -eq 0 ]
+  for l in "${lines[@]}"; do
+    case $l in done:*|"dry run:"*|paused:*|failed:*) return 1 ;; esac
+  done
+}
