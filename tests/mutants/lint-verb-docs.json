@@ -1,0 +1,80 @@
+{
+  "target": "tools/lint-skills.py",
+  "suite": [
+    "bash",
+    "-c",
+    "git init -q . && python3 -m unittest tests.test_lint_verb_docs"
+  ],
+  "mutants": [
+    {
+      "name": "the lint skips the check",
+      "old": "    check_verb_docs()\n    check_links()",
+      "new": "    check_links()"
+    },
+    {
+      "name": "the first script is not checked",
+      "old": "    for script in scripts:",
+      "new": "    for script in scripts[1:]:"
+    },
+    {
+      "name": "the last script is not checked",
+      "old": "    for script in scripts:",
+      "new": "    for script in scripts[:-1]:"
+    },
+    {
+      "name": "a named script is exempt",
+      "old": "glob(\"crewkit-*\") if f.is_file())",
+      "new": "glob(\"crewkit-*\") if f.is_file() and f.name != \"crewkit-zzz\")"
+    },
+    {
+      "name": "a directory counts as a verb",
+      "old": "glob(\"crewkit-*\") if f.is_file())",
+      "new": "glob(\"crewkit-*\"))"
+    },
+    {
+      "name": "a group verb is named without its space",
+      "old": "if first in groups and rest:",
+      "new": "if False:"
+    },
+    {
+      "name": "the groups are a fixed list, not read from bin/crewkit",
+      "old": "    groups = found.group(1).split(\"|\")\n",
+      "new": "    groups = [\"registry\", \"node\", \"holder\", \"owner\"]\n"
+    },
+    {
+      "name": "a dispatcher with no group line passes",
+      "old": "        err(dispatcher, \"no group line (`a|b)` before `script=$script-$2`) to read the verb groups from\")\n        return\n",
+      "new": "        return\n"
+    },
+    {
+      "name": "an unreachable hyphenated script passes as a one-word verb",
+      "old": "        elif rest:\n",
+      "new": "        elif False:\n"
+    },
+    {
+      "name": "a missing verb doc passes",
+      "old": "    if not doc.exists():\n",
+      "new": "    if False:\n"
+    },
+    {
+      "name": "an entry for a longer word counts",
+      "old": "r\"(?:[ `]|$)\"",
+      "new": "r\"\""
+    },
+    {
+      "name": "an entry outside the verb list counts",
+      "old": "(.*?)(?=^## |\\Z)\"",
+      "new": "(.*)\""
+    },
+    {
+      "name": "a script may say it is added later",
+      "old": "        elif any(\"added by a later change\" in line for line in lines):",
+      "new": "        elif False:"
+    },
+    {
+      "name": "a missing verb list passes",
+      "old": "        err(doc, \"no `## Verbs` list; every libexec/crewkit-* script needs an entry in it\")\n",
+      "new": "        pass\n"
+    }
+  ]
+}
