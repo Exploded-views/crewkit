@@ -209,6 +209,13 @@ between.
 | 1 | A step failed. Nothing after it ran. A failing command never leaks its own exit code. |
 | 64 | Usage error (the codes are shared by every crewkit script; see [exit-codes.md](exit-codes.md)). |
 | 3 | Paused: claude-memsync's bootstrap needs a human. Do what it says, then re-run. |
+| 130 | Interrupted (SIGINT). The work directory is removed first. |
+| 143 | Stopped (SIGTERM). The work directory is removed first. |
+
+Every run that gets past its options ends with one closing line: `done: N steps run (...), exit 0`,
+`dry run: N steps planned (...), nothing changed, exit 0`, `paused: the S step, exit 3`,
+`failed: the S step, exit 1` or `interrupted: the S step (SIGINT|SIGTERM), exit 130|143`. Done and
+dry run go to stdout, the others to stderr. Usage errors (64) and `--help` print none.
 
 ## Cloud sessions and containers
 
