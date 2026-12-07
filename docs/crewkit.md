@@ -17,7 +17,7 @@ groups. The command needs bash 4.4 or newer (on macOS: `brew install bash`).
 - `crewkit status [NODE] [--json]`: one row per node, from the registry and each node's own report ([see below](#status)).
 - `crewkit open`: (added by a later change)
 - `crewkit ask`: (added by a later change)
-- `crewkit doctor`: check this node's install, one line per check (`ok`, `warn` or `FAIL`); exit 0 when no check is a FAIL (warns are allowed), 1 when at least one is, 64 for an argument (it takes none yet). Reads only, changes nothing. The checks and their order are listed at the top of `libexec/crewkit-doctor`.
+- `crewkit doctor`: check this node's install, one line per check (`ok`, `warn` or `FAIL`); exit 1 if any check is a FAIL. Reads only, changes nothing. The checks and their order are listed at the top of `libexec/crewkit-doctor`.
 - `crewkit outbox add ID --owner yes|no "ONE LINE"`: record an item in this node's outbox and send the holder a pointer to it (see below).
 - `crewkit owner send --notify-entry ENTRY [--rule R --level L [--note W]]`: push one owner-notify item through `yo-human notify` and print one line for mc-notify ([see below](#owner-send)).
 - `crewkit holder tokens NODE --base-url URL`: on the hub, make the node's write-only ntfy user and token (see below).
