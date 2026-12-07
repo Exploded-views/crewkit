@@ -322,10 +322,14 @@ u_escape_files() {
     "echo -ne ${dq}a${b}u202e$dq" \
     "echo -n -e ${q}x$q ${q}${b}u00e9$q" \
     "out=$d(echo -e ${q}${b}u200b$q)" \
-    "true && echo -E -e ${q}${b}u00e9$q" > "$f"
+    "true && echo -E -e ${q}${b}u00e9$q" \
+    "printf ${q}%b${b}n$q ${b}" \
+    "  ${q}${b}u00e9$q" \
+    "echo -e ${b}" \
+    "  ${dq}a${b}U0001F600$dq" > "$f"
   run u_escapes "$f"
   [ "$status" -eq 0 ]
-  for n in 1 2 3 4 5 6 7 8; do want+="$f:$n"$'\n'; done
+  for n in 1 2 3 4 5 6 7 8 10 12; do want+="$f:$n"$'\n'; done
   [ "$(printf '%s\n' "$output" | cut -d: -f1,2)" = "${want%$'\n'}" ]
 }
 
