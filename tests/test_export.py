@@ -926,6 +926,14 @@ class Export(unittest.TestCase):
     def test_a_link_to_a_non_public_repo_is_refused_in_tests_too(self):
         self.refused({"tests/x.bats": "U=https://github" ".com/someone/secret-thing/issues/1\n"}, "tests/x.bats:1")
 
+    def test_the_refusal_of_a_link_names_other_repos_as_the_usual_fix(self):
+        # A contributor whose fixture uses a placeholder repo needs to know the usual fix: a pair
+        # already on OTHER_REPOS, or one added there. The drop region stays named as the other route.
+        out = self.refused({"lib/x.sh": f"one\n# https://github.com/{self.HOMELESS}/{self.HOMELESS}/issues/1\n"}, "lib/x.sh:2")
+        self.assertIn("links to a repo that isn't public", out)
+        self.assertIn("OTHER_REPOS", out)
+        self.assertIn("export:drop", out)
+
     def test_the_fictional_example_repos_of_the_tests_are_fine(self):
         r, _ = export(repo({"tests/x.bats": "\n".join(
             f"U=https://github.com/{p}/pull/3" for p in
