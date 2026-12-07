@@ -1574,11 +1574,33 @@ class PrivateRepos(unittest.TestCase):
         self.assertIn("gh repo list ORG --visibility private --limit 1000 --json name --jq '.[].name'", doc)
 
 
+# One character of the old CLASS_TRIGGER's alternation, ([ \t]|[^ -~]), with no quantifier.
+OLD_CHAR = re.compile(r"[ \t]|[^ -~]")
+
+
+def old_class_trigger(text):
+    """True when the old CLASS_TRIGGER, #([ \t]|[^ -~])*[cC][lL][aA][sS][sS]([ \t]|[^ -~])*=, would find a match in text.
+    #, = and the letters of class are not in the alternation, so each run of it has one reading: skip it whole."""
+    def skip(i):
+        while i < len(text) and OLD_CHAR.fullmatch(text[i]):
+            i += 1
+        return i
+
+    for at, c in enumerate(text):
+        if c != "#":
+            continue
+        i = skip(at + 1)
+        if all(i + k < len(text) and text[i + k] in (ch, ch.upper()) for k, ch in enumerate("class")):
+            j = skip(i + 5)
+            if j < len(text) and text[j] == "=":
+                return True
+    return False
+
+
 class ClassTriggerDoesNotBacktrack(unittest.TestCase):
     """CLASS_TRIGGER was #([ \\t]|[^ -~])*class([ \\t]|[^ -~])*=: a tab matched both alternatives, so a long
     run of tabs backtracked exponentially. It is one character class now, [^!-~] (everything but the
-    printable ASCII that is not a space)."""
-    OLD = re.compile(r"#([ \t]|[^ -~])*[cC][lL][aA][sS][sS]([ \t]|[^ -~])*=")
+    printable ASCII that is not a space). The old pattern is kept as old_class_trigger and OLD_CHAR, which read it without a quantifier."""
 
     def timed(self, text):
         mod = load_export()
@@ -1613,8 +1635,21 @@ class ClassTriggerDoesNotBacktrack(unittest.TestCase):
             c = chr(cp)
             for text in ("#" + c + "class=", "#class" + c + "=", "#" + c + "CLaSS" + c + "=", "#" + c + "class",
                          "x" + c + "#class=", "#" + c + c + "class=" + c, "#class" + c + "x="):
-                self.assertEqual(bool(mod.CLASS_TRIGGER.search(text)), bool(self.OLD.search(text)),
+                self.assertEqual(bool(mod.CLASS_TRIGGER.search(text)), old_class_trigger(text),
                                  (hex(cp), text))
+
+    def test_the_old_alternation_is_the_new_class_on_every_code_point(self):
+        new = re.compile(r"[^!-~]")
+        for cp in range(0x110000):
+            c = chr(cp)
+            self.assertEqual(bool(OLD_CHAR.fullmatch(c)), bool(new.fullmatch(c)), hex(cp))
+
+    def test_the_old_reference_is_fast_on_a_long_run_of_tabs(self):
+        started = time.monotonic()
+        self.assertFalse(old_class_trigger("#" + "\t" * 50000 + "CLASS" + "\t" * 50000 + "x"))
+        self.assertTrue(old_class_trigger("T #" + "\t" * 50000 + "CLASS" + "\t" * 50000 + "=x"))
+        self.assertFalse(old_class_trigger("#" + "\t" * 50000 + "x"))
+        self.assertLess(time.monotonic() - started, 2.0)
 
 
 class DevProcessDocIsExportIgnored(unittest.TestCase):
