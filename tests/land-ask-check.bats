@@ -1226,3 +1226,19 @@ beside() { printf 'Head: %s\n%s Head: %s\n\nVerdict: MERGE' "$SHA" "$1" "$2"; }
 @test "a comment holding a numbered head line fails" {
   expect 1 "$(printf 'Head: %s\n<!--\n1. Head: %s\n-->\n\nVerdict: MERGE' "$SHA" "$OTHER")"
 }
+
+# ---- review round 7: a bare CR is a line break; a BOM before a line-1 bullet ----
+
+@test "a head line after a bare CR naming another sha fails" {
+  expect 1 "$(printf 'Head: %s\n\nnote\rHead: %s\n\nVerdict: MERGE' "$SHA" "$OTHER")"
+}
+@test "a list-item head line after a bare CR fails" {
+  expect 1 "$(printf 'Head: %s\n\nnote\r- Head: %s\n\nVerdict: MERGE' "$SHA" "$OTHER")"
+}
+@test "a * bullet head line behind a BOM on line 1 fails" {
+  expect 1 "$(printf '\xef\xbb\xbf* Head: %s\n\nVerdict: MERGE' "$SHA")"
+}
+@test "a * bullet approval behind a BOM on line 1 fails" {
+  expect 1 "$(printf '\xef\xbb\xbf* Verdict: MERGE\nHead: %s' "$SHA")"
+}
+@test "CRLF lines with a final bare CR pass" { expect 0 "$(printf 'Head: %s\r\n\r\nVerdict: MERGE\r' "$SHA")"; }
