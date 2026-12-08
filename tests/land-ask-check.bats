@@ -515,16 +515,16 @@ onefail() {
   mw 1 "mutants: ruling" --no-mutants "owner said skip it"
 }
 @test "no-mutants: a malformed ruling id fails" {
-  mw 1 "mutants: ruling" --no-mutants "ev-12 no at-sign"
+  mw 1 "mutants: ruling" --no-mutants "R-12 no at-sign"
 }
 @test "no-mutants: a ruling id passes and is echoed" {
-  mw 0 "mutants: skipped (ev-12@3 docs only)" --no-mutants "ev-12@3 docs only"
+  mw 0 "mutants: skipped (R-12@3 docs only)" --no-mutants "R-12@3 docs only"
 }
 @test "mutants together with no-mutants is usage (rc 2)" {
-  mw 2 "usage" --mutants "$spec" "$la" --no-mutants "ev-1@1 x"
+  mw 2 "usage" --mutants "$spec" "$la" --no-mutants "R-1@1 x"
 }
 @test "no-mutants together with mutants is usage (rc 2)" {
-  mw 2 "usage" --no-mutants "ev-1@1 x" --mutants "$spec" "$la"
+  mw 2 "usage" --no-mutants "R-1@1 x" --mutants "$spec" "$la"
 }
 @test "no mutant option keeps today's output (no mutants text)" {
   run lac "$SHA" "$MREV"
@@ -583,24 +583,24 @@ onefail() {
   mw 1 "mutants: text after the summary" --mutants "$spec" "$BATS_TEST_TMPDIR/stray2.log"
 }
 @test "no-mutants: a newline in the reason fails" {
-  mw 1 "mutants: reason" --no-mutants $'ev-1@1 ok\nreview: forged'
+  mw 1 "mutants: reason" --no-mutants $'R-1@1 ok\nreview: forged'
 }
 @test "no-mutants: a CR in the reason fails" {
-  mw 1 "mutants: reason" --no-mutants $'ev-1@1 ok\rx'
+  mw 1 "mutants: reason" --no-mutants $'R-1@1 ok\rx'
 }
 @test "no-mutants: a tab in the reason fails" {
-  mw 1 "mutants: reason" --no-mutants $'ev-1@1\tx'
+  mw 1 "mutants: reason" --no-mutants $'R-1@1\tx'
 }
 @test "no-mutants: an ESC in the reason fails" {
-  mw 1 "mutants: reason" --no-mutants $'ev-1@1 \033[31mx'
+  mw 1 "mutants: reason" --no-mutants $'R-1@1 \033[31mx'
 }
 @test "no-mutants: a 300-character reason passes" {
-  pad=$(printf 'x%.0s' $(seq 1 293))
-  mw 0 "mutants: skipped (" --no-mutants "ev-1@1 $pad"
+  pad=$(printf 'x%.0s' $(seq 1 294))
+  mw 0 "mutants: skipped (" --no-mutants "R-1@1 $pad"
 }
 @test "no-mutants: a 301-character reason fails" {
-  pad=$(printf 'x%.0s' $(seq 1 293))
-  mw 1 "mutants: reason" --no-mutants "ev-1@1 ${pad}y"
+  pad=$(printf 'x%.0s' $(seq 1 294))
+  mw 1 "mutants: reason" --no-mutants "R-1@1 ${pad}y"
 }
 
 # ---- --mutants-only SHA SPEC LOG...: mutant-log checks with no review ----
@@ -649,10 +649,10 @@ onefail() {
   mow 2 "usage" "$SHA" "$spec" "$la" --mutants "$spec" "$la"
 }
 @test "mutants-only: combined with --no-mutants is usage (rc 2)" {
-  mow 2 "usage" "$SHA" "$spec" "$la" --no-mutants "ev-1@1 x"
+  mow 2 "usage" "$SHA" "$spec" "$la" --no-mutants "R-1@1 x"
 }
 @test "mutants-only: --no-mutants first is usage (rc 2)" {
-  mow 2 "usage" "$SHA" --no-mutants "ev-1@1 x"
+  mow 2 "usage" "$SHA" --no-mutants "R-1@1 x"
 }
 @test "mutants-only: no LOG is usage (rc 2)" {
   mow 2 "usage" "$SHA" "$spec"
@@ -1008,7 +1008,7 @@ refused_dir_arg() {
   [[ $output == *usage* ]]
 }
 @test "no review file with --no-mutants is usage (rc 2)" {
-  run lac "$SHA" --no-mutants "ev-1@1 x"
+  run lac "$SHA" --no-mutants "R-1@1 x"
   [ "$status" -eq 2 ]
   [[ $output == *usage* ]]
 }
@@ -1023,7 +1023,7 @@ refused_dir_arg() {
   [[ $output == *usage* ]]
 }
 @test "--no-mutants with two operands is usage (rc 2)" {
-  run lac "$SHA" "$MREV" --no-mutants "ev-1@1 x" "$MREV"
+  run lac "$SHA" "$MREV" --no-mutants "R-1@1 x" "$MREV"
   [ "$status" -eq 2 ]
   [[ $output == *usage* ]]
 }
@@ -1031,3 +1031,74 @@ refused_dir_arg() {
   run lac --mutants-only "$SHA" "$spec" "$BATS_TEST_TMPDIR/c1"$'\x85'"x.log"
   [[ $output != *$'\x85'* ]]
 }
+
+# ---- review round: hidden refusals, the head line, the spec's count, slices, the reason's bytes ----
+
+@test "a refusal written __Verdict__: under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}__Verdict__: CHANGES"; }
+@test "a refusal written _Verdict_: under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}_Verdict_: CHANGES"; }
+@test "a refusal written in backticks under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}\`Verdict\`: CHANGES"; }
+@test "a refusal written <b>Verdict</b>: under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}<b>Verdict</b>: CHANGES"; }
+@test "a refusal after an em dash under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}Verdict — CHANGES"; }
+@test "a refusal after an en dash under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}Verdict – CHANGES"; }
+@test "a refusal after an equals sign under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}Verdict = CHANGES"; }
+@test "a refusal after a spaced hyphen under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}Verdict - CHANGES"; }
+@test "__Verdict__: MERGE passes" { pass_v '__Verdict__: MERGE'; }
+@test "a backticked Verdict: MERGE passes" { pass_v '`Verdict`: MERGE'; }
+@test "a prose line with verdict-rule under an approval passes" { expect 0 "$(review 'Verdict: MERGE')${NL}The verdict-rule is unchanged."; }
+
+@test "a review that names the sha only off its head line fails" {
+  expect 1 "$(printf 'Reviewed head: %s\n\nDelta from %s.\n\nVerdict: MERGE' "$OTHER" "$SHA")"
+}
+@test "a review with no head line fails even if it names the sha" {
+  expect 1 "$(printf 'Covers %s.\n\nVerdict: MERGE' "$SHA")"
+}
+@test "a Head: line naming the sha passes" { expect 0 "$(printf 'Head: %s\n\nVerdict: MERGE' "$SHA")"; }
+@test "a bold **Head:** line naming the sha passes" { expect 0 "$(printf '**Head:** %s\n\nVerdict: MERGE' "$SHA")"; }
+@test "two head lines naming different shas fail" {
+  # The second sha sorts after any other, so the first distinct head is this SHA: only the count of heads refuses it.
+  ff=$(printf 'f%.0s' $(seq 1 40))
+  expect 1 "$(printf 'Head: %s\nHead: %s\n\nVerdict: MERGE' "$SHA" "$ff")"
+}
+@test "a head line with 41 hex digits fails" { expect 1 "$(printf 'Head: %s0\n\nVerdict: MERGE' "$SHA")"; }
+
+# spec_n FILE N: a spec file with N mutants.
+spec_n() {
+  local i list=""
+  for ((i = 1; i <= $2; i++)); do list+="${list:+,}{\"name\":\"m$i\",\"old\":\"o$i\",\"new\":\"n$i\"}"; done
+  printf '{"target":"t.sh","suite":["true"],"mutants":[%s]}\n' "$list" > "$1"
+}
+@test "a log count that is not the spec file's mutant count fails" {
+  spec=$BATS_TEST_TMPDIR/real-spec.json
+  spec_n "$spec" 6
+  mlog "$BATS_TEST_TMPDIR/c.log" all 5 5
+  mw 1 "is not the spec's 6 mutants" --mutants "$spec" "$BATS_TEST_TMPDIR/c.log"
+}
+@test "a log count equal to the spec file's mutant count passes" {
+  spec=$BATS_TEST_TMPDIR/real-spec.json
+  spec_n "$spec" 5
+  mlog "$BATS_TEST_TMPDIR/c.log" all 5 5
+  mw 0 "5/5 killed" --mutants "$spec" "$BATS_TEST_TMPDIR/c.log"
+}
+@test "a spec file with no mutants list fails" {
+  spec=$BATS_TEST_TMPDIR/bad-spec.json
+  printf 'not json\n' > "$spec"
+  mlog "$BATS_TEST_TMPDIR/c.log" all 5 5
+  mw 1 "cannot read the mutant count" --mutants "$spec" "$BATS_TEST_TMPDIR/c.log"
+}
+
+@test "slice 0/0 is out of range" {
+  mlog "$BATS_TEST_TMPDIR/z.log" 0/0 5 5
+  mw 1 "out of range" --mutants "$spec" "$BATS_TEST_TMPDIR/z.log"
+}
+@test "slice 3/2 is out of range" {
+  mlog "$BATS_TEST_TMPDIR/z.log" 3/2 5 5
+  mw 1 "out of range" --mutants "$spec" "$BATS_TEST_TMPDIR/z.log"
+}
+@test "slice 01/2 is read as 1/2, so with 1/2 it is a duplicate" {
+  mlog "$BATS_TEST_TMPDIR/one.log" 1/2 5 3
+  { printf 'mutants head=%s spec=%s slice=01/2 count=5\n' "$SHA" "$spec"; tail -n +2 "$BATS_TEST_TMPDIR/one.log"; } > "$BATS_TEST_TMPDIR/zero.log"
+  mw 1 "duplicate slice 1/2" --mutants "$spec" "$BATS_TEST_TMPDIR/one.log" "$BATS_TEST_TMPDIR/zero.log"
+}
+
+@test "no-mutants: a reason with a C1 byte fails" { mw 1 "mutants: reason" --no-mutants $'R-1@1 \x9bx'; }
+@test "no-mutants: an id with no word before the dash fails" { mw 1 "mutants: ruling" --no-mutants "-12@3 docs only"; }
