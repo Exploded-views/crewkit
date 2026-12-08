@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # land-ask-check.sh SHA REVIEW...: before a land ask, each named review file must exist (a path, or a bare name that
-# resolves under $LAND_ASK_REVIEWS_DIR), have exactly one distinct "Verdict:" text and it approving, and name the full
-# 40-hex SHA it covers on its head line ("Head: <sha>" or "Reviewed head: <sha>"; every head line must name that SHA).
-# Every line containing "verdict" then a separator (":", "=", an em or en dash, or a hyphen and a space; spaces before it
-# are fine) anywhere counts (quoted, fenced, "Overall Verdict:" too), read after "*", "_", backticks, CR and HTML tags
-# are removed; each is reduced to its text after the separator. A passing line looks like exactly this,
-# in any case, with the text trimmed: Verdict: WORD, where WORD is APPROVE, APPROVED, SAFE or MERGE,
-# optionally followed by WITH NITS (a space or a hyphen before each word), optionally followed by "." or "!". Nothing
-# else may follow: no parenthetical, no comment. SAFE-WITH-NITS fits. Refusal terms anywhere on a line fail it
-# even so: CHANGES, UNSAFE, BLOCK, REJECT, "?", NOT READY, and the words FIX, FIXES, NO,
-# NOT, NEVER, DONT, DON'T, HOLD, YET. MERGE and FIX are the words an independent review writes:
-# "Verdict: MERGE" to approve and "Verdict: FIX: <blocking items>" to refuse. Two different texts fail. Prints the
-# evidence line; exit 1 if any fails.
+# resolves under $LAND_ASK_REVIEWS_DIR), name the full 40-hex SHA it covers on its head line ("Head: <sha>" or
+# "Reviewed head: <sha>"; every head line must name that SHA), and approve. The file is read with "*", "_", backticks
+# and CR removed. The word "verdict" (any case) inside an HTML comment fails the review; then every comment is removed,
+# across lines. After that the word may appear ONLY on strict approval lines (an allow-list, fail closed): every line
+# holding the word (any suffix, HTML tags kept when the word is looked for) must, with its HTML tags removed, read
+# exactly: optional leading spaces, ">" or "-"; an optional "Overall " or "Final "; the word; a separator (":", "=", an
+# em or en dash, or a hyphen and a space; spaces before it are fine); then APPROVE, APPROVED, SAFE or MERGE, optionally
+# WITH NITS (a space or a hyphen before each word), optionally "." or "!", and optionally the head's own 40-hex SHA;
+# nothing else. Any other line holding the word fails the review: prose, a "## Verdict" heading, a table cell, a
+# summary tag, an attribute, a refusal such as "Verdict: FIX: <blocking items>". There must be at least one strict
+# line, and all of them must carry the same approval. Prints the evidence line; exit 1 if any fails.
 #
 # Review files: a REVIEW that is an existing file is read as given. Any other REVIEW is a bare name and resolves under
 # the directory in the environment variable LAND_ASK_REVIEWS_DIR. When that variable is unset or empty, a bare name is
@@ -253,12 +252,10 @@ if ((havemut && !pathbad)); then
   fi
   ((mfail)) && fail=1
 fi
-# refuse: any of these anywhere refuses. It drives the separator-free guard below: a refusal term after the word
-# "verdict" on any line fails the review, whatever separator or markup comes between. In the strict parse it is
-# redundant with tail, which no refusing text fits.
-refuse=$'CHANGES|UNSAFE|BLOCK|REJECT|\\?|NOT[ -]READY|(^|[^A-Z])(FIX|FIXES|NO|NOT|NEVER|DONT|DON\'T|HOLD|YET)([^A-Z]|$)'
-# tail: the whole text must be this: an approving word, optional WITH NITS, optional . or !. Nothing else, no parenthetical.
-tail='^(APPROVED|APPROVE|SAFE|MERGE)([ -]WITH[ -]NITS)?[.!]?$'
+# strict: the only form a line holding the word "verdict" may take (matched with nocasematch, after HTML tags are
+# removed). Group 4 is the approval (an approving word, optional WITH NITS, optional . or !); group 8 is an optional
+# 40-hex SHA, which must be the head's.
+strict='^[[:space:]>-]*((overall|final)[[:space:]]+)?verdict[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*((approved|approve|safe|merge)([ -]with[ -]nits)?[.!]?)([[:space:]]+([0-9a-f]{40}))?[[:space:]]*$'
 for r in "${reviews[@]}"; do
   # A review's base name is printed on the evidence line, so it must be plain ASCII (name_ok: a letter or digit first, then
   # letters, digits, ".", "_" and "-": no ";", space, quote, control or non-ASCII character) and must not hold "verdict" in
@@ -288,36 +285,41 @@ for r in "${reviews[@]}"; do
     echo "FAIL: a review path has a control character or a byte in 0x80-0x9f (check LAND_ASK_REVIEWS_DIR)" >&2; fail=1; continue
   fi
   if [[ ! -f $f ]]; then echo "FAIL: $r: no such review file" >&2; fail=1; continue; fi
+  # Read the review once, with "*", "_", backticks and CR removed. The word "verdict" inside an HTML comment fails the
+  # review (a verdict, approving or not, may not sit where a reader cannot see it). Then every HTML comment is removed,
+  # across lines (an unclosed "<!--" hides the rest of the file, as a browser would), before anything else is read.
+  body=$(tr -d '*_`\r' < "$f")
+  cbad=0
+  while [[ $body == *'<!--'* ]]; do
+    pre=${body%%'<!--'*} post=${body#*'<!--'}
+    if [[ $post == *'-->'* ]]; then com=${post%%'-->'*} post=${post#*'-->'}; else com=$post post=""; fi
+    [[ ${com,,} == *verdict* ]] && cbad=1
+    body=$pre$post
+  done
+  if ((cbad)); then echo "FAIL: $r: the word verdict inside an HTML comment" >&2; fail=1; continue; fi
   # The SHA must be on a head line: "Head: <sha>" or "Reviewed head: <sha>", with any separator a verdict line takes
-  # (":", "=", an em or en dash, or a hyphen and a space) (any case; "*", "_", backticks and CR are
-  # removed first; leading spaces or ">" are allowed). Every head line must name the same hex string, and it must be SHA
-  # exactly, so a review of another head that names SHA in a "delta from" or "Base:" line does not cover it.
-  mapfile -t hs < <(tr -d '*_`\r' < "$f" | LC_ALL=C grep -ioE '^[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*[0-9a-f]+' | LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)
+  # (":", "=", an em or en dash, or a hyphen and a space) (any case; leading spaces or ">" are allowed). Every head line
+  # must name the same hex string, and it must be SHA exactly, so a review of another head that names SHA in a
+  # "delta from" or "Base:" line does not cover it.
+  mapfile -t hs < <(printf '%s\n' "$body" | LC_ALL=C grep -ioE '^[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*[0-9a-f]+' | LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)
   if ((${#hs[@]} == 0)); then echo "FAIL: $r: no head line (Head: <40-hex sha>) names $sha" >&2; fail=1; continue; fi
   if ((${#hs[@]} > 1)) || [[ ${hs[0]} != "$sha" ]]; then echo "FAIL: $r: its head line does not name $sha alone" >&2; fail=1; continue; fi
-  # Fail closed: collect every line with "verdict" and a separator anywhere (any case, after removing "*", "_", backticks,
-  # CR and HTML tags, so "**Verdict:**", "__Verdict__:", "`Verdict`:" and "<b>Verdict</b>:" all count, while a
-  # "## Verdict" heading with no separator never matches). Each is reduced to its text after the separator, trimmed.
-  # Fail if there is none, if there are two distinct ones, if any has a refusing term anywhere,
-  # or if the text is not exactly the strict approving tail.
+  # Allow-list, fail closed: every line that holds the word "verdict" (any case, any suffix, HTML tags kept while the
+  # word is looked for) must, with its HTML tags removed, match $strict. Any other line holding the word fails the
+  # review, so a refusal cannot hide on, before or after it. Each strict line adds its approval to vt; a line that is not
+  # strict adds its own text and fails. A SHA on a strict line must be the head's.
   vt=() bad=0
   while IFS= read -r line; do
-    [[ $line =~ [Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue
-    t=${BASH_REMATCH[2]}
-    [[ $t =~ ^[[:space:]_]*(.*[^[:space:]_])?[[:space:]_]*$ ]] && t=${BASH_REMATCH[1]}
-    vt+=("$t")
-    [[ ${t^^} =~ $refuse ]] && bad=1
-    [[ ${t^^} =~ $tail ]] || bad=1
-  done < <(tr -d '*_`\r' < "$f" | LC_ALL=C sed -E 's/<[^>]*>//g' | LC_ALL=C grep -iE 'verdict[[:space:]]*(:|=|—|–|-[[:space:]])')
-  # Separator-free guard: a line holding "verdict" (any case, any suffix; read with "*", "_", backticks and CR removed
-  # and HTML tags KEPT, so a comment or an attribute is read too) fails the review when a refusal term follows "verdict"
-  # on that line, whatever comes between: a table cell, "is", a parenthetical, an escaped or full-width colon, a link.
-  gbad=0
-  while IFS= read -r line; do
-    rest=${line#*[Vv][Ee][Rr][Dd][Ii][Cc][Tt]}
-    [[ ${rest^^} =~ $refuse ]] && gbad=1
-  done < <(tr -d '*_`\r' < "$f" | LC_ALL=C grep -i 'verdict')
-  if ((gbad)); then echo "FAIL: $r: a line has a refusal term after the word verdict" >&2; fail=1; continue; fi
+    t=$(LC_ALL=C sed -E 's/<[^>]*>//g' <<< "$line")
+    shopt -s nocasematch
+    if [[ $t =~ $strict ]]; then
+      vt+=("${BASH_REMATCH[4]}")
+      [[ -z ${BASH_REMATCH[8]} || ${BASH_REMATCH[8],,} == "$sha" ]] || bad=1
+    else
+      vt+=("$t"); bad=1
+    fi
+    shopt -u nocasematch
+  done < <(printf '%s\n' "$body" | LC_ALL=C grep -i 'verdict')
   if ((${#vt[@]} == 0)) || ((bad)) || (($(printf '%s\n' "${vt[@]^^}" | sort -u | wc -l) > 1)); then
     echo "FAIL: $r: verdict text '$(IFS='|'; echo "${vt[*]-none}")' is not a single strict approval" >&2; fail=1; continue
   fi

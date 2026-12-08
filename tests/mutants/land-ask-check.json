@@ -47,51 +47,6 @@
       "new": "if false; then"
     },
     {
-      "name": "verdict word matched case-sensitively",
-      "old": "[Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue",
-      "new": "[Vv]erdict[[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue"
-    },
-    {
-      "name": "no space allowed before the colon",
-      "old": "grep -iE 'verdict[[:space:]]*(:|=|—|–|-[[:space:]])'",
-      "new": "grep -iE 'verdict(:|=|—|–|-[[:space:]])'"
-    },
-    {
-      "name": "stars not stripped from the review",
-      "old": "tr -d '*_`\\r' < \"$f\" | LC_ALL=C sed",
-      "new": "tr -d '_`\\r' < \"$f\" | LC_ALL=C sed"
-    },
-    {
-      "name": "verdict text not trimmed",
-      "old": "[[ $t =~ ^[[:space:]_]*(.*[^[:space:]_])?[[:space:]_]*$ ]] && t=${BASH_REMATCH[1]}",
-      "new": ":"
-    },
-    {
-      "name": "strict approving tail not enforced",
-      "old": "[[ ${t^^} =~ $tail ]] || bad=1",
-      "new": "[[ ${t^^} =~ $tail ]] || :"
-    },
-    {
-      "name": "WITH NITS needs a space or hyphen",
-      "old": "([ -]WITH[ -]NITS)?",
-      "new": "( WITH NITS)?"
-    },
-    {
-      "name": "exclamation mark not allowed after the verdict",
-      "old": "[.!]?$'",
-      "new": "[.]?$'"
-    },
-    {
-      "name": "SAFE is not an approving word",
-      "old": "|SAFE|MERGE)([ -]WITH",
-      "new": "|MERGE)([ -]WITH"
-    },
-    {
-      "name": "APPROVE is not an approving word",
-      "old": "^(APPROVED|APPROVE|SAFE",
-      "new": "^(APPROVED|SAFE"
-    },
-    {
       "name": "a review with no verdict line passes",
       "old": "if ((${#vt[@]} == 0)) ||",
       "new": "if false ||"
@@ -472,21 +427,6 @@
       "new": "; then"
     },
     {
-      "name": "verdict lines after a dash or an equals sign are not read",
-      "old": "[[ $line =~ [Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue",
-      "new": "[[ $line =~ [Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:)(.*) ]] || continue"
-    },
-    {
-      "name": "underscores and backticks kept in verdict lines",
-      "old": "done < <(tr -d '*_`\\r' < \"$f\" | LC_ALL=C sed",
-      "new": "done < <(tr -d '*\\r' < \"$f\" | LC_ALL=C sed"
-    },
-    {
-      "name": "HTML tags kept in verdict lines",
-      "old": " | LC_ALL=C sed -E 's/<[^>]*>//g' | ",
-      "new": " | "
-    },
-    {
       "name": "slice range never checked",
       "old": "if ((10#$hn < 1 || 10#$hk < 1 || 10#$hk > 10#$hn)); then mbad \"slice $hslice out of range\"; continue; fi",
       "new": ":"
@@ -495,26 +435,6 @@
       "name": "slice numbers not normalised",
       "old": "hslice=$((10#$hk))/$((10#$hn)); ",
       "new": ""
-    },
-    {
-      "name": "markup kept in head lines",
-      "old": "mapfile -t hs < <(tr -d '*_`\\r' < \"$f\"",
-      "new": "mapfile -t hs < <(tr -d '\\r' < \"$f\""
-    },
-    {
-      "name": "the separator-free guard never refuses",
-      "old": "[[ ${rest^^} =~ $refuse ]] && gbad=1",
-      "new": ":"
-    },
-    {
-      "name": "the guard's refusal is not reported",
-      "old": "if ((gbad)); then echo",
-      "new": "if false; then echo"
-    },
-    {
-      "name": "the guard reads lines with HTML tags removed",
-      "old": "done < <(tr -d '*_`\\r' < \"$f\" | LC_ALL=C grep -i 'verdict')",
-      "new": "done < <(tr -d '*_`\\r' < \"$f\" | LC_ALL=C sed -E 's/<[^>]*>//g' | LC_ALL=C grep -i 'verdict')"
     },
     {
       "name": "a head label anywhere on a line counts",
@@ -532,14 +452,89 @@
       "new": "head[[:space:]]*:[[:space:]]*[0-9a-f]+"
     },
     {
-      "name": "verdict lines found only after a colon",
-      "old": "LC_ALL=C grep -iE 'verdict[[:space:]]*(:|=|—|–|-[[:space:]])')",
-      "new": "LC_ALL=C grep -iE 'verdict[[:space:]]*:')"
-    },
-    {
       "name": "a spec that is not a regular file passes",
       "old": "if [[ -n $first_count && -e $mspec && ! -f $mspec ]]; then",
       "new": "if false; then"
+    },
+    {
+      "name": "verdict word matched case-sensitively",
+      "old": "    shopt -s nocasematch\n    if [[ $t =~ $strict ]]",
+      "new": "    shopt -u nocasematch\n    if [[ $t =~ $strict ]]"
+    },
+    {
+      "name": "no space allowed before the separator",
+      "old": "verdict[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*((approved",
+      "new": "verdict(:|=|—|–|-[[:space:]])[[:space:]]*((approved"
+    },
+    {
+      "name": "stars not stripped from the review",
+      "old": "body=$(tr -d '*_`\\r' < \"$f\")",
+      "new": "body=$(tr -d '_`\\r' < \"$f\")"
+    },
+    {
+      "name": "underscores and backticks kept in the review",
+      "old": "body=$(tr -d '*_`\\r' < \"$f\")",
+      "new": "body=$(tr -d '*\\r' < \"$f\")"
+    },
+    {
+      "name": "trailing blanks not allowed on the verdict line",
+      "old": "([[:space:]]+([0-9a-f]{40}))?[[:space:]]*$'",
+      "new": "([[:space:]]+([0-9a-f]{40}))?$'"
+    },
+    {
+      "name": "a line holding the word that is not strict passes",
+      "old": "      vt+=(\"$t\"); bad=1",
+      "new": "      vt+=(\"$t\")"
+    },
+    {
+      "name": "WITH NITS needs a space or hyphen",
+      "old": "([ -]with[ -]nits)?",
+      "new": "( with nits)?"
+    },
+    {
+      "name": "exclamation mark not allowed after the verdict",
+      "old": "nits)?[.!]?)",
+      "new": "nits)?[.]?)"
+    },
+    {
+      "name": "SAFE is not an approving word",
+      "old": "|safe|merge)(",
+      "new": "|merge)("
+    },
+    {
+      "name": "APPROVE is not an approving word",
+      "old": "((approved|approve|safe",
+      "new": "((approved|safe"
+    },
+    {
+      "name": "verdict lines after a dash or an equals sign are not strict",
+      "old": "(:|=|—|–|-[[:space:]])[[:space:]]*((approved",
+      "new": "(:)[[:space:]]*((approved"
+    },
+    {
+      "name": "HTML tags kept on verdict lines",
+      "old": "t=$(LC_ALL=C sed -E 's/<[^>]*>//g' <<< \"$line\")",
+      "new": "t=$line"
+    },
+    {
+      "name": "the word inside an HTML comment allowed",
+      "old": "[[ ${com,,} == *verdict* ]] && cbad=1",
+      "new": ":"
+    },
+    {
+      "name": "the comment failure is not reported",
+      "old": "if ((cbad)); then echo",
+      "new": "if false; then echo"
+    },
+    {
+      "name": "a sha on the verdict line need not be the head's",
+      "old": "[[ -z ${BASH_REMATCH[8]} || ${BASH_REMATCH[8],,} == \"$sha\" ]] || bad=1",
+      "new": ":"
+    },
+    {
+      "name": "no sha allowed on the verdict line",
+      "old": "([[:space:]]+([0-9a-f]{40}))?",
+      "new": "([[:space:]]+([0-9a-f]{41}))?"
     }
   ]
 }

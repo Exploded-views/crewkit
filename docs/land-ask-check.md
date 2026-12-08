@@ -19,30 +19,28 @@ For each review file:
   (any case; `*`, `_`, backticks and carriage returns are removed first; leading spaces or `>` are
   allowed). Every head line in the file must name that SHA and nothing else, so a review of another
   head that names this SHA in a `delta from` or `Base:` line does not cover it.
-- It holds at least one `Verdict:` line, and every such line is a strict approval.
-- All its `Verdict:` lines say the same thing.
+- It holds at least one strict approval line, all of them carry the same approval, and the word
+  `verdict` appears on no other line.
 
-A line counts when it holds the word `verdict` in any case, optional spaces, and a separator: a
-colon, `=`, an em or en dash, or a hyphen followed by a space, anywhere on the line. `*`, `_`,
-backticks, carriage returns and HTML tags are removed before the line is read, so `**Verdict:**`,
-`__Verdict__:`, `` `Verdict`: `` and `<b>Verdict</b>:` all count. A quoted line, a fenced line, a
-list item and `Overall Verdict:` count too, so a refusal cannot hide under an approval. Each line
-is reduced to the text after the separator, with the ends trimmed. That text must be exactly one of:
+**Use the word `verdict` only on your verdict line.** The check is an allow-list, so it fails
+closed. The file is read with `*`, `_`, backticks and carriage returns removed. The word `verdict`
+(any case) inside an HTML comment fails the review; then every comment is removed, across lines.
+After that, every line that holds the word (any case, any suffix, such as `Verdicts`; HTML tags are
+kept while the word is looked for) must, with its HTML tags removed, read exactly:
 
-- `APPROVE`, `APPROVED`, `SAFE` or `MERGE`, in any case;
-- optionally followed by `WITH NITS` (a space or a hyphen before each word);
-- optionally followed by one `.` or `!`.
+- optional leading spaces, `>` or `-`, and an optional `Overall ` or `Final `;
+- the word, then a separator: a colon, `=`, an em or en dash, or a hyphen and a space (spaces
+  before it are fine);
+- `APPROVE`, `APPROVED`, `SAFE` or `MERGE`, in any case, optionally followed by `WITH NITS` (a
+  space or a hyphen before each word), optionally followed by one `.` or `!`;
+- optionally the head's own full 40-hex SHA, after a space (`verdict: APPROVE <sha>`);
+- nothing else.
 
-Nothing else may follow: no parenthetical, no comment. `Verdict: MERGE (rebased)` fails. A
-refusal term anywhere in the text fails it too: `CHANGES`, `UNSAFE`, `BLOCK`, `REJECT`, a
-question mark, `NOT READY`, and the words `FIX`, `FIXES`, `NO`, `NOT`, `NEVER`, `DONT`,
-`DON'T`, `HOLD` and `YET`. A `## Verdict` heading with no separator is not a verdict line.
-
-Separately, any line that holds the word `verdict` (any case, any suffix; read with `*`, `_`,
-backticks and carriage returns removed and HTML tags kept) fails the review when a refusal term
-follows the word on that line, whatever separator or markup comes between: a table cell, `is`, a
-parenthetical, an escaped or full-width colon, a link, an HTML comment or an attribute. An approval
-inside an HTML comment or an attribute is not read as a verdict line.
+So `**Verdict:** MERGE`, `__Verdict__: MERGE`, `<b>Verdict</b>: MERGE`, `> Verdict: MERGE` and
+`Verdict — MERGE` pass. Any other line holding the word fails the review: prose (`the verdict
+rule`), a `## Verdict` heading, a table cell, a summary tag, an attribute, `Verdict: MERGE
+(rebased)` and every refusal (`Verdict: FIX: <blocking items>`, `Verdict: CHANGES REQUESTED`). A
+refusal therefore cannot hide on, before or after a line with the word.
 
 The evidence line for a review has its file name, the first 12 hex digits of its sha256, the
 verdict text and the SHA it covers. Because the file name is printed, the base name of a `REVIEW`
@@ -159,9 +157,10 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 - A head line is read only as a plain line: `Head:` or `Reviewed head:` at its start, after spaces
   or `>`. A list item, a heading or a tag around the label is not read, and an upper-case SHA does
   not match, so such a review fails.
-- An invisible character (a zero-width space) inside the word `verdict` hides that line from both
-  verdict checks.
-- A review that quotes a refusal term on a line with the word `verdict` fails, even in prose.
+- A word `verdict` written so the check cannot find it (a zero-width space or an HTML entity
+  inside it, such as `Verd&#105;ct`) hides that line from the check.
+- A refusal written with no use of the word at all (a line such as `CHANGES` with no `verdict` on
+  it) is not read; the review's own verdict line is the one the check trusts.
 - A `SPEC` path that does not exist is compared by name only; its mutant count is not checked.
 - The same review given twice is listed twice on the evidence line.
 - With neither `sha256sum` nor `shasum` on the host, the hash on the evidence line is empty.
