@@ -230,9 +230,9 @@ onefail() {
 @test "a quoted approval and the same plain approval are one verdict" {
   expect 0 "$(review '> Verdict: MERGE')${NL}Verdict: MERGE"
 }
-@test "a Verdict heading and prose above an approving line pass" {
+@test "a Verdict heading and prose above an approving line fail (the word only on verdict lines)" {
   head=$(printf 'Reviewed head: %s\n\n## Verdict\n\nThe verdict is below, after the findings.\n\n' "$SHA")
-  expect 0 "$head${NL}Verdict: APPROVED"
+  expect 1 "$head${NL}Verdict: APPROVED"
 }
 @test "a Verdict heading above a refusing line fails" {
   head=$(printf 'Reviewed head: %s\n\n## Verdict\n\nThe verdict is below, after the findings.\n\n' "$SHA")
@@ -738,14 +738,14 @@ onefail() {
 }
 @test "mutants-only output with the head sha prepended is refused by the verdict rule (rc 1)" {
   run --separate-stderr lac --mutants-only "$SHA" "$spec" "$la"
-  printf '%s\n%s\n' "$SHA" "$output" > "$BATS_TEST_TMPDIR/mo-out.txt"
+  printf 'Head: %s\n%s\n' "$SHA" "$output" > "$BATS_TEST_TMPDIR/mo-out.txt"
   run lac "$SHA" "$BATS_TEST_TMPDIR/mo-out.txt"
   [ "$status" -eq 1 ]
   [[ $output == *"verdict text"* ]]
 }
 @test "the same with --mutants is refused by the verdict rule (rc 1)" {
   run --separate-stderr lac --mutants-only "$SHA" "$spec" "$la"
-  printf '%s\n%s\n' "$SHA" "$output" > "$BATS_TEST_TMPDIR/mo-out.txt"
+  printf 'Head: %s\n%s\n' "$SHA" "$output" > "$BATS_TEST_TMPDIR/mo-out.txt"
   run lac "$SHA" "$BATS_TEST_TMPDIR/mo-out.txt" --mutants "$spec" "$la"
   [ "$status" -eq 1 ]
   [[ $output == *"verdict text"* ]]
@@ -1044,7 +1044,7 @@ refused_dir_arg() {
 @test "a refusal after a spaced hyphen under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}Verdict - CHANGES"; }
 @test "__Verdict__: MERGE passes" { pass_v '__Verdict__: MERGE'; }
 @test "a backticked Verdict: MERGE passes" { pass_v '`Verdict`: MERGE'; }
-@test "a prose line with verdict-rule under an approval passes" { expect 0 "$(review 'Verdict: MERGE')${NL}The verdict-rule is unchanged."; }
+@test "a prose line with verdict-rule under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}The verdict-rule is unchanged."; }
 @test "Verdict — MERGE alone passes" { pass_v 'Verdict — MERGE'; }
 @test "Verdict = MERGE alone passes" { pass_v 'Verdict = MERGE'; }
 @test "<b>Verdict</b>: MERGE alone passes" { pass_v '<b>Verdict</b>: MERGE'; }
@@ -1126,8 +1126,8 @@ hidden() { expect 1 "$(review 'Verdict: MERGE')${NL}$1"; }
 @test "a refusal inside an HTML comment under an approval fails" { hidden '<!-- Verdict: CHANGES -->'; }
 @test "a refusal inside a tag attribute under an approval fails" { hidden '<span title="Verdict: CHANGES">ok</span>'; }
 @test "an approval only inside an HTML comment fails" { expect 1 "$(printf 'Head: %s\n\n<!-- Verdict: MERGE -->' "$SHA")"; }
-@test "an approval inside an HTML comment beside a visible approval passes" {
-  expect 0 "$(review 'Verdict: MERGE')${NL}<!-- Verdict: MERGE -->"
+@test "an approval inside an HTML comment beside a visible approval fails" {
+  expect 1 "$(review 'Verdict: MERGE')${NL}<!-- Verdict: MERGE -->"
 }
 
 @test "a head line after an em dash naming another sha fails" {
@@ -1142,3 +1142,26 @@ hidden() { expect 1 "$(review 'Verdict: MERGE')${NL}$1"; }
   mlog "$BATS_TEST_TMPDIR/c.log" all 5 5
   mw 1 "is not a regular file" --mutants "$spec" "$BATS_TEST_TMPDIR/c.log"
 }
+
+# ---- review round 3: the word only on strict approval lines (an allow-list), comments, a sha on the line ----
+
+@test "a refusal on the line after a Verdict heading under an approval fails" {
+  expect 1 "$(printf 'Head: %s\n\n## Verdict\n\nCHANGES\n\nVerdict: MERGE' "$SHA")"
+}
+@test "a refusal in the row under a table header holding the word fails" {
+  expect 1 "$(printf 'Head: %s\n\n| Check | Verdict |\n|---|---|\n| 1 | CHANGES |\n\nVerdict: MERGE' "$SHA")"
+}
+@test "a refusal after a summary tag holding the word fails" {
+  expect 1 "$(printf 'Head: %s\n\n<details><summary>Verdict</summary>\nCHANGES\n</details>\n\nVerdict: MERGE' "$SHA")"
+}
+@test "a refusal before the word under an approval fails" { hidden 'CHANGES is my verdict.'; }
+@test "a refusal word outside any list under an approval fails" { hidden '| Verdict | REVISE |'; }
+@test "an approval only inside a multi-line HTML comment fails" {
+  expect 1 "$(printf 'Head: %s\n\n<!--\nVerdict: MERGE\n-->' "$SHA")"
+}
+@test "a refusal inside a multi-line HTML comment under an approval fails" {
+  expect 1 "$(printf 'Head: %s\n\n<!--\nVerdict: CHANGES\n-->\n\nVerdict: MERGE' "$SHA")"
+}
+@test "a verdict line with the head's sha passes" { pass_v "Verdict: APPROVE $SHA"; }
+@test "a lower-case verdict line with the head's sha passes" { pass_v "verdict: APPROVE $SHA"; }
+@test "a verdict line with another sha fails" { fail_v "Verdict: APPROVE $OTHER"; }
