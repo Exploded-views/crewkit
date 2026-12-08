@@ -10,8 +10,8 @@
   "mutants": [
     {
       "name": "a step that reports no outcome no longer dies",
-      "old": "    *) die \"the $s step reported no outcome\" ;;",
-      "new": "    *) ;;"
+      "old": "*) die \"the $s step reported no outcome\" ;; esac",
+      "new": "*) ;; esac"
     },
     {
       "name": "bitc's unpinned path reports installed, not skipped",

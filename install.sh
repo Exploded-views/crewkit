@@ -696,12 +696,13 @@ for s in "${steps[@]}"; do
   current=$s
   outcome=''
   "step_$s"
+  # One line on purpose: kcov then counts it on every step, and the coverage
+  # ratchet relies on that, so don't split it into separate arms.
+  case $outcome in installed | current | skipped | paused) ;; *) die "the $s step reported no outcome" ;; esac
   case $outcome in
     installed) installed_steps+=("$s") ;;
     current) current_steps+=("$s") ;;
     skipped) skipped_steps+=("$s") ;;
-    paused) ;;
-    *) die "the $s step reported no outcome" ;;
   esac
 done
 current=''
