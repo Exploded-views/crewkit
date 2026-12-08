@@ -173,11 +173,12 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 - A head named under another label (such as `Head SHA:`, `Head commit:` or `Reviewed-head:`), or
   written with an HTML entity, a backslash escape before the separator (`Head\:`) or a Unicode
   lookalike separator (a fullwidth colon, a minus sign), split from its separator by a line break
-  inside a paragraph, or led by a letter in any script (such as `é Head:`, which is read as a
+  inside a paragraph, set after a Unicode line or paragraph separator (U+2028, U+2029) in the
+  middle of a line, or led by a letter in any script (such as `é Head:`, which is read as a
   letter in a UTF-8 locale), is not read: beside a strict head line it is ignored.
-- A word `verdict` written so the check cannot find it (a zero-width space, an HTML entity or an
-  HTML tag inside it, such as `Verd&#105;ct` or `Ver<span></span>dict`) hides that line from the
-  check.
+- A word `verdict` written so the check cannot find it (a zero-width space, an HTML entity, an
+  HTML tag or a line break inside it, such as `Verd&#105;ct` or `Ver<span></span>dict`) hides
+  that line from the check.
 - Two approvals that differ only in a final `.` (`Verdict: MERGE.` beside `> Verdict: MERGE`)
   count as two different approvals, and the review fails.
 - A refusal written with no use of the word at all (a line such as `CHANGES` with no `verdict` on
