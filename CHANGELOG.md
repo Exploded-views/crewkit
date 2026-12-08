@@ -24,6 +24,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Fixed
 
+- The README quickstart now defines the same `crewkit_install` as `docs/install.md`, passing the bootstrap flags, and says what to do when the claude-memsync bootstrap pauses; `docs/install.md` says which ref to install; a lint keeps the two definitions the same (issue 31).
 - The u-escape lint in `tests/docs.bats` also reads the arguments of a `printf` whose format has `%b`, and of `echo -e`, which expand a `\u` or `\U` escape by the locale too (issue 65).
 - The u-escape lint in `tests/docs.bats` also reads `tests/*.bash` and `tools/*.sh`, and a `printf` format, where a `\u` or `\U` escape depends on the locale the same way as in a `$'…'` string (issue 3).
 - The tests that check the fixed `GIT_MESSAGE_LINE` and `CLASS_TRIGGER` patterns against the old ones no longer keep the old regexes, which backtrack exponentially (CodeQL py/redos). `old_git_message_line` and `old_class_trigger` read the same old patterns piece by piece, with no ambiguous quantifier, and `OLD_CHAR` is the old alternation for one character (issue 62).

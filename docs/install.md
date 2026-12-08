@@ -26,6 +26,12 @@ It needs no admin rights and writes no org-managed settings.
 - `MEMSYNC_HOST` = `<name for this machine>`: the name claude-memsync's bootstrap gives this
   machine.
 
+### Which ref to install
+
+Install from the latest release tag (`git clone --branch <tag>`; the README's quickstart clones
+`v0.1.0`) for a set of versions that was released together. Use `main` for changes
+not yet in a release, or to contribute. A clone of either works with this installer.
+
 ### Already set, for reference (no action needed)
 
 - A dry run is the default: without `--yes`, nothing is changed.
