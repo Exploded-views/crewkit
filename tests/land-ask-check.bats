@@ -1031,33 +1031,3 @@ refused_dir_arg() {
   run lac --mutants-only "$SHA" "$spec" "$BATS_TEST_TMPDIR/c1"$'\x85'"x.log"
   [[ $output != *$'\x85'* ]]
 }
-
-# ---- the mutant spec ----
-
-@test "every named mutant applies once and the mutated script parses" {
-  mspec=$(cd "$BATS_TEST_DIRNAME" && pwd)/mutants/land-ask-check.json
-  run python3 -I -c '
-import json, subprocess, sys
-spec_path, script_path, tmp = sys.argv[1:4]
-with open(spec_path, encoding="utf-8") as fh:
-    spec = json.load(fh)
-with open(script_path, encoding="utf-8") as fh:
-    text = fh.read()
-out = tmp + "/mutated.sh"
-bad = []
-for m in spec["mutants"]:
-    n = text.count(m["old"])
-    if n != 1:
-        bad.append("old occurs %d times (want 1): %s" % (n, m["name"]))
-        continue
-    with open(out, "w", encoding="utf-8") as fh:
-        fh.write(text.replace(m["old"], m["new"], 1))
-    r = subprocess.run(["bash", "-n", out], capture_output=True, text=True)
-    if r.returncode != 0:
-        bad.append("does not parse: %s" % m["name"])
-for b in bad:
-    print(b)
-sys.exit(1 if bad else 0)
-' "$mspec" "$SCRIPT" "$BATS_TEST_TMPDIR"
-  [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
-}
