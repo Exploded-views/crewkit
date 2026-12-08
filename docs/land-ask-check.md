@@ -13,14 +13,19 @@ It needs bash 4 or newer. Stock macOS ships bash 3.2: install a newer bash and p
 For each review file:
 
 - The file exists (see [Where review files are found](#where-review-files-are-found)).
-- It names the full 40-hex head SHA it covers.
+- It names the full 40-hex head SHA it covers on a head line: `Head: <sha>` or `Reviewed head: <sha>`
+  (any case; `*`, `_`, backticks and carriage returns are removed first; leading spaces or `>` are
+  allowed). Every head line in the file must name that SHA and nothing else, so a review of another
+  head that names this SHA in a `delta from` or `Base:` line does not cover it.
 - It holds at least one `Verdict:` line, and every such line is a strict approval.
 - All its `Verdict:` lines say the same thing.
 
-A line counts when it holds the word `verdict` in any case, optional spaces, and a colon, anywhere
-on the line. A quoted line, a fenced line, a list item and `Overall Verdict:` all count, so a
-refusal cannot hide under an approval. Each line is reduced to the text after the colon, with `*`
-and carriage returns removed and the ends trimmed. That text must be exactly one of:
+A line counts when it holds the word `verdict` in any case, optional spaces, and a separator: a
+colon, `=`, an em or en dash, or a hyphen followed by a space, anywhere on the line. `*`, `_`,
+backticks, carriage returns and HTML tags are removed before the line is read, so `**Verdict:**`,
+`__Verdict__:`, `` `Verdict`: `` and `<b>Verdict</b>:` all count. A quoted line, a fenced line, a
+list item and `Overall Verdict:` count too, so a refusal cannot hide under an approval. Each line
+is reduced to the text after the separator, with the ends trimmed. That text must be exactly one of:
 
 - `APPROVE`, `APPROVED`, `SAFE` or `MERGE`, in any case;
 - optionally followed by `WITH NITS` (a space or a hyphen before each word);
@@ -29,7 +34,7 @@ and carriage returns removed and the ends trimmed. That text must be exactly one
 Nothing else may follow: no parenthetical, no comment. `Verdict: MERGE (rebased)` fails. A
 refusal term anywhere in the text fails it too: `CHANGES`, `UNSAFE`, `BLOCK`, `REJECT`, a
 question mark, `NOT READY`, and the words `FIX`, `FIXES`, `NO`, `NOT`, `NEVER`, `DONT`,
-`DON'T`, `HOLD` and `YET`. A `## Verdict` heading with no colon is not a verdict line.
+`DON'T`, `HOLD` and `YET`. A `## Verdict` heading with no separator is not a verdict line.
 
 The evidence line for a review has its file name, the first 12 hex digits of its sha256, the
 verdict text and the SHA it covers. Because the file name is printed, the base name of a `REVIEW`
@@ -75,7 +80,8 @@ header, start, end and `mutants rc=` lines below) is written by the caller's own
 
 - exist, and start with `mutants head=<SHA> spec=<SPEC> slice=<all|K/N> count=C`, where the SHA
   and the spec are the ones given on the command line, and `C` (at most 4 digits) is the same in
-  every log;
+  every log and, when `SPEC` is a readable file, equal to the number of mutants it lists (a spec
+  file that cannot be read as JSON with a `mutants` list fails);
 - end with the line `mutants rc=0`;
 - hold mutate.py's summary (`all M mutants killed`, or `slice K/N: all M mutants killed` for the
   header's slice, indented by spaces, `M` at most 6 digits and above 0) as the last line of that
@@ -99,7 +105,8 @@ refuses such a path without echoing it.
 The evidence line is `mutants: SPEC S/C killed in n log(s): LOG sha256 <12 hex> run Rs; ...`.
 
 `--no-mutants REASON` skips the mutation evidence. `REASON` must carry an owner ruling id of the
-form `ev-N@M` (digits for `N` and `M`), be at most 300 characters and hold no control character.
+form `WORD-N@M` (`WORD` is 1 to 16 letters, `N` and `M` are digits; for example `R-12@3`), be at
+most 300 characters and hold no control character and no byte in 0x80 to 0x9f.
 Only the form of the id is checked; it is not looked up. The evidence line is
 `mutants: skipped (REASON)`.
 
@@ -127,7 +134,8 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 
 ## Fails closed
 
-- A missing review, a review that does not name the SHA, no verdict line, two different verdict
+- A missing review, a review whose head line does not name the SHA (or that has no head line, or
+  head lines naming two), no verdict line, two different verdict
   lines, and any text but the strict approval all fail.
 - A bare review name with no `LAND_ASK_REVIEWS_DIR` fails; nothing is searched for.
 - A mutation log that is cut short, in the old format, for another head or spec, short of a

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # land-ask-check.sh SHA REVIEW...: before a land ask, each named review file must exist (a path, or a bare name that
 # resolves under $LAND_ASK_REVIEWS_DIR), have exactly one distinct "Verdict:" text and it approving, and name the full
-# 40-hex SHA it covers. Every line containing "verdict" then a colon (a space before it is fine) anywhere counts (quoted,
-# fenced, "Overall Verdict:" too); each is reduced to its text after the colon. A passing line looks like exactly this,
-# in any case, with "*" stripped and the text trimmed: Verdict: WORD, where WORD is APPROVE, APPROVED, SAFE or MERGE,
+# 40-hex SHA it covers on its head line ("Head: <sha>" or "Reviewed head: <sha>"; every head line must name that SHA).
+# Every line containing "verdict" then a separator (":", "=", an em or en dash, or a hyphen and a space; spaces before it
+# are fine) anywhere counts (quoted, fenced, "Overall Verdict:" too), read after "*", "_", backticks, CR and HTML tags
+# are removed; each is reduced to its text after the separator. A passing line looks like exactly this,
+# in any case, with the text trimmed: Verdict: WORD, where WORD is APPROVE, APPROVED, SAFE or MERGE,
 # optionally followed by WITH NITS (a space or a hyphen before each word), optionally followed by "." or "!". Nothing
 # else may follow: no parenthetical, no comment. SAFE-WITH-NITS fits. Refusal terms anywhere on a line fail it
 # even so: CHANGES, UNSAFE, BLOCK, REJECT, "?", NOT READY, and the words FIX, FIXES, NO,
@@ -44,7 +46,8 @@
 #         FAIL: mutants: <reason>            about the set of logs (mixed, missing slice, killed total)
 #       The evidence line is "mutants: SPEC <sum M>/<C> killed in <n> log(s): <log> sha256 <12 hex> run <R>s; ..." (the same
 #       12-hex prefix the review files get; R is the log's run_secs, the run time from slot entry).
-#   --no-mutants REASON     skips mutant evidence; REASON must carry a ruling id of the form ev-N@M (N and M digits),
+#   --no-mutants REASON     skips mutant evidence; REASON must carry a ruling id of the form WORD-N@M (WORD 1 to 16
+#       letters, N and M digits; for example R-12@3),
 #       have at most 300 characters and no control character (newline, CR, tab, ESC...). The check is on the id's form
 #       only: it does not look the ruling up. The evidence line is "mutants: skipped (REASON)".
 #
@@ -127,10 +130,10 @@ done
 ((monly || ${#reviews[@]})) || usage
 fail=0 ev=() mev=""
 if ((nomut)); then
-  if [[ $nomut_reason == *[[:cntrl:]]* ]]; then echo "FAIL: mutants: reason has a control character" >&2; fail=1
+  if [[ $nomut_reason == *[[:cntrl:]]* ]] || hasc1 "$nomut_reason"; then echo "FAIL: mutants: reason has a control character or a byte in 0x80-0x9f" >&2; fail=1
   elif ((${#nomut_reason} > 300)); then echo "FAIL: mutants: reason is longer than 300 characters" >&2; fail=1
-  elif [[ $nomut_reason =~ (^|[^A-Za-z0-9])ev-[0-9]+@[0-9]+ ]]; then mev="mutants: skipped ($nomut_reason)"
-  else echo "FAIL: mutants: ruling id (ev-N@M) required in the --no-mutants reason" >&2; fail=1; fi
+  elif [[ $nomut_reason =~ (^|[^A-Za-z0-9])[A-Za-z]{1,16}-[0-9]+@[0-9]+ ]]; then mev="mutants: skipped ($nomut_reason)"
+  else echo "FAIL: mutants: ruling id (WORD-N@M, for example R-12@3) required in the --no-mutants reason" >&2; fail=1; fi
 fi
 pathbad=0
 if ((havemut)); then
@@ -219,6 +222,15 @@ if ((havemut && !pathbad)); then
       if [[ ${ml[i]} =~ $bad_re ]]; then mbad "bad mutant status line: ${ml[i]}"; break; fi
     done
   done
+  # The header's count must be the spec's own mutant count when SPEC is a readable file, so a log for part of a spec
+  # cannot pass as the whole. A SPEC that is not a file is compared by name only, as before.
+  if [[ -n $first_count && -f $mspec ]]; then
+    if ! scount=$(python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1], encoding="utf-8"))["mutants"]; assert isinstance(m, list); print(len(m))' "$mspec" 2>/dev/null); then
+      echo "FAIL: mutants: cannot read the mutant count from the spec" >&2; mfail=1
+    elif ((scount != first_count)); then
+      echo "FAIL: mutants: count $first_count is not the spec's $scount mutants" >&2; mfail=1
+    fi
+  fi
   if ((nall > 0 && nslice > 0)); then echo "FAIL: mutants: mixed all and slice logs" >&2; mfail=1; fi
   if ((nall == 0 && nslice > 0)); then
     # every slice log must share one N, and K = 1..N must each appear
@@ -236,7 +248,9 @@ if ((havemut && !pathbad)); then
   fi
   ((mfail)) && fail=1
 fi
-# Matched against the upper-cased text after the colon. refuse: any of these anywhere refuses.
+# Matched against the upper-cased text after the separator. refuse: any of these anywhere refuses. Every text that fits
+# tail (below) holds none of these terms, so refuse changes no result today: it is kept as a second, independent guard
+# should tail ever be widened, and it is equivalent by design (no mutant on it can be killed).
 refuse=$'CHANGES|UNSAFE|BLOCK|REJECT|\\?|NOT[ -]READY|(^|[^A-Z])(FIX|FIXES|NO|NOT|NEVER|DONT|DON\'T|HOLD|YET)([^A-Z]|$)'
 # tail: the whole text must be this: an approving word, optional WITH NITS, optional . or !. Nothing else, no parenthetical.
 tail='^(APPROVED|APPROVE|SAFE|MERGE)([ -]WITH[ -]NITS)?[.!]?$'
@@ -269,20 +283,26 @@ for r in "${reviews[@]}"; do
     echo "FAIL: a review path has a control character or a byte in 0x80-0x9f (check LAND_ASK_REVIEWS_DIR)" >&2; fail=1; continue
   fi
   if [[ ! -f $f ]]; then echo "FAIL: $r: no such review file" >&2; fail=1; continue; fi
-  if ! grep -qF -- "$sha" "$f"; then echo "FAIL: $r: does not name $sha" >&2; fail=1; continue; fi
-  # Fail closed: collect every line with "verdict:" anywhere (any case, after stripping "*" and CR, so "**Verdict:**" works,
-  # while a "## Verdict" heading without a colon never matches). Each is reduced to its text after the colon, trimmed.
+  # The SHA must be on a head line: "Head: <sha>" or "Reviewed head: <sha>" (any case; "*", "_", backticks and CR are
+  # removed first; leading spaces or ">" are allowed). Every head line must name the same hex string, and it must be SHA
+  # exactly, so a review of another head that names SHA in a "delta from" or "Base:" line does not cover it.
+  mapfile -t hs < <(tr -d '*_`\r' < "$f" | LC_ALL=C grep -ioE '^[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*:[[:space:]]*[0-9a-f]+' | LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)
+  if ((${#hs[@]} == 0)); then echo "FAIL: $r: no head line (Head: <40-hex sha>) names $sha" >&2; fail=1; continue; fi
+  if ((${#hs[@]} > 1)) || [[ ${hs[0]} != "$sha" ]]; then echo "FAIL: $r: its head line does not name $sha alone" >&2; fail=1; continue; fi
+  # Fail closed: collect every line with "verdict" and a separator anywhere (any case, after removing "*", "_", backticks,
+  # CR and HTML tags, so "**Verdict:**", "__Verdict__:", "`Verdict`:" and "<b>Verdict</b>:" all count, while a
+  # "## Verdict" heading with no separator never matches). Each is reduced to its text after the separator, trimmed.
   # Fail if there is none, if there are two distinct ones, if any has a refusing term anywhere,
   # or if the text is not exactly the strict approving tail.
   vt=() bad=0
   while IFS= read -r line; do
-    [[ $line =~ [Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*:(.*) ]] || continue
-    t=${BASH_REMATCH[1]}
+    [[ $line =~ [Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue
+    t=${BASH_REMATCH[2]}
     [[ $t =~ ^[[:space:]_]*(.*[^[:space:]_])?[[:space:]_]*$ ]] && t=${BASH_REMATCH[1]}
     vt+=("$t")
     [[ ${t^^} =~ $refuse ]] && bad=1
     [[ ${t^^} =~ $tail ]] || bad=1
-  done < <(tr -d '*\r' < "$f" | grep -iE 'verdict[[:space:]]*:')
+  done < <(tr -d '*_`\r' < "$f" | LC_ALL=C sed -E 's/<[^>]*>//g' | LC_ALL=C grep -iE 'verdict[[:space:]]*(:|=|—|–|-[[:space:]])')
   if ((${#vt[@]} == 0)) || ((bad)) || (($(printf '%s\n' "${vt[@]^^}" | sort -u | wc -l) > 1)); then
     echo "FAIL: $r: verdict text '$(IFS='|'; echo "${vt[*]-none}")' is not a single strict approval" >&2; fail=1; continue
   fi

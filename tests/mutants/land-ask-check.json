@@ -43,23 +43,23 @@
     },
     {
       "name": "review not required to name the sha",
-      "old": "if ! grep -qF -- \"$sha\" \"$f\"; then",
+      "old": "if ((${#hs[@]} > 1)) || [[ ${hs[0]} != \"$sha\" ]]; then",
       "new": "if false; then"
     },
     {
       "name": "verdict word matched case-sensitively",
-      "old": "[Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*:(.*) ]] || continue",
-      "new": "[Vv]erdict[[:space:]]*:(.*) ]] || continue"
+      "old": "[Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue",
+      "new": "[Vv]erdict[[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue"
     },
     {
       "name": "no space allowed before the colon",
-      "old": "grep -iE 'verdict[[:space:]]*:'",
-      "new": "grep -iE 'verdict:'"
+      "old": "grep -iE 'verdict[[:space:]]*(:|=|—|–|-[[:space:]])'",
+      "new": "grep -iE 'verdict(:|=|—|–|-[[:space:]])'"
     },
     {
       "name": "stars not stripped from the review",
-      "old": "tr -d '*\\r' < \"$f\"",
-      "new": "tr -d '\\r' < \"$f\""
+      "old": "tr -d '*_`\\r' < \"$f\" | LC_ALL=C sed",
+      "new": "tr -d '_`\\r' < \"$f\" | LC_ALL=C sed"
     },
     {
       "name": "verdict text not trimmed",
@@ -253,7 +253,7 @@
     },
     {
       "name": "control characters allowed in a no-mutants reason",
-      "old": "if [[ $nomut_reason == *[[:cntrl:]]* ]]; then",
+      "old": "if [[ $nomut_reason == *[[:cntrl:]]* ]] || hasc1 \"$nomut_reason\"; then",
       "new": "if false; then"
     },
     {
@@ -263,7 +263,7 @@
     },
     {
       "name": "no-mutants reason needs no ruling id",
-      "old": "elif [[ $nomut_reason =~ (^|[^A-Za-z0-9])ev-[0-9]+@[0-9]+ ]]; then",
+      "old": "elif [[ $nomut_reason =~ (^|[^A-Za-z0-9])[A-Za-z]{1,16}-[0-9]+@[0-9]+ ]]; then",
       "new": "elif true; then"
     },
     {
@@ -430,6 +430,76 @@
       "name": "a failed review still exits 0",
       "old": "((fail)) && exit 1\nprintf 'review: %s\\n'",
       "new": "true\nprintf 'review: %s\\n'"
+    },
+    {
+      "name": "a C1 byte in the no-mutants reason allowed",
+      "old": "if [[ $nomut_reason == *[[:cntrl:]]* ]] || hasc1 \"$nomut_reason\"; then",
+      "new": "if [[ $nomut_reason == *[[:cntrl:]]* ]]; then"
+    },
+    {
+      "name": "the ruling id needs no word before the dash",
+      "old": "(^|[^A-Za-z0-9])[A-Za-z]{1,16}-[0-9]+@[0-9]+",
+      "new": "(^|[^A-Za-z0-9])[A-Za-z]{0,16}-[0-9]+@[0-9]+"
+    },
+    {
+      "name": "the spec's mutant count is never checked",
+      "old": "if [[ -n $first_count && -f $mspec ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "a count that differs from the spec's passes",
+      "old": "elif ((scount != first_count)); then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "an unreadable spec passes",
+      "old": "echo \"FAIL: mutants: cannot read the mutant count from the spec\" >&2; mfail=1",
+      "new": ":"
+    },
+    {
+      "name": "a review with no head line passes",
+      "old": "if ((${#hs[@]} == 0)); then",
+      "new": "if ((${#hs[@]} == 0)); then hs=(\"$sha\"); fi; if false; then"
+    },
+    {
+      "name": "two head lines pass",
+      "old": "if ((${#hs[@]} > 1)) || [[",
+      "new": "if [["
+    },
+    {
+      "name": "a head line naming another sha passes",
+      "old": "|| [[ ${hs[0]} != \"$sha\" ]]; then",
+      "new": "; then"
+    },
+    {
+      "name": "verdict lines after a dash or an equals sign are not read",
+      "old": "[[ $line =~ [Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:|=|—|–|-[[:space:]])(.*) ]] || continue",
+      "new": "[[ $line =~ [Vv][Ee][Rr][Dd][Ii][Cc][Tt][[:space:]]*(:)(.*) ]] || continue"
+    },
+    {
+      "name": "underscores and backticks kept in verdict lines",
+      "old": "done < <(tr -d '*_`\\r' < \"$f\" | LC_ALL=C sed",
+      "new": "done < <(tr -d '*\\r' < \"$f\" | LC_ALL=C sed"
+    },
+    {
+      "name": "HTML tags kept in verdict lines",
+      "old": " | LC_ALL=C sed -E 's/<[^>]*>//g' | ",
+      "new": " | "
+    },
+    {
+      "name": "slice range never checked",
+      "old": "if ((10#$hn < 1 || 10#$hk < 1 || 10#$hk > 10#$hn)); then mbad \"slice $hslice out of range\"; continue; fi",
+      "new": ":"
+    },
+    {
+      "name": "slice numbers not normalised",
+      "old": "hslice=$((10#$hk))/$((10#$hn)); ",
+      "new": ""
+    },
+    {
+      "name": "markup kept in head lines",
+      "old": "mapfile -t hs < <(tr -d '*_`\\r' < \"$f\"",
+      "new": "mapfile -t hs < <(tr -d '\\r' < \"$f\""
     }
   ]
 }
