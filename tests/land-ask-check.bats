@@ -1047,7 +1047,7 @@ refused_dir_arg() {
 @test "a prose line with verdict-rule under an approval fails" { expect 1 "$(review 'Verdict: MERGE')${NL}The verdict-rule is unchanged."; }
 @test "Verdict — MERGE alone passes" { pass_v 'Verdict — MERGE'; }
 @test "Verdict = MERGE alone passes" { pass_v 'Verdict = MERGE'; }
-@test "<b>Verdict</b>: MERGE alone passes" { pass_v '<b>Verdict</b>: MERGE'; }
+@test "<b>Verdict</b>: MERGE alone fails (no HTML on a line holding the word)" { fail_v '<b>Verdict</b>: MERGE'; }
 
 @test "a review that names the sha only off its head line fails" {
   expect 1 "$(printf 'Reviewed head: %s\n\nDelta from %s.\n\nVerdict: MERGE' "$OTHER" "$SHA")"
@@ -1165,3 +1165,20 @@ hidden() { expect 1 "$(review 'Verdict: MERGE')${NL}$1"; }
 @test "a verdict line with the head's sha passes" { pass_v "Verdict: APPROVE $SHA"; }
 @test "a lower-case verdict line with the head's sha passes" { pass_v "verdict: APPROVE $SHA"; }
 @test "a verdict line with another sha fails" { fail_v "Verdict: APPROVE $OTHER"; }
+
+# ---- review round 4: no angle bracket on a line holding the word, comment edges, a leading BOM ----
+
+@test "angle-bracket text with spaces on the approval line fails" { fail_v 'Verdict: MERGE < CHANGES required >'; }
+@test "an autolink on the approval line fails" { fail_v 'Verdict: MERGE <https://example.com/CHANGES-required>'; }
+@test "a bare tag on the approval line fails" { fail_v 'Verdict: MERGE <CHANGES>'; }
+@test "a tag with an attribute on the approval line fails" { fail_v 'Verdict: MERGE <img alt="CHANGES">'; }
+@test "a comment that is never closed fails" { expect 1 "$(printf 'Head: %s\n\nVerdict: MERGE\n\n<!-- note' "$SHA")"; }
+@test "an empty comment <!--> passes" { expect 0 "$(printf 'Head: %s\n<!-->\n\nVerdict: MERGE' "$SHA")"; }
+@test "an empty comment <!---> passes" { expect 0 "$(printf 'Head: %s\n<!--->\n\nVerdict: MERGE' "$SHA")"; }
+@test "a head line after an empty comment naming another sha fails" {
+  expect 1 "$(printf 'Head: %s\n<!-->\nHead: %s\n\nVerdict: MERGE' "$SHA" "$OTHER")"
+}
+@test "a comment holding a head line fails" {
+  expect 1 "$(printf 'Head: %s\n<!--\nHead: %s\n-->\n\nVerdict: MERGE' "$SHA" "$OTHER")"
+}
+@test "a leading byte-order mark before the head line passes" { expect 0 "$(printf '\xef\xbb\xbfHead: %s\n\nVerdict: MERGE' "$SHA")"; }
