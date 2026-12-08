@@ -1198,8 +1198,31 @@ hidden() { expect 1 "$(review 'Verdict: MERGE')${NL}$1"; }
 @test "an upper-case head sha passes" {
   expect 0 "$(printf 'Head: %s\n\nVerdict: MERGE' "$(printf '%s' "$SHA" | tr a-f A-F)")"
 }
-@test "a list item holding a quoted approval passes" { pass_v '- > Verdict: MERGE'; }
+@test "a list item holding a quoted approval fails (no list marker before the word)" { fail_v '- > Verdict: MERGE'; }
 @test "a head line after an em dash alone passes" { expect 0 "$(printf 'Head — %s\n\nVerdict: MERGE' "$SHA")"; }
 @test "a Prompt-head line beside the head line is not a head line" {
   expect 0 "$(printf 'Prompt-head: %s\nHead: %s\n\nVerdict: MERGE' "$OTHER" "$SHA")"
+}
+
+# ---- review round 6: no list, number or other marker before a head or verdict label ----
+
+# beside MARK SHA2: a review with a plain head line naming SHA, then "MARK Head: SHA2", then an approval.
+beside() { printf 'Head: %s\n%s Head: %s\n\nVerdict: MERGE' "$SHA" "$1" "$2"; }
+@test "a + bullet head line naming another sha beside a plain one fails" { expect 1 "$(beside '+' "$OTHER")"; }
+@test "a + bullet head line naming the same sha fails" { expect 1 "$(beside '+' "$SHA")"; }
+@test "a * bullet head line naming another sha beside a plain one fails" { expect 1 "$(beside '*' "$OTHER")"; }
+@test "a * bullet head line naming the same sha fails" { expect 1 "$(beside '*' "$SHA")"; }
+@test "a 1. numbered head line naming another sha beside a plain one fails" { expect 1 "$(beside '1.' "$OTHER")"; }
+@test "a 1. numbered head line naming the same sha fails" { expect 1 "$(beside '1.' "$SHA")"; }
+@test "a 1) numbered head line naming another sha beside a plain one fails" { expect 1 "$(beside '1)' "$OTHER")"; }
+@test "a 1) numbered head line naming the same sha fails" { expect 1 "$(beside '1)' "$SHA")"; }
+@test "an = before a head line naming another sha fails" { expect 1 "$(beside '=' "$OTHER")"; }
+@test "a list-item approval alone fails" { fail_v '- Verdict: MERGE'; }
+@test "a * bullet approval alone fails" { fail_v '* Verdict: MERGE'; }
+@test "an italic *Head:* line naming the sha passes" { expect 0 "$(printf '*Head:* %s\n\nVerdict: MERGE' "$SHA")"; }
+@test "plain list items and numbered findings beside the head line pass" {
+  expect 0 "$(printf 'Head: %s\n\n- finding one\n* finding two\n1. finding three\n\nVerdict: MERGE' "$SHA")"
+}
+@test "a comment holding a numbered head line fails" {
+  expect 1 "$(printf 'Head: %s\n<!--\n1. Head: %s\n-->\n\nVerdict: MERGE' "$SHA" "$OTHER")"
 }
