@@ -1,0 +1,9 @@
+RED for the pane-ask mutants job, recorded 2026-12-06:
+The spec has 73 mutants and runs as one job. In the last five pull request runs the job took
+68, 70, 70, 70 and 68 minutes: over ci.yml's one-hour target, and close to the job's 90-minute limit.
+That is about 0.96 min per mutant with the baseline, so 2 slices of about 37 take about 35 minutes.
+The lint rule that checks spec slices refuses a partial split. With only pane-ask.json@1of2 listed:
+error: .github/workflows/ci.yml: pane-ask.json is sliced into 2 but slices @2of2 are missing
+error: .github/workflows/ci.yml: tests/mutants/pane-ask.json is not in the `mutants` job's spec matrix, so CI never runs it
+lint-skills: 12 skills, 2 error(s), 0 warning(s)
+There is no test for a job's time; the check is the next CI run, each slice under an hour.

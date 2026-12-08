@@ -1,0 +1,8 @@
+RED for the memory-notices slow-second-breaker test, 2026-12-05T19:19:28Z, bats v1.14.0 on macOS, 5 runs:
+not ok 1 changes-hook: a slow second breaker cannot take a fresh lock from the run that broke the stale one
+not ok 1 changes-hook: a slow second breaker cannot take a fresh lock from the run that broke the stale one
+not ok 1 changes-hook: a slow second breaker cannot take a fresh lock from the run that broke the stale one
+not ok 1 changes-hook: a slow second breaker cannot take a fresh lock from the run that broke the stale one
+not ok 1 changes-hook: a slow second breaker cannot take a fresh lock from the run that broke the stale one
+CI saw the same failure once on a loaded runner (the mutants job's baseline): starts was 2, not 1.
+Cause: a test bug, not a lock bug. When run b starts after run a has finished, they never overlap and both start the child; the test's barrier passes only by waiting out its bound.

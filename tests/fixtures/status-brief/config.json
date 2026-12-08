@@ -1,0 +1,15 @@
+{
+  "title": "zephyrcorp Status Brief",
+  "tz_offset_hours": -8,
+  "tz_label": "PST",
+  "next_update_minute": 35,
+  "notes": "notes.md",
+  "queue": "queue.md",
+  "items": "items.json",
+  "projects": "projects.json",
+  "activity": ["outbox-alpha.log", "outbox-beta.log"],
+  "activity_lines": 3,
+  "denylist": "deny-terms.txt",
+  "containment_dir": "containment",
+  "outputs": ["out/brief.html"]
+}

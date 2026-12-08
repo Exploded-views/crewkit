@@ -1,0 +1,45 @@
+{
+  "target": "tests/stubs/gh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/stub-jq-loud.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a broken comments filter falls back to an empty list",
+      "old": "|| { echo \"stub gh: jq failed in the issue comments filter\" >&2; exit 1; }",
+      "new": "|| echo '[]'"
+    },
+    {
+      "name": "a broken runs filter is ignored",
+      "old": "|| { echo \"stub gh: jq failed in the runs filter\" >&2; exit 1; }",
+      "new": "|| true"
+    },
+    {
+      "name": "a broken labels filter falls back to no labels",
+      "old": "      { echo \"stub gh: jq failed in the pr view labels filter\" >&2; exit 1; }",
+      "new": "      labels='[]'"
+    },
+    {
+      "name": "the labels pipeline hides a failure in its first jq",
+      "old": "labels=$(set -o pipefail; sed",
+      "new": "labels=$(sed"
+    },
+    {
+      "name": "a missing comments file is not an empty list",
+      "old": "    else echo '[]'; fi ;;",
+      "new": "    else echo 'null'; fi ;;"
+    },
+    {
+      "name": "a broken run-id filter leaves a loop that runs zero times",
+      "old": "|| { echo \"stub gh: jq failed in the run ids filter\" >&2; exit 1; }",
+      "new": "|| true"
+    },
+    {
+      "name": "a broken jobs-fill filter serves the run without its conclusion",
+      "old": "|| { echo \"stub gh: jq failed in the jobs-fill filter\" >&2; exit 1; }",
+      "new": "|| continue"
+    }
+  ]
+}

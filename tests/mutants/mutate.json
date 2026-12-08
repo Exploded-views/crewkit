@@ -8,6 +8,46 @@
   ],
   "mutants": [
     {
+      "name": "a failing baseline shows nothing the suite said",
+      "old": "            for line in failure_report(spec[\"suite\"], rc, said[0]):\n                say(line)\n",
+      "new": ""
+    },
+    {
+      "name": "the failing suite's whole output is shown",
+      "old": "tail = lines[-TAIL_LINES:]",
+      "new": "tail = lines"
+    },
+    {
+      "name": "a workflow command is left in the shown output",
+      "old": "line.replace(\"##[\", \"## [\")[:TAIL_LINE_CAP]",
+      "new": "line[:TAIL_LINE_CAP]"
+    },
+    {
+      "name": "a long shown line is not cut",
+      "old": "[:TAIL_LINE_CAP]",
+      "new": ""
+    },
+    {
+      "name": "control characters are left in the shown output",
+      "old": "for c in line if c == \"\\t\" or not hidden(c))",
+      "new": "for c in line)"
+    },
+    {
+      "name": "a shown line starts the log line",
+      "old": "f\"  | {shown_line(line)}\"",
+      "new": "shown_line(line)"
+    },
+    {
+      "name": "the output's last newline counts as a line",
+      "old": "    if lines[-1] == \"\":\n        lines.pop()\n",
+      "new": ""
+    },
+    {
+      "name": "the suite command is shown unquoted",
+      "old": "shlex.join(suite)",
+      "new": "\" \".join(suite)"
+    },
+    {
       "name": "no heavy-lock check",
       "old": "    if not heavy_lock.proof():",
       "new": "    if False:"

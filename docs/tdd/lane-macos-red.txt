@@ -1,0 +1,10 @@
+RED for the macOS lane tests (issue 43), 2026-12-04T04:34:04Z, bats v1.14.0 on macOS:
+not ok 1 creates the worktree and branch from origin/main, commits the lane note, pushes
+#   `[[ $output == "WORKTREE $wt BRANCH lane/fix-login HEAD $(git -C "$wt" rev-parse HEAD)" ]]' failed
+not ok 2 lane.setup_hook runs in the new worktree with the lane's details
+#   `[ "$(cat "$wt/.lane/setup-ran")" = "fix-login lane/fix-login $wt" ]' failed
+not ok 3 a write goes through a temp file and a rename, never in place
+#   `ino=$(stat -c %i "$STATE")' failed
+# stat: illegal option -- c
+Cause 1 (lane-new, 2 tests): the scratch directory is under /var, a link to /private/var; lane-new prints the resolved path and the tests compare it to the unresolved one.
+Cause 2 (lane-state, 1 test): stat -c is GNU only; BSD stat takes -f.

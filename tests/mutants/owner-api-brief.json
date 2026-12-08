@@ -1,0 +1,140 @@
+{
+  "target": "libexec/ck/owner-api.py",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/status-brief-api.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a url with a space is accepted",
+      "old": "if not URL_CHARS.fullmatch(url):",
+      "new": "if False:"
+    },
+    {
+      "name": "the page limit is 51",
+      "old": "PAGE_LIMIT = 50\n",
+      "new": "PAGE_LIMIT = 51\n"
+    },
+    {
+      "name": "the page bound is 4",
+      "old": "PAGE_BOUND = 3\n",
+      "new": "PAGE_BOUND = 4\n"
+    },
+    {
+      "name": "the page bound is 2",
+      "old": "PAGE_BOUND = 3\n",
+      "new": "PAGE_BOUND = 2\n"
+    },
+    {
+      "name": "49 rows count as capped",
+      "old": "if len(home[\"needs\"]) == PAGE_LIMIT:",
+      "new": "if len(home[\"needs\"]) >= PAGE_LIMIT - 1:"
+    },
+    {
+      "name": "any other count than 50 is capped",
+      "old": "if len(home[\"needs\"]) == PAGE_LIMIT:",
+      "new": "if len(home[\"needs\"]) != PAGE_LIMIT:"
+    },
+    {
+      "name": "a page without a next cursor is followed",
+      "old": "            if cursor is None:\n                break",
+      "new": "            if False:\n                break"
+    },
+    {
+      "name": "more is never reported",
+      "old": "\"more\": cursor is not None}",
+      "new": "\"more\": False}"
+    },
+    {
+      "name": "more is always reported",
+      "old": "\"more\": cursor is not None}",
+      "new": "\"more\": True}"
+    },
+    {
+      "name": "the cursor is not URL-encoded",
+      "old": "\"&cursor=\" + urllib.parse.quote(cursor, safe=\"\")",
+      "new": "\"&cursor=\" + cursor"
+    },
+    {
+      "name": "plus and equals are left in the cursor",
+      "old": "urllib.parse.quote(cursor, safe=\"\")",
+      "new": "urllib.parse.quote(cursor, safe=\"+=\")"
+    },
+    {
+      "name": "the needs-owner schema is not compared",
+      "old": "if page[\"schema\"] != \"crewkit.owner.needs/v1\":",
+      "new": "if False:"
+    },
+    {
+      "name": "a needs-owner generated_at is not a stamp",
+      "old": "stamp(page[\"generated_at\"])",
+      "new": "text(page[\"generated_at\"])"
+    },
+    {
+      "name": "the items of a needs-owner page are not validated",
+      "old": "    for item in array(page[\"items\"]):\n        check_item(item)",
+      "new": "    for item in array(page[\"items\"]):\n        pass"
+    },
+    {
+      "name": "a null next cursor is refused",
+      "old": "return text(page[\"next_cursor\"], null=True)",
+      "new": "return text(page[\"next_cursor\"])"
+    },
+    {
+      "name": "a control byte is accepted",
+      "old": "if CONTROL.search(v):",
+      "new": "if False:"
+    },
+    {
+      "name": "DEL is not a control byte",
+      "old": "CONTROL = re.compile(r\"[\\x00-\\x1f\\x7f]\")",
+      "new": "CONTROL = re.compile(r\"[\\x00-\\x1f]\")"
+    },
+    {
+      "name": "NUL and SOH are not control bytes",
+      "old": "CONTROL = re.compile(r\"[\\x00-\\x1f\\x7f]\")",
+      "new": "CONTROL = re.compile(r\"[\\x02-\\x1f\\x7f]\")"
+    },
+    {
+      "name": "ESC is not a control byte",
+      "old": "CONTROL = re.compile(r\"[\\x00-\\x1f\\x7f]\")",
+      "new": "CONTROL = re.compile(r\"[\\x00-\\x1a\\x7f]\")"
+    },
+    {
+      "name": "strings in arrays are not checked for control bytes",
+      "old": "        elif type(v) is list:\n            stack.extend(v)",
+      "new": "        elif type(v) is list:\n            pass"
+    },
+    {
+      "name": "values of objects are not checked for control bytes",
+      "old": "            stack.extend(v.values())",
+      "new": "            pass"
+    },
+    {
+      "name": "a body is returned without the control byte check",
+      "old": "return clean(fetch(base, route, token))",
+      "new": "return fetch(base, route, token)"
+    },
+    {
+      "name": "the alarm handler is not installed for the brief",
+      "old": "    signal.signal(signal.SIGALRM, alarm)\n    meta = fetch_clean",
+      "new": "    meta = fetch_clean"
+    },
+    {
+      "name": "the meta body is not validated for the brief",
+      "old": "    stale = check_meta(meta)\n    home = fetch_clean",
+      "new": "    stale = []\n    home = fetch_clean"
+    },
+    {
+      "name": "the home body is not validated for the brief",
+      "old": "    check_home(home)\n    pages = []",
+      "new": "    pages = []"
+    },
+    {
+      "name": "a token with a trailing newline is not stripped",
+      "old": "token = raw.decode(\"ascii\").strip()",
+      "new": "token = raw.decode(\"ascii\")"
+    }
+  ]
+}

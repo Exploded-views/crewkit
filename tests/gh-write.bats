@@ -14,6 +14,32 @@ setup() {
   printf 'Looks good.\n' > "$BODY"
 }
 
+@test "gh-write stops (1) when the state_dir read fails, and posts nothing" {
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/gh-write" issue-comment 7 "Lane fix-login: opened" "$BODY"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  [ ! -e "$STUB/comments/7" ]
+}
+
+@test "gh-write stops (1) when the lock_wait_seconds read fails, and takes no lock" {
+  fail_awk lock_wait_seconds
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/gh-write" issue-comment 7 "Lane fix-login: opened" "$BODY"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$CREWKIT_STATE_DIR/locks/gh-write.lock" ]
+  [ ! -e "$STUB/comments/7" ]
+}
+
+@test "gh-write stops (1) when the campaign_dir read fails, and posts nothing" {
+  fail_awk campaign_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run "$BIN/gh-write" issue-comment 7 "Lane fix-login: opened" "$BODY"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read"* ]]
+  [ ! -e "$STUB/comments/7" ]
+}
+
 @test "an issue comment is posted with its header as an H3" {
   run "$BIN/gh-write" issue-comment 7 "Lane fix-login: opened" "$BODY"
   [ "$status" -eq 0 ]

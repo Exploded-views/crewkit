@@ -13,7 +13,8 @@
 # password is made here, passed to ntfy in its environment, and kept nowhere. Other nodes' users
 # are untouched. Without --yes it shows the plan and changes nothing.
 #
-# Exit: 0, 64 usage, 78 a node with no node_id or no ntfy, 1 ntfy failed.
+# Exit: 0, 64 usage, 78 a node with no node_id or no ntfy, 1 ntfy
+# failed or a settings read failed.
 set -euo pipefail
 : "${CK_ROOT:?crewkit-holder-tokens is run by bin/crewkit}"
 # shellcheck source=/dev/null

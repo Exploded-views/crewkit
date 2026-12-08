@@ -118,13 +118,13 @@
     },
     {
       "name": "the native checks after the container",
-      "old": "run_native\n[[ ${FULL:-} == 1 ]] && run_kcov\nrun_container\n",
-      "new": "[[ ${FULL:-} == 1 ]] && run_kcov\nrun_container\nrun_native\n"
+      "old": "run_native\n[[ ${FULL:-} == 1 ]] && run_kcov\nrun_bash32\nrun_container\n",
+      "new": "[[ ${FULL:-} == 1 ]] && run_kcov\nrun_bash32\nrun_container\nrun_native\n"
     },
     {
       "name": "kcov after the container",
-      "old": "[[ ${FULL:-} == 1 ]] && run_kcov\nrun_container\n",
-      "new": "run_container\n[[ ${FULL:-} == 1 ]] && run_kcov\n"
+      "old": "[[ ${FULL:-} == 1 ]] && run_kcov\nrun_bash32\nrun_container\n",
+      "new": "run_bash32\nrun_container\n[[ ${FULL:-} == 1 ]] && run_kcov\n"
     },
     {
       "name": "the floors' tool from the clone after the container",
@@ -313,7 +313,7 @@
     },
     {
       "name": "mutants-only: the base's steps not required",
-      "old": "base_steps=(\"${full_steps[@]}\" shellcheck scrub gitleaks)",
+      "old": "base_steps=(\"${full_steps[@]}\" shellcheck scrub gitleaks bash32)",
       "new": "base_steps=(bats)"
     },
     {
@@ -368,8 +368,8 @@
     },
     {
       "name": "the base's steps not derived from the full list",
-      "old": "base_steps=(\"${full_steps[@]}\" shellcheck scrub gitleaks)",
-      "new": "base_steps=(shellcheck scrub gitleaks)"
+      "old": "base_steps=(\"${full_steps[@]}\" shellcheck scrub gitleaks bash32)",
+      "new": "base_steps=(shellcheck scrub gitleaks bash32)"
     },
     {
       "name": "mutants-only: the head line read from the original, not the copy",
@@ -505,6 +505,146 @@
       "name": "the sh shim command's failure stops the step",
       "old": "push-gate/shim.sh || rc=1",
       "new": "push-gate/shim.sh || exit 1"
+    },
+    {
+      "name": "the bash32 step never called",
+      "old": "run_bash32\nrun_container\n",
+      "new": "run_container\n"
+    },
+    {
+      "name": "the bash 3.2 image's digest changed (one hex digit of the read value)",
+      "old": "  printf '%s\\n' \"$img\"\n",
+      "new": "  printf '%s\\n' \"${img%?}x\"\n"
+    },
+    {
+      "name": "the bash 3.2 image's read pattern accepts any tag",
+      "old": "[[ $img =~ ^bash:3\\.2@sha256:[0-9a-f]{64}$ ]] || return 1",
+      "new": "[[ $img =~ ^bash:.*$ ]] || return 1"
+    },
+    {
+      "name": "bash32 check (a) dropped: the full dry run",
+      "old": "  b32 1 \"$work/repo\" bash ./install.sh\n",
+      "new": ""
+    },
+    {
+      "name": "bash32 check (b) dropped: every step but cli",
+      "old": "  b32 0 \"$work/repo\" bash ./install.sh --only bitc --only gitleaks --only memsync --only herdr --only rtk --only plugins\n",
+      "new": ""
+    },
+    {
+      "name": "bash32 check (c) dropped: crewkit's exit 78",
+      "old": "  b32 78 \"$work/repo\" bash bin/crewkit --version\n",
+      "new": ""
+    },
+    {
+      "name": "bash32 check (d) dropped: memsync pinned",
+      "old": "  b32 0 \"$tree\" bash ./install.sh --only memsync\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "the bash32 step after the container",
+      "old": "run_bash32\nrun_container\n",
+      "new": "run_container\nrun_bash32\n"
+    },
+    {
+      "name": "bash32 left out of the base's required steps",
+      "old": "base_steps=(\"${full_steps[@]}\" shellcheck scrub gitleaks bash32)",
+      "new": "base_steps=(\"${full_steps[@]}\" shellcheck scrub gitleaks)"
+    },
+    {
+      "name": "bash32 left out of the end check's expected steps",
+      "old": "expected+=(shellcheck scrub gitleaks bash32)",
+      "new": "expected+=(shellcheck scrub gitleaks)"
+    },
+    {
+      "name": "the bash32 step's rc ignored",
+      "old": "bash32 \"$bad\" \"$((SECONDS - t0))\"",
+      "new": "bash32 0 \"$((SECONDS - t0))\""
+    },
+    {
+      "name": "the bash 3.2 runs pull a missing image",
+      "old": "docker run --name \"$name-bash32\" --pull never --rm",
+      "new": "docker run --name \"$name-bash32\" --rm"
+    },
+    {
+      "name": "the bash 3.2 runs with the network",
+      "old": "--pull never --rm --network none -v \"$mount:/w:ro\"",
+      "new": "--pull never --rm -v \"$mount:/w:ro\""
+    },
+    {
+      "name": "the bash 3.2 runs with the tree writable",
+      "old": "-v \"$mount:/w:ro\"",
+      "new": "-v \"$mount:/w\""
+    },
+    {
+      "name": "the bash32 container not under the time limit",
+      "old": "limited bash32 docker run",
+      "new": "docker run"
+    },
+    {
+      "name": "a timed-out bash32 container not killed",
+      "old": "{ (($? == 1)) && kill_container \"$name-bash32\"; dead=1; return 0; }",
+      "new": "{ dead=1; return 0; }"
+    },
+    {
+      "name": "bash32 pins symlink refusal dropped: a tracked pins link is written through",
+      "old": "if [[ -L $tree/pins ]] || {",
+      "new": "if false || {"
+    },
+    {
+      "name": "bash32 pins/memsync.env symlink refusal dropped",
+      "old": "elif [[ -L $tree/pins/memsync.env ]] ||",
+      "new": "elif false ||"
+    },
+    {
+      "name": "bash32 pins file written without noclobber: a link put back after the removal is followed",
+      "old": "    set -C   # noclobber protects the last path component only (pins itself is checked above)\n",
+      "new": ""
+    },
+    {
+      "name": "bash32 copy back to git archive: the branch's export-ignore applies",
+      "old": "git ls-files -z |\n    while IFS= read -r -d '' f; do printf './%s\\0' \"$f\"; done | tar --null -T - -cf - | tar -xf - -C \"$tree\") ||",
+      "new": "git -C \"$work/repo\" archive --format=tar \"$head\" | tar -xf - -C \"$tree\") ||"
+    },
+    {
+      "name": "bash32 copy names given to tar without the ./ prefix: a tracked name can be read as an option",
+      "old": "printf './%s\\0' \"$f\"",
+      "new": "printf '%s\\0' \"$f\""
+    },
+    {
+      "name": "bash32 early return after a timeout dropped: the host copy still runs",
+      "old": "  # After a timeout nothing more happens on the host: no copy, no write.\n  [[ -z $dead ]] || return 0\n",
+      "new": ""
+    },
+    {
+      "name": "the bash32 container not killed on exit",
+      "old": "\"$name-covpy\" \"$name-bash32\"; do",
+      "new": "\"$name-covpy\"; do"
+    },
+    {
+      "name": "bash32 check (a) accepts a missing cli refusal",
+      "old": "grep -qF 'the cli step needs bash 4.4 or newer' \"$b32out\" ||",
+      "new": "true ||"
+    },
+    {
+      "name": "bash32 check (a) accepts a missing plan line",
+      "old": "grep -q \"^$h:\" \"$b32out\" ||",
+      "new": "true ||"
+    },
+    {
+      "name": "bash32 check (a) finds a plan name anywhere in a line",
+      "old": "grep -q \"^$h:\" \"$b32out\"",
+      "new": "grep -q \"$h:\" \"$b32out\""
+    },
+    {
+      "name": "the bash32 memsync run mounts the clone, not a pinned copy",
+      "old": "  b32 0 \"$tree\" bash ./install.sh --only memsync\n",
+      "new": "  b32 0 \"$work/repo\" bash ./install.sh --only memsync\n"
+    },
+    {
+      "name": "--build-images does not pull the bash 3.2 image",
+      "old": "  docker pull \"$b32\" || exit 1\n",
+      "new": ""
     }
   ]
 }
