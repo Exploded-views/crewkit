@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # land-ask-check.sh SHA REVIEW...: before a land ask, each named review file must exist (a path, or a bare name that
 # resolves under $LAND_ASK_REVIEWS_DIR), name the full 40-hex SHA it covers on its head line ("Head: <sha>" or
-# "Reviewed head: <sha>"; every head line must name that SHA), and approve. The file is read with "*", "_", backticks
+# "Reviewed head: <sha>"; every head line must name that SHA, and every line that starts with the head label, after
+# spaces, ">", "#" or "-", must be exactly the label, a separator, one 40-hex SHA and nothing more), and approve. The
+# file is read with "*", "_", backticks
 # and CR removed, and one leading byte-order mark dropped. An HTML comment that holds the word "verdict" (any case) or a
 # head line, or that is never closed, fails the review ("<!-->" and "<!--->" are empty comments, as in HTML); then every
 # comment is removed, across lines. After that the word may appear ONLY on strict approval lines (an allow-list, fail
-# closed): every line holding the word (any suffix) must hold no "<" or ">" after its leading quote markers, and read
+# closed): every line holding the word (any suffix) must read (so it holds no "<", and ">" only as a leading marker)
 # exactly: optional leading spaces, ">" or "-"; an optional "Overall " or "Final "; the word; a separator (":", "=", an
 # em or en dash, or a hyphen and a space; spaces before it are fine); then APPROVE, APPROVED, SAFE or MERGE, optionally
 # WITH NITS (a space or a hyphen before each word), optionally "." or "!", and optionally the head's own 40-hex SHA;
@@ -255,10 +257,13 @@ if ((havemut && !pathbad)); then
 fi
 # strict: the only form a line holding the word "verdict" may take (matched with nocasematch; the line may hold no "<"
 # or ">" after its leading quote markers). Group 4 is the approval (an approving word, optional WITH NITS, optional . or
-# !); group 8 is an optional 40-hex SHA, which must be the head's. chead: a head line, looked for inside comments
-# (matched against the lower-cased comment text).
+# !); group 8 is an optional 40-hex SHA, which must be the head's. hlab: a line that starts with the head label (after
+# spaces, ">", "#" or "-"); every such line must match hstrict, whose group 3 is its SHA. chead: a head label inside a
+# comment (matched against the lower-cased comment text). hlab and hstrict are matched with nocasematch.
 strict='^[[:space:]>-]*((overall|final)[[:space:]]+)?verdict[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*((approved|approve|safe|merge)([ -]with[ -]nits)?[.!]?)([[:space:]]+([0-9a-f]{40}))?[[:space:]]*$'
-chead=$'(^|\n)[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])'
+hlab='^[[:space:]>#-]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])'
+hstrict='^[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*([0-9a-f]{40})[[:space:]]*$'
+chead=$'(^|\n)[[:space:]>#-]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])'
 for r in "${reviews[@]}"; do
   # A review's base name is printed on the evidence line, so it must be plain ASCII (name_ok: a letter or digit first, then
   # letters, digits, ".", "_" and "-": no ";", space, quote, control or non-ASCII character) and must not hold "verdict" in
@@ -307,22 +312,32 @@ for r in "${reviews[@]}"; do
   done
   if ((cbad)); then echo "FAIL: $r: an HTML comment holds the word verdict or a head line, or is never closed" >&2; fail=1; continue; fi
   # The SHA must be on a head line: "Head: <sha>" or "Reviewed head: <sha>", with any separator a verdict line takes
-  # (":", "=", an em or en dash, or a hyphen and a space) (any case; leading spaces or ">" are allowed). Every head line
-  # must name the same hex string, and it must be SHA exactly, so a review of another head that names SHA in a
-  # "delta from" or "Base:" line does not cover it.
-  mapfile -t hs < <(printf '%s\n' "$body" | LC_ALL=C grep -ioE '^[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*[0-9a-f]+' | LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)
+  # (":", "=", an em or en dash, or a hyphen and a space) (any case; leading spaces or ">" are allowed). Every line that
+  # starts with the head label (after spaces, ">", "#" or "-": $hlab) must be a strict head line ($hstrict: the label,
+  # a separator, one 40-hex SHA, then only spaces), or the review fails: a list-item or heading head line, a second SHA
+  # or any other text after the SHA. Every head line must name the same SHA, and it must be SHA exactly, so a review of
+  # another head that names SHA in a "delta from" or "Base:" line does not cover it.
+  hs=() hbad=0
+  while IFS= read -r line; do
+    shopt -s nocasematch
+    if [[ $line =~ $hlab ]]; then
+      if [[ $line =~ $hstrict ]]; then hs+=("${BASH_REMATCH[3],,}"); else hbad=1; fi
+    fi
+    shopt -u nocasematch
+  done < <(printf '%s\n' "$body" | LC_ALL=C grep -i 'head')
+  if ((hbad)); then echo "FAIL: $r: a head line is not exactly the label, a separator and one 40-hex sha" >&2; fail=1; continue; fi
+  ((${#hs[@]})) && mapfile -t hs < <(printf '%s\n' "${hs[@]}" | sort -u)
   if ((${#hs[@]} == 0)); then echo "FAIL: $r: no head line (Head: <40-hex sha>) names $sha" >&2; fail=1; continue; fi
   if ((${#hs[@]} > 1)) || [[ ${hs[0]} != "$sha" ]]; then echo "FAIL: $r: its head line does not name $sha alone" >&2; fail=1; continue; fi
-  # Allow-list, fail closed: every line that holds the word "verdict" (any case, any suffix) must hold no "<" or ">"
-  # after its leading spaces and quote markers (no tag, autolink or other angle-bracket text can sit on it) and must
-  # match $strict. Any other line holding the word fails the review, so a refusal cannot hide on, before or after it.
-  # Each strict line adds its approval to vt; a line that is not strict adds its own text and fails. A SHA on a strict
-  # line must be the head's.
+  # Allow-list, fail closed: every line that holds the word "verdict" (any case, any suffix) must match $strict, which
+  # admits no "<" anywhere and ">" only among the leading markers, so no tag, autolink or other angle-bracket text can
+  # sit on it. Any other line holding the word fails the review, so a refusal cannot hide on, before or after it. Each
+  # strict line adds its approval to vt; a line that is not strict adds its own text and fails. A SHA on a strict line
+  # must be the head's.
   vt=() bad=0
   while IFS= read -r line; do
-    rest=${line#"${line%%[![:space:]>]*}"}
     shopt -s nocasematch
-    if [[ $rest != *[\<\>]* && $line =~ $strict ]]; then
+    if [[ $line =~ $strict ]]; then
       vt+=("${BASH_REMATCH[4]}")
       [[ -z ${BASH_REMATCH[8]} || ${BASH_REMATCH[8],,} == "$sha" ]] || bad=1
     else

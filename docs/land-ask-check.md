@@ -17,8 +17,11 @@ For each review file:
 - It names the full 40-hex head SHA it covers on a head line: `Head: <sha>` or `Reviewed head: <sha>`,
   with any separator a verdict line takes (a colon, `=`, an em or en dash, or a hyphen and a space)
   (any case; `*`, `_`, backticks and carriage returns are removed first; leading spaces or `>` are
-  allowed). Every head line in the file must name that SHA and nothing else, so a review of another
-  head that names this SHA in a `delta from` or `Base:` line does not cover it.
+  allowed). Every line that starts with the head label (after spaces, `>`, `#` or `-`) must be a
+  strict head line: the label, a separator, one 40-hex SHA, then nothing but spaces. A list-item
+  (`- Head:`) or heading (`### Head:`) head line, a second SHA or any other text after the SHA
+  fails the review. Every head line must name that SHA, so a review of another head that names
+  this SHA in a `delta from` or `Base:` line does not cover it.
 - It holds at least one strict approval line, all of them carry the same approval, and the word
   `verdict` appears on no other line.
 
@@ -27,8 +30,8 @@ closed. The file is read with `*`, `_`, backticks and carriage returns removed, 
 byte-order mark dropped. An HTML comment that holds the word `verdict` (any case) or a head line,
 or that is never closed, fails the review (`<!-->` and `<!--->` are empty comments, as in HTML; a
 comment opener quoted in code still counts as one). Then every comment is removed, across lines.
-After that, every line that holds the word (any case, any suffix, such as `Verdicts`) must hold no
-`<` or `>` after its leading spaces and quote markers, and must read exactly:
+After that, every line that holds the word (any case, any suffix, such as `Verdicts`) must read
+exactly as below, so it holds no `<` at all and `>` only among its leading markers:
 
 - optional leading spaces, `>` or `-`, and an optional `Overall ` or `Final `;
 - the word, then a separator: a colon, `=`, an em or en dash, or a hyphen and a space (spaces
@@ -158,9 +161,8 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 
 ## Known limits
 
-- A head line is read only as a plain line: `Head:` or `Reviewed head:` at its start, after spaces
-  or `>`. A list item, a heading or a tag around the label is not read, and an upper-case SHA does
-  not match, so such a review fails.
+- A head line in a table, in a numbered list or behind an HTML tag is not read: beside a strict
+  head line it is ignored, and alone it leaves the review with no head line, so the review fails.
 - A word `verdict` written so the check cannot find it (a zero-width space, an HTML entity or an
   HTML tag inside it, such as `Verd&#105;ct` or `Ver<span></span>dict`) hides that line from the
   check.

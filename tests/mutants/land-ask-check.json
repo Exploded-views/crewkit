@@ -437,19 +437,14 @@
       "new": ""
     },
     {
-      "name": "a head label anywhere on a line counts",
-      "old": "grep -ioE '^[[:space:]>]*(reviewed",
-      "new": "grep -ioE '[[:space:]>]*(reviewed"
-    },
-    {
       "name": "head shas not deduplicated",
-      "old": "LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)",
-      "new": "LC_ALL=C grep -ioE '[0-9a-f]+$')"
+      "old": "((${#hs[@]})) && mapfile -t hs < <(printf '%s\\n' \"${hs[@]}\" | sort -u)",
+      "new": ":"
     },
     {
       "name": "head lines read only after a colon",
-      "old": "head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*[0-9a-f]+",
-      "new": "head[[:space:]]*:[[:space:]]*[0-9a-f]+"
+      "old": "head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*([0-9a-f]{40})",
+      "new": "head[[:space:]]*(:)[[:space:]]*([0-9a-f]{40})"
     },
     {
       "name": "a spec that is not a regular file passes",
@@ -458,8 +453,8 @@
     },
     {
       "name": "verdict word matched case-sensitively",
-      "old": "    shopt -s nocasematch\n    if [[ $rest",
-      "new": "    shopt -u nocasematch\n    if [[ $rest"
+      "old": "    shopt -s nocasematch\n    if [[ $line =~ $strict ]]",
+      "new": "    shopt -u nocasematch\n    if [[ $line =~ $strict ]]"
     },
     {
       "name": "no space allowed before the separator",
@@ -532,16 +527,6 @@
       "new": "([[:space:]]+([0-9a-f]{41}))?"
     },
     {
-      "name": "angle brackets allowed on a verdict line",
-      "old": "[[ $rest != *[\\<\\>]* && $line =~ $strict ]]",
-      "new": "[[ $line =~ $strict ]]"
-    },
-    {
-      "name": "leading quote markers count as angle brackets",
-      "old": "rest=${line#\"${line%%[![:space:]>]*}\"}",
-      "new": "rest=$line"
-    },
-    {
       "name": "a leading byte-order mark kept",
       "old": "body=${body#$'\\xef\\xbb\\xbf'}",
       "new": ":"
@@ -565,6 +550,31 @@
       "name": "a head line inside a comment allowed",
       "old": "[[ ${com,,} =~ $chead ]] && cbad=1",
       "new": ":"
+    },
+    {
+      "name": "a head line that is not strict passes",
+      "old": "if [[ $line =~ $hstrict ]]; then hs+=(\"${BASH_REMATCH[3],,}\"); else hbad=1; fi",
+      "new": "if [[ $line =~ $hstrict ]]; then hs+=(\"${BASH_REMATCH[3],,}\"); fi"
+    },
+    {
+      "name": "the head-line failure is not reported",
+      "old": "if ((hbad)); then echo",
+      "new": "if false; then echo"
+    },
+    {
+      "name": "list and heading head labels not read",
+      "old": "hlab='^[[:space:]>#-]*",
+      "new": "hlab='^[[:space:]>]*"
+    },
+    {
+      "name": "a head line may carry more after its sha",
+      "old": "([0-9a-f]{40})[[:space:]]*$'",
+      "new": "([0-9a-f]{40})'"
+    },
+    {
+      "name": "head label matched case-sensitively",
+      "old": "    shopt -s nocasematch\n    if [[ $line =~ $hlab ]]",
+      "new": "    shopt -u nocasematch\n    if [[ $line =~ $hlab ]]"
     }
   ]
 }
