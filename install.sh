@@ -44,25 +44,49 @@
 # human (bootstrap.sh's own pause, or the memsync step paused for want of bootstrap flags),
 # 64 = usage, 130 = interrupted (SIGINT), 143 = stopped (SIGTERM).
 # Every run that gets past its options ends with one closing line: "done: N steps run (...),
-# exit 0", "dry run: N steps planned (...), nothing changed, exit 0" (both on stdout),
+# exit 0", "dry run: N steps planned (...), nothing changed, exit 0" (both on stdout; the
+# parentheses group the steps by outcome, keeping their names: "2 installed: a, b; 1 already
+# current: c; 1 skipped: d", with "to install" for "installed" in a dry run, empty groups left out),
 # "paused: the S step, exit 3", "paused: the S step (its bootstrap), exit 3" (bootstrap.sh's own
 # pause), "failed: the S step, exit 1", "failed: before any step, exit 1" or "interrupted: the S
 # step (SIGINT|SIGTERM), exit 130|143" (on stderr). Usage errors and --help print none. The work
 # directory is removed on every exit.
 set -Eeuo pipefail
+# add_group LABEL NAME...: append "K LABEL: NAME, NAME" to list (the caller's), after "; " when list
+# already has a group; nothing when there are no names.
+add_group() {
+  local label=$1 names='' s
+  shift
+  (($#)) || return 0
+  for s in "$@"; do names+="${names:+, }$s"; done
+  list+="${list:+; }$# $label: $names"
+}
+
+# closing_groups: set list (the caller's) to the closing line's groups, in the fixed order
+# installed (to install in a dry run), already current, skipped. ${a[@]+...}: bash 3.2 (stock
+# macOS) treats an empty array as unbound under set -u.
+closing_groups() {
+  local label=installed
+  if ! ((yes)); then label='to install'; fi
+  list=''
+  add_group "$label" ${installed_steps[@]+"${installed_steps[@]}"}
+  add_group 'already current' ${current_steps[@]+"${current_steps[@]}"}
+  add_group skipped ${skipped_steps[@]+"${skipped_steps[@]}"}
+}
+
 # on_exit: runs on every exit (the EXIT trap). It removes the work directory, then, for a run
 # that got past its options (started=1), prints the one closing line: "done" and "dry run" on
 # stdout, the rest on stderr. It never changes the exit code, so errexit and the ERR trap are off.
 on_exit() {
-  local rc=$? list='' s where
+  local rc=$? list='' where
   set +e
   trap - ERR
   [[ -z ${tmp:-} ]] || rm -rf "$tmp" || true
   ((${started:-0})) || return "$rc"
-  for s in ${steps[@]+"${steps[@]}"}; do list+="${list:+, }$s"; done
   if [[ -n ${current:-} ]]; then where="the $current step"; else where="before any step"; fi
   case $rc in
     0)
+      closing_groups
       if ((yes)); then
         echo "done: ${#steps[@]} steps run ($list), exit 0"
       else
@@ -102,6 +126,12 @@ bootstrap_paused=0
 steps=()
 bootstrap_args=()
 paused=()
+# Each step sets outcome (installed, current, skipped or paused) on every path that returns
+# normally; the step loop files the step under the matching array for the closing line.
+outcome=''
+installed_steps=()
+current_steps=()
+skipped_steps=()
 # The finishing command names this script the way it was run, so it works from any directory
 # (`bash install.sh` gives a bare name, which a shell wouldn't find: run it as ./install.sh).
 self=$0
@@ -283,10 +313,12 @@ step_bitc() {
   echo "bitc:"
   if ! load_pin bitc BITC; then
     echo "  skipped: pins/bitc.env has no release pinned yet"
+    outcome=skipped
     return 0
   fi
   local asset="bitc_${pin_tag#v}_${os}_${arch}.tar.gz" bin="$HOME/.local/bin"
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $bin/bitc"
+  outcome=installed
   ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
@@ -323,6 +355,7 @@ step_gitleaks() {
   echo "gitleaks:"
   if ! load_pin gitleaks GITLEAKS; then
     echo "  skipped: pins/gitleaks.env has no release pinned yet (the push gate refuses every push without it)"
+    outcome=skipped
     return 0
   fi
   # gitleaks names its amd64 builds x64.
@@ -330,6 +363,7 @@ step_gitleaks() {
   [[ $arch == amd64 ]] && garch=x64
   local asset="gitleaks_${ver}_${os}_${garch}.tar.gz" sums="gitleaks_${ver}_checksums.txt"
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $dir/gitleaks"
+  outcome=installed
   ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
@@ -359,6 +393,7 @@ step_memsync() {
   if ! load_pin memsync MEMSYNC; then
     echo "  skipped: pins/memsync.env has no release pinned yet"
     ((${#bootstrap_args[@]} == 0)) || echo "  note: ${#bootstrap_args[@]} bootstrap flag(s) after -- ignored"
+    outcome=skipped
     return 0
   fi
   local top="claude-utils-$pin_tag-$os-$arch"
@@ -372,6 +407,7 @@ step_memsync() {
   else
     echo "  then: scripts/bootstrap.sh --prebuilt-dir <unpacked $top> (+${#bootstrap_args[@]} flag(s) after --)"
   fi
+  outcome=installed
   ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
@@ -393,6 +429,7 @@ step_memsync() {
   if ((${#bootstrap_args[@]} == 0)); then
     echo "  $(pause_note paused)"
     paused+=(memsync)
+    outcome=paused
     return 0
   fi
   local rc=0
@@ -433,6 +470,7 @@ step_herdr() {
   echo "herdr:"
   if ! load_pin herdr HERDR; then
     echo "  skipped: pins/herdr.env has no release pinned yet"
+    outcome=skipped
     return 0
   fi
   local triple
@@ -446,6 +484,7 @@ step_herdr() {
   kinds=$(agent_kinds | tr '\n' ' ')
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha, checked against $asset.sha256) -> $bin/herdr"
   echo "  then: herdr integration install <agent> for each agent CLI on PATH (now: ${kinds:-none})"
+  outcome=installed
   ((yes)) || return 0
   # Before anything is downloaded: the claude integration is guarded with jq.
   if [[ $kinds == *claude* ]]; then need_jq "the herdr step needs it to check that the claude integration keeps your settings.json hooks"; fi
@@ -494,6 +533,7 @@ step_rtk() {
   echo "rtk:"
   if ! load_pin rtk RTK; then
     echo "  skipped: pins/rtk.env has no release pinned yet"
+    outcome=skipped
     return 0
   fi
   local triple
@@ -507,6 +547,7 @@ step_rtk() {
   local settings="$HOME/.claude/settings.json"
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $bin/rtk"
   echo "  then: rtk init -g --auto-patch (skipped when its hook and @RTK.md are already set up)"
+  outcome=installed
   ((yes)) || return 0
   need_jq "the rtk step needs it to check that rtk init keeps your settings.json hooks"
   workdir
@@ -538,12 +579,13 @@ step_plugins() {
   echo "plugins:"
   if ! command -v claude >/dev/null; then
     echo "  skipped: claude (Claude Code) is not on PATH; install it, then re-run with --only plugins"
+    outcome=skipped
     return 0
   fi
   # Each claude call costs about half a second, so with --yes ask once what is already there
   # (two read-only calls) and skip it: a no-op re-run adds and installs nothing. A dry run
   # makes no claude calls at all, so it stays fast.
-  local markets='' plugins='' p
+  local markets='' plugins='' p changed=0
   if ((yes)); then
     markets=$(claude plugin marketplace list --json 2>/dev/null || true)
     plugins=$(claude plugin list --json 2>/dev/null || true)
@@ -554,18 +596,22 @@ step_plugins() {
     echo "  marketplace crewkit already added"
   else
     run claude plugin marketplace add "$here"
+    changed=1
   fi
   for p in crew-nodes agent-practice memory-notices; do
     if grep -Eq "\"id\": *\"$p@crewkit\"" <<<"$plugins"; then
       echo "  $p@crewkit already installed"
     else
       run claude plugin install "$p@crewkit"
+      changed=1
     fi
   done
   local rules="$HOME/.claude/rules/agent-practice.md"
   local fragment="$here/plugins/agent-practice/rules/CLAUDE-fragment.md"
   if cmp -s "$fragment" "$rules" 2>/dev/null; then
     echo "  rules fragment already current"
+    # A dry run plans every step it does not skip, so only a real run that added nothing is current.
+    if ((yes && !changed)); then outcome=current; else outcome=installed; fi
     return 0
   fi
   run mkdir -p "$(dirname "$rules")"
@@ -576,6 +622,7 @@ step_plugins() {
     run cp "$rules" "$bak"
   fi
   run cp "$fragment" "$rules"
+  outcome=installed
 }
 
 # need_bash44: die unless the bash that bin/crewkit will run under (its `#!/usr/bin/env bash`
@@ -626,6 +673,7 @@ step_cli() {
   need_bash44
   if [[ -L $dest && $(readlink "$dest") == "$src" ]]; then
     echo "  $dest already links to $src"
+    outcome=current
     return 0
   fi
   # Only our own link is ever accepted, and nothing is ever replaced: anything else at $dest stays.
@@ -638,6 +686,7 @@ step_cli() {
     *":$HOME/.local/bin:"*) ;;
     *) echo "  note: $HOME/.local/bin is not on your PATH; add it to run crewkit by name" ;;
   esac
+  outcome=installed
 }
 
 started=1
@@ -645,7 +694,16 @@ detect_target
 ((yes)) || echo "Dry run for $os/$arch: nothing is changed. Re-run with --yes to apply."
 for s in "${steps[@]}"; do
   current=$s
+  outcome=''
   "step_$s"
+  # One line on purpose: kcov then counts it on every step, and the coverage
+  # ratchet relies on that, so don't split it into separate arms.
+  case $outcome in installed | current | skipped | paused) ;; *) die "the $s step reported no outcome" ;; esac
+  case $outcome in
+    installed) installed_steps+=("$s") ;;
+    current) current_steps+=("$s") ;;
+    skipped) skipped_steps+=("$s") ;;
+  esac
 done
 current=''
 if ((${#bootstrap_args[@]})) && [[ " ${steps[*]} " != *" memsync "* ]]; then
