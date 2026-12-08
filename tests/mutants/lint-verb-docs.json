@@ -8,8 +8,8 @@
   "mutants": [
     {
       "name": "the lint skips the check",
-      "old": "    check_verb_docs()\n    check_links()",
-      "new": "    check_links()"
+      "old": "    check_verb_docs()\n    check_install_function()",
+      "new": "    check_install_function()"
     },
     {
       "name": "the first script is not checked",

@@ -161,6 +161,7 @@ jobs:
           - lint-ci-ok.json
           - lint-conflicts.json
           - lint-mutant-matrix.json
+          - lint-install-function.json
           - lint-verb-docs.json
           - memory-notices.json
           - memory-notices-shared-index.json

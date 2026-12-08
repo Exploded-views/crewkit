@@ -835,6 +835,38 @@ def check_verb_docs():
             err(doc, f"the entry for `crewkit {words}` says it is added by a later change, but libexec/{script.name} exists")
 
 
+# README.md and docs/install.md each define the crewkit_install function and the BOOTSTRAP_FLAGS array
+# once, the same way, so a reader who copies the quickstart gets the bootstrap flags (issue 31). Only
+# the stripped lines are compared, and never printed: a flags line can name keys.
+INSTALL_LINES = (("crewkit_install()", "defines", "crewkit_install"),
+                 ("BOOTSTRAP_FLAGS=(", "sets", "BOOTSTRAP_FLAGS"))
+
+
+def check_install_function():
+    """Each of README.md and docs/install.md has exactly one definition line (stripped text starting with
+    `crewkit_install()`) and exactly one BOOTSTRAP_FLAGS assignment (starting with `BOOTSTRAP_FLAGS=(`; an
+    append line is not one). When both files have exactly one of a kind, the two lines must be equal; a
+    difference is reported on README.md, without the lines' text."""
+    found = {}
+    for rel in ("README.md", "docs/install.md"):
+        path = ROOT / rel
+        if not path.is_file():
+            err(path, "is missing; it must define crewkit_install and BOOTSTRAP_FLAGS")
+            continue
+        stripped = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+        for prefix, verb, name in INSTALL_LINES:
+            lines = [line for line in stripped if line.startswith(prefix)]
+            if len(lines) != 1:
+                err(path, f"{verb} no {name} line; it must appear exactly once" if not lines
+                    else f"{verb} {name} {len(lines)} times; it must appear exactly once")
+            else:
+                found[(rel, name)] = "\n".join(lines)
+    for _, _, name in INSTALL_LINES:
+        mine, theirs = found.get(("README.md", name)), found.get(("docs/install.md", name))
+        if mine is not None and theirs is not None and mine != theirs:
+            err(ROOT / "README.md", f"{name} differs from docs/install.md")
+
+
 def main():
     plugin_names = {}
     for pdir in sorted((ROOT / "plugins").iterdir()):
@@ -853,6 +885,7 @@ def main():
     check_scrub_known_version()
     check_conflict_markers()
     check_verb_docs()
+    check_install_function()
     check_links()
     for w in warnings:
         print(f"warning: {w}")
