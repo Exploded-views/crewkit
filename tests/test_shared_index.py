@@ -203,27 +203,44 @@ class FlatReads(Tmp):
                 audit(event, args)
 
         sys.addaudithook(hook)
-        old_env = dict(os.environ)
-        old_stdin = sys.stdin
-        old_alarm = signal.getsignal(signal.SIGALRM)
-        builtins.open = io.open = counting_open
+
+        def run_once(record):
+            # One run of the script in this process, with the audit hook recording only when record is True.
+            out.seek(0)
+            out.truncate()
+            old_env = dict(os.environ)
+            old_stdin = sys.stdin
+            old_alarm = signal.getsignal(signal.SIGALRM)
+            builtins.open = io.open = counting_open
+            try:
+                os.environ.update(env)
+                sys.stdin = io.StringIO("{}")
+                recording[0] = record
+                with contextlib.redirect_stdout(out):
+                    try:
+                        runpy.run_path(str(SCRIPT), run_name="__main__")
+                    except SystemExit:
+                        pass
+            finally:
+                recording[0] = False
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, old_alarm)
+                builtins.open, io.open = real_open, real_io_open
+                sys.stdin = old_stdin
+                os.environ.clear()
+                os.environ.update(old_env)
+
+        # Count only the script's own opens: a first unrecorded run does the interpreter's lazy imports,
+        # and the cycle collector runs before the window, never inside it, so an earlier test's leaked
+        # file cannot be finalized (and its ResourceWarning formatted, which opens a source file) mid-count.
+        run_once(False)
+        counter["bytes"] = 0
+        gc.collect()
+        gc.disable()
         try:
-            os.environ.update(env)
-            sys.stdin = io.StringIO("{}")
-            recording[0] = True
-            with contextlib.redirect_stdout(out):
-                try:
-                    runpy.run_path(str(SCRIPT), run_name="__main__")
-                except SystemExit:
-                    pass
+            run_once(True)
         finally:
-            recording[0] = False
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, old_alarm)
-            builtins.open, io.open = real_open, real_io_open
-            sys.stdin = old_stdin
-            os.environ.clear()
-            os.environ.update(old_env)
+            gc.enable()
         self.assertIn("n0", out.getvalue())
         return counter["bytes"], sorted(set(opened) - {str(SCRIPT)}), sorted(set(listed)), str(other)
 
