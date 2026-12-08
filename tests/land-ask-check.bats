@@ -1182,3 +1182,24 @@ hidden() { expect 1 "$(review 'Verdict: MERGE')${NL}$1"; }
   expect 1 "$(printf 'Head: %s\n<!--\nHead: %s\n-->\n\nVerdict: MERGE' "$SHA" "$OTHER")"
 }
 @test "a leading byte-order mark before the head line passes" { expect 0 "$(printf '\xef\xbb\xbfHead: %s\n\nVerdict: MERGE' "$SHA")"; }
+
+# ---- review round 5: a strict head line; a list item holding a quoted approval ----
+
+@test "a second sha on the head line fails" { expect 1 "$(printf 'Head: %s %s\n\nVerdict: MERGE' "$SHA" "$OTHER")"; }
+@test "a list-item head line naming another sha beside a plain one fails" {
+  expect 1 "$(printf 'Head: %s\n- Head: %s\n\nVerdict: MERGE' "$SHA" "$OTHER")"
+}
+@test "a heading head line naming another sha beside a plain one fails" {
+  expect 1 "$(printf 'Head: %s\n### Head: %s\n\nVerdict: MERGE' "$SHA" "$OTHER")"
+}
+@test "a list-item head line naming the same sha fails" {
+  expect 1 "$(printf 'Head: %s\n- Head: %s\n\nVerdict: MERGE' "$SHA" "$SHA")"
+}
+@test "an upper-case head sha passes" {
+  expect 0 "$(printf 'Head: %s\n\nVerdict: MERGE' "$(printf '%s' "$SHA" | tr a-f A-F)")"
+}
+@test "a list item holding a quoted approval passes" { pass_v '- > Verdict: MERGE'; }
+@test "a head line after an em dash alone passes" { expect 0 "$(printf 'Head — %s\n\nVerdict: MERGE' "$SHA")"; }
+@test "a Prompt-head line beside the head line is not a head line" {
+  expect 0 "$(printf 'Prompt-head: %s\nHead: %s\n\nVerdict: MERGE' "$OTHER" "$SHA")"
+}
