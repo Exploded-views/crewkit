@@ -6,14 +6,16 @@ mutation run for that head, and prints one evidence line for each part. It fails
 only way to exit 0 is for every check to pass.
 
 It needs bash 4 or newer. Stock macOS ships bash 3.2: install a newer bash and put it first on
-`PATH`.
+`PATH`. With `--mutants` and a spec that is a regular file it also needs `python3`, to count the
+spec's mutants.
 
 ## What it checks
 
 For each review file:
 
 - The file exists (see [Where review files are found](#where-review-files-are-found)).
-- It names the full 40-hex head SHA it covers on a head line: `Head: <sha>` or `Reviewed head: <sha>`
+- It names the full 40-hex head SHA it covers on a head line: `Head: <sha>` or `Reviewed head: <sha>`,
+  with any separator a verdict line takes (a colon, `=`, an em or en dash, or a hyphen and a space)
   (any case; `*`, `_`, backticks and carriage returns are removed first; leading spaces or `>` are
   allowed). Every head line in the file must name that SHA and nothing else, so a review of another
   head that names this SHA in a `delta from` or `Base:` line does not cover it.
@@ -35,6 +37,12 @@ Nothing else may follow: no parenthetical, no comment. `Verdict: MERGE (rebased)
 refusal term anywhere in the text fails it too: `CHANGES`, `UNSAFE`, `BLOCK`, `REJECT`, a
 question mark, `NOT READY`, and the words `FIX`, `FIXES`, `NO`, `NOT`, `NEVER`, `DONT`,
 `DON'T`, `HOLD` and `YET`. A `## Verdict` heading with no separator is not a verdict line.
+
+Separately, any line that holds the word `verdict` (any case, any suffix; read with `*`, `_`,
+backticks and carriage returns removed and HTML tags kept) fails the review when a refusal term
+follows the word on that line, whatever separator or markup comes between: a table cell, `is`, a
+parenthetical, an escaped or full-width colon, a link, an HTML comment or an attribute. An approval
+inside an HTML comment or an attribute is not read as a verdict line.
 
 The evidence line for a review has its file name, the first 12 hex digits of its sha256, the
 verdict text and the SHA it covers. Because the file name is printed, the base name of a `REVIEW`
@@ -81,7 +89,8 @@ header, start, end and `mutants rc=` lines below) is written by the caller's own
 - exist, and start with `mutants head=<SHA> spec=<SPEC> slice=<all|K/N> count=C`, where the SHA
   and the spec are the ones given on the command line, and `C` (at most 4 digits) is the same in
   every log and, when `SPEC` is a readable file, equal to the number of mutants it lists (a spec
-  file that cannot be read as JSON with a `mutants` list fails);
+  file that cannot be read as JSON with a `mutants` list fails; a `SPEC` that exists but is not a
+  regular file fails, and one that does not exist is compared by name only);
 - end with the line `mutants rc=0`;
 - hold mutate.py's summary (`all M mutants killed`, or `slice K/N: all M mutants killed` for the
   header's slice, indented by spaces, `M` at most 6 digits and above 0) as the last line of that
@@ -144,6 +153,20 @@ reviewed land ask, and passing it to the normal mode as a review fails.
   good log never covers for a bad one.
 - Under a bash older than 4 the check exits 2 before it reads anything, instead of running with
   features that bash lacks.
+
+## Known limits
+
+- A head line is read only as a plain line: `Head:` or `Reviewed head:` at its start, after spaces
+  or `>`. A list item, a heading or a tag around the label is not read, and an upper-case SHA does
+  not match, so such a review fails.
+- An invisible character (a zero-width space) inside the word `verdict` hides that line from both
+  verdict checks.
+- A review that quotes a refusal term on a line with the word `verdict` fails, even in prose.
+- A `SPEC` path that does not exist is compared by name only; its mutant count is not checked.
+- The same review given twice is listed twice on the evidence line.
+- With neither `sha256sum` nor `shasum` on the host, the hash on the evidence line is empty.
+- `tests/land-ask-check-spec.bats` finds a suite that reads a mutant spec by the literal text
+  `mutants/` only.
 
 The spec and `tools/mutate.py` come from the pull request's own head, so a reviewer must check
 any change to them.

@@ -42,7 +42,7 @@
       "new": "if false; then echo \"FAIL: $r: no such review file\" >&2; fail=1; continue; fi"
     },
     {
-      "name": "review not required to name the sha",
+      "name": "the head line check removed",
       "old": "if ((${#hs[@]} > 1)) || [[ ${hs[0]} != \"$sha\" ]]; then",
       "new": "if false; then"
     },
@@ -500,6 +500,46 @@
       "name": "markup kept in head lines",
       "old": "mapfile -t hs < <(tr -d '*_`\\r' < \"$f\"",
       "new": "mapfile -t hs < <(tr -d '\\r' < \"$f\""
+    },
+    {
+      "name": "the separator-free guard never refuses",
+      "old": "[[ ${rest^^} =~ $refuse ]] && gbad=1",
+      "new": ":"
+    },
+    {
+      "name": "the guard's refusal is not reported",
+      "old": "if ((gbad)); then echo",
+      "new": "if false; then echo"
+    },
+    {
+      "name": "the guard reads lines with HTML tags removed",
+      "old": "done < <(tr -d '*_`\\r' < \"$f\" | LC_ALL=C grep -i 'verdict')",
+      "new": "done < <(tr -d '*_`\\r' < \"$f\" | LC_ALL=C sed -E 's/<[^>]*>//g' | LC_ALL=C grep -i 'verdict')"
+    },
+    {
+      "name": "a head label anywhere on a line counts",
+      "old": "grep -ioE '^[[:space:]>]*(reviewed",
+      "new": "grep -ioE '[[:space:]>]*(reviewed"
+    },
+    {
+      "name": "head shas not deduplicated",
+      "old": "LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)",
+      "new": "LC_ALL=C grep -ioE '[0-9a-f]+$')"
+    },
+    {
+      "name": "head lines read only after a colon",
+      "old": "head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*[0-9a-f]+",
+      "new": "head[[:space:]]*:[[:space:]]*[0-9a-f]+"
+    },
+    {
+      "name": "verdict lines found only after a colon",
+      "old": "LC_ALL=C grep -iE 'verdict[[:space:]]*(:|=|—|–|-[[:space:]])')",
+      "new": "LC_ALL=C grep -iE 'verdict[[:space:]]*:')"
+    },
+    {
+      "name": "a spec that is not a regular file passes",
+      "old": "if [[ -n $first_count && -e $mspec && ! -f $mspec ]]; then",
+      "new": "if false; then"
     }
   ]
 }

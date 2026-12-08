@@ -1045,6 +1045,9 @@ refused_dir_arg() {
 @test "__Verdict__: MERGE passes" { pass_v '__Verdict__: MERGE'; }
 @test "a backticked Verdict: MERGE passes" { pass_v '`Verdict`: MERGE'; }
 @test "a prose line with verdict-rule under an approval passes" { expect 0 "$(review 'Verdict: MERGE')${NL}The verdict-rule is unchanged."; }
+@test "Verdict — MERGE alone passes" { pass_v 'Verdict — MERGE'; }
+@test "Verdict = MERGE alone passes" { pass_v 'Verdict = MERGE'; }
+@test "<b>Verdict</b>: MERGE alone passes" { pass_v '<b>Verdict</b>: MERGE'; }
 
 @test "a review that names the sha only off its head line fails" {
   expect 1 "$(printf 'Reviewed head: %s\n\nDelta from %s.\n\nVerdict: MERGE' "$OTHER" "$SHA")"

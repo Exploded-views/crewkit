@@ -19,14 +19,16 @@
 #
 # Needs bash 4 or newer (mapfile, associative arrays, case-changing expansions). Under an older bash it prints one line
 # naming the problem and exits 2 before reading anything. (Stock macOS ships bash 3.2: install a newer bash and put it
-# first on PATH.)
+# first on PATH.) With --mutants and a SPEC that is a regular file it also needs python3 (to count the spec's mutants).
 #
 # Mutant evidence (after the review files; give at most one of the two options, both together is usage, exit 2; neither
 # keeps the behaviour above unchanged):
 #   --mutants SPEC LOG...   every LOG is the output of a mutation run (python3 tools/mutate.py [--slice K/N] SPEC) with a
 #       frame around it (the header, start, end and rc lines below), written by the caller's own wrapper: neither
 #       tools/mutate.py nor tools/mutate.sh prints the frame. The log is for this land ask's SHA and SPEC, and must:
-#       exist; start with "mutants head=<SHA> spec=<SPEC> slice=<all|K/N> count=C" (the same C in every log; K, N and C
+#       exist; start with "mutants head=<SHA> spec=<SPEC> slice=<all|K/N> count=C" (the same C in every log, and equal
+#       to the number of mutants SPEC lists when SPEC is a regular file; a SPEC that exists but is not a regular file
+#       fails, and one that does not exist is compared by name only; K, N and C
 #       at most 4 digits, else the header is malformed); end with the last line "mutants rc=0"; before it, hold mutate.py's summary
 #       ("  all M mutants killed", or "  slice K/N: all M mutants killed" naming the header's slice; leading spaces
 #       allowed, as mutate.py prints two; M at most 6 digits) with M > 0, as the LAST line matching that form, followed
@@ -223,8 +225,11 @@ if ((havemut && !pathbad)); then
     done
   done
   # The header's count must be the spec's own mutant count when SPEC is a readable file, so a log for part of a spec
-  # cannot pass as the whole. A SPEC that is not a file is compared by name only, as before.
-  if [[ -n $first_count && -f $mspec ]]; then
+  # cannot pass as the whole. A SPEC that exists but is not a regular file fails. A SPEC that does not exist is compared
+  # by name only, as before, and its count is not checked (a declared limit).
+  if [[ -n $first_count && -e $mspec && ! -f $mspec ]]; then
+    echo "FAIL: mutants: the spec is not a regular file" >&2; mfail=1
+  elif [[ -n $first_count && -f $mspec ]]; then
     if ! scount=$(python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1], encoding="utf-8"))["mutants"]; assert isinstance(m, list); print(len(m))' "$mspec" 2>/dev/null); then
       echo "FAIL: mutants: cannot read the mutant count from the spec" >&2; mfail=1
     elif ((scount != first_count)); then
@@ -248,9 +253,9 @@ if ((havemut && !pathbad)); then
   fi
   ((mfail)) && fail=1
 fi
-# Matched against the upper-cased text after the separator. refuse: any of these anywhere refuses. Every text that fits
-# tail (below) holds none of these terms, so refuse changes no result today: it is kept as a second, independent guard
-# should tail ever be widened, and it is equivalent by design (no mutant on it can be killed).
+# refuse: any of these anywhere refuses. It drives the separator-free guard below: a refusal term after the word
+# "verdict" on any line fails the review, whatever separator or markup comes between. In the strict parse it is
+# redundant with tail, which no refusing text fits.
 refuse=$'CHANGES|UNSAFE|BLOCK|REJECT|\\?|NOT[ -]READY|(^|[^A-Z])(FIX|FIXES|NO|NOT|NEVER|DONT|DON\'T|HOLD|YET)([^A-Z]|$)'
 # tail: the whole text must be this: an approving word, optional WITH NITS, optional . or !. Nothing else, no parenthetical.
 tail='^(APPROVED|APPROVE|SAFE|MERGE)([ -]WITH[ -]NITS)?[.!]?$'
@@ -283,10 +288,11 @@ for r in "${reviews[@]}"; do
     echo "FAIL: a review path has a control character or a byte in 0x80-0x9f (check LAND_ASK_REVIEWS_DIR)" >&2; fail=1; continue
   fi
   if [[ ! -f $f ]]; then echo "FAIL: $r: no such review file" >&2; fail=1; continue; fi
-  # The SHA must be on a head line: "Head: <sha>" or "Reviewed head: <sha>" (any case; "*", "_", backticks and CR are
+  # The SHA must be on a head line: "Head: <sha>" or "Reviewed head: <sha>", with any separator a verdict line takes
+  # (":", "=", an em or en dash, or a hyphen and a space) (any case; "*", "_", backticks and CR are
   # removed first; leading spaces or ">" are allowed). Every head line must name the same hex string, and it must be SHA
   # exactly, so a review of another head that names SHA in a "delta from" or "Base:" line does not cover it.
-  mapfile -t hs < <(tr -d '*_`\r' < "$f" | LC_ALL=C grep -ioE '^[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*:[[:space:]]*[0-9a-f]+' | LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)
+  mapfile -t hs < <(tr -d '*_`\r' < "$f" | LC_ALL=C grep -ioE '^[[:space:]>]*(reviewed[[:space:]]+)?head[[:space:]]*(:|=|—|–|-[[:space:]])[[:space:]]*[0-9a-f]+' | LC_ALL=C grep -ioE '[0-9a-f]+$' | sort -u)
   if ((${#hs[@]} == 0)); then echo "FAIL: $r: no head line (Head: <40-hex sha>) names $sha" >&2; fail=1; continue; fi
   if ((${#hs[@]} > 1)) || [[ ${hs[0]} != "$sha" ]]; then echo "FAIL: $r: its head line does not name $sha alone" >&2; fail=1; continue; fi
   # Fail closed: collect every line with "verdict" and a separator anywhere (any case, after removing "*", "_", backticks,
@@ -303,6 +309,15 @@ for r in "${reviews[@]}"; do
     [[ ${t^^} =~ $refuse ]] && bad=1
     [[ ${t^^} =~ $tail ]] || bad=1
   done < <(tr -d '*_`\r' < "$f" | LC_ALL=C sed -E 's/<[^>]*>//g' | LC_ALL=C grep -iE 'verdict[[:space:]]*(:|=|—|–|-[[:space:]])')
+  # Separator-free guard: a line holding "verdict" (any case, any suffix; read with "*", "_", backticks and CR removed
+  # and HTML tags KEPT, so a comment or an attribute is read too) fails the review when a refusal term follows "verdict"
+  # on that line, whatever comes between: a table cell, "is", a parenthetical, an escaped or full-width colon, a link.
+  gbad=0
+  while IFS= read -r line; do
+    rest=${line#*[Vv][Ee][Rr][Dd][Ii][Cc][Tt]}
+    [[ ${rest^^} =~ $refuse ]] && gbad=1
+  done < <(tr -d '*_`\r' < "$f" | LC_ALL=C grep -i 'verdict')
+  if ((gbad)); then echo "FAIL: $r: a line has a refusal term after the word verdict" >&2; fail=1; continue; fi
   if ((${#vt[@]} == 0)) || ((bad)) || (($(printf '%s\n' "${vt[@]^^}" | sort -u | wc -l) > 1)); then
     echo "FAIL: $r: verdict text '$(IFS='|'; echo "${vt[*]-none}")' is not a single strict approval" >&2; fail=1; continue
   fi

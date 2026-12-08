@@ -139,8 +139,9 @@ jobs:
           - install-closing-line.json
           - install-hooks.json
           - kcov-dockerfile.json
-          - land-ask-check.json@1of2
-          - land-ask-check.json@2of2
+          - land-ask-check.json@1of3
+          - land-ask-check.json@2of3
+          - land-ask-check.json@3of3
           - land-batch-merge.json
           - land-batch.json
           - landing-lib-ci.json
