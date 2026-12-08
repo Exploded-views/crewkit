@@ -17,11 +17,14 @@ For each review file:
 - It names the full 40-hex head SHA it covers on a head line: `Head: <sha>` or `Reviewed head: <sha>`,
   with any separator a verdict line takes (a colon, `=`, an em or en dash, or a hyphen and a space)
   (any case; `*`, `_`, backticks and carriage returns are removed first; leading spaces or `>` are
-  allowed). Every line that starts with the head label (after spaces, `>`, `#` or `-`) must be a
-  strict head line: the label, a separator, one 40-hex SHA, then nothing but spaces. A list-item
-  (`- Head:`) or heading (`### Head:`) head line, a second SHA or any other text after the SHA
-  fails the review. Every head line must name that SHA, so a review of another head that names
-  this SHA in a `delta from` or `Base:` line does not cover it.
+  allowed). A line is head-labelled when, after any leading run of characters that are not letters
+  (spaces, `>`, `#`, list markers such as `-`, `+`, `*`, `1.` or `1)`), it starts with the head
+  label and a separator. Every head-labelled line must be a strict head line: only spaces or `>`
+  before the label, then a separator, one 40-hex SHA and nothing but spaces. A list-item
+  (`- Head:`, `* Head:`), numbered (`1. Head:`) or heading (`### Head:`) head line, a label with no
+  SHA after it, a second SHA or any other text after the SHA fails the review. Every head line must
+  name that SHA, so a review of another head that names this SHA in a `delta from` or `Base:` line
+  does not cover it.
 - It holds at least one strict approval line, all of them carry the same approval, and the word
   `verdict` appears on no other line.
 
@@ -33,7 +36,8 @@ comment opener quoted in code still counts as one). Then every comment is remove
 After that, every line that holds the word (any case, any suffix, such as `Verdicts`) must read
 exactly as below, so it holds no `<` at all and `>` only among its leading markers:
 
-- optional leading spaces, `>` or `-`, and an optional `Overall ` or `Final `;
+- optional leading spaces or `>` (no list marker, number or heading mark), and an optional
+  `Overall ` or `Final `;
 - the word, then a separator: a colon, `=`, an em or en dash, or a hyphen and a space (spaces
   before it are fine);
 - `APPROVE`, `APPROVED`, `SAFE` or `MERGE`, in any case, optionally followed by `WITH NITS` (a
@@ -43,7 +47,8 @@ exactly as below, so it holds no `<` at all and `>` only among its leading marke
 
 So `**Verdict:** MERGE`, `__Verdict__: MERGE`, `> Verdict: MERGE` and `Verdict — MERGE` pass. Any
 other line holding the word fails the review: prose (`the verdict rule`), a `## Verdict` heading
-and `## Verdict: MERGE`, a table cell, any HTML tag or other angle bracket (`<b>Verdict</b>: MERGE`,
+and `## Verdict: MERGE`, a list item (`- Verdict: MERGE`, `* Verdict: MERGE`), a table cell, any
+HTML tag or other angle bracket (`<b>Verdict</b>: MERGE`,
 `Verdict: MERGE <https://example.com/x>`, `Verdict: MERGE < x >`), `Verdict: MERGE (rebased)` and
 every refusal (`Verdict: FIX: (blocking items)`, `Verdict: CHANGES REQUESTED`). Use Markdown
 emphasis, not HTML, on the verdict line. A refusal therefore cannot hide on, before or after a line
@@ -161,8 +166,12 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 
 ## Known limits
 
-- A head line in a table, in a numbered list or behind an HTML tag is not read: beside a strict
-  head line it is ignored, and alone it leaves the review with no head line, so the review fails.
+- A head line in a table or behind an HTML tag is not read: beside a strict head line it is
+  ignored, and alone it leaves the review with no head line, so the review fails.
+- A head named under another label (such as `Head SHA:`, `Head commit:` or `Reviewed-head:`), or
+  written with an HTML entity, a backslash escape before the separator (`Head\:`) or a Unicode
+  lookalike separator (a fullwidth colon, a minus sign), is not read: beside a strict head line
+  it is ignored.
 - A word `verdict` written so the check cannot find it (a zero-width space, an HTML entity or an
   HTML tag inside it, such as `Verd&#105;ct` or `Ver<span></span>dict`) hides that line from the
   check.

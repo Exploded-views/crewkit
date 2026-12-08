@@ -463,13 +463,13 @@
     },
     {
       "name": "stars not stripped from the review",
-      "old": "body=$(tr -d '*_`\\r' < \"$f\")",
-      "new": "body=$(tr -d '_`\\r' < \"$f\")"
+      "old": "| tr -d '*_`\\r')",
+      "new": "| tr -d '_`\\r')"
     },
     {
       "name": "underscores and backticks kept in the review",
-      "old": "body=$(tr -d '*_`\\r' < \"$f\")",
-      "new": "body=$(tr -d '*\\r' < \"$f\")"
+      "old": "| tr -d '*_`\\r')",
+      "new": "| tr -d '*\\r')"
     },
     {
       "name": "trailing blanks not allowed on the verdict line",
@@ -563,8 +563,8 @@
     },
     {
       "name": "list and heading head labels not read",
-      "old": "hlab='^[[:space:]>#-]*",
-      "new": "hlab='^[[:space:]>]*"
+      "old": "if [[ ${line#\"$lead\"} =~ $hlab ]]; then",
+      "new": "if [[ $line =~ $hlab ]]; then"
     },
     {
       "name": "a head line may carry more after its sha",
@@ -573,8 +573,23 @@
     },
     {
       "name": "head label matched case-sensitively",
-      "old": "    shopt -s nocasematch\n    if [[ $line =~ $hlab ]]",
-      "new": "    shopt -u nocasematch\n    if [[ $line =~ $hlab ]]"
+      "old": "    shopt -s nocasematch\n    if [[ ${line#\"$lead\"} =~ $hlab ]]",
+      "new": "    shopt -u nocasematch\n    if [[ ${line#\"$lead\"} =~ $hlab ]]"
+    },
+    {
+      "name": "a star bullet read as plain text",
+      "old": "LC_ALL=C sed -E 's/^([[:space:]>]*)[*]([[:space:]]|$)/\\1-\\2/' < \"$f\"",
+      "new": "cat < \"$f\""
+    },
+    {
+      "name": "a list-item verdict line allowed",
+      "old": "strict='^[[:space:]>]*((overall",
+      "new": "strict='^[[:space:]>-]*((overall"
+    },
+    {
+      "name": "a numbered head line inside a comment not found",
+      "old": "(^|\\n)[^[:alpha:]\\n]*(reviewed",
+      "new": "(^|\\n)[[:space:]>]*(reviewed"
     }
   ]
 }
