@@ -1102,3 +1102,40 @@ spec_n() {
 
 @test "no-mutants: a reason with a C1 byte fails" { mw 1 "mutants: reason" --no-mutants $'R-1@1 \x9bx'; }
 @test "no-mutants: an id with no word before the dash fails" { mw 1 "mutants: ruling" --no-mutants "-12@3 docs only"; }
+
+# ---- review round 2: a refusal after "verdict" with any separator or none, HTML comments and attributes ----
+
+# hidden LINE: LINE under an approval must fail.
+hidden() { expect 1 "$(review 'Verdict: MERGE')${NL}$1"; }
+@test "a refusal in a table row under an approval fails" { hidden '| Verdict | CHANGES |'; }
+@test "a refusal after a plural Verdicts: under an approval fails" { hidden 'Verdicts: CHANGES'; }
+@test "a refusal after a parenthetical under an approval fails" { hidden 'Verdict (final): CHANGES'; }
+@test "a refusal in prose after verdict under an approval fails" { hidden 'The verdict is CHANGES'; }
+@test "a refusal after an escaped colon under an approval fails" { hidden 'Verdict\: CHANGES'; }
+@test "a refusal after a no-break space and a colon under an approval fails" { hidden $'Verdict\xc2\xa0: CHANGES'; }
+@test "a refusal after a full-width colon under an approval fails" { hidden 'Verdict：CHANGES'; }
+@test "a refusal after a markdown link under an approval fails" { hidden '[Verdict](#v): CHANGES'; }
+@test "a refusal after strikethrough under an approval fails" { hidden '~~Verdict~~: CHANGES'; }
+@test "a refusal after a semicolon under an approval fails" { hidden 'Verdict; CHANGES'; }
+@test "a refusal after an arrow under an approval fails" { hidden 'Verdict → CHANGES'; }
+@test "a refusal after a hyphen with no space under an approval fails" { hidden 'Verdict -CHANGES'; }
+@test "a refusal after an HTML entity colon under an approval fails" { hidden 'Verdict&#58; CHANGES'; }
+@test "a refusal inside an HTML comment under an approval fails" { hidden '<!-- Verdict: CHANGES -->'; }
+@test "a refusal inside a tag attribute under an approval fails" { hidden '<span title="Verdict: CHANGES">ok</span>'; }
+@test "an approval only inside an HTML comment fails" { expect 1 "$(printf 'Head: %s\n\n<!-- Verdict: MERGE -->' "$SHA")"; }
+@test "an approval inside an HTML comment beside a visible approval passes" {
+  expect 0 "$(review 'Verdict: MERGE')${NL}<!-- Verdict: MERGE -->"
+}
+
+@test "a head line after an em dash naming another sha fails" {
+  expect 1 "$(printf 'Head: %s\nHead — %s\n\nVerdict: MERGE' "$SHA" "$OTHER")"
+}
+@test "a head label mid-line is not a head line" { expect 1 "$(printf 'Covers Head: %s\n\nVerdict: MERGE' "$SHA")"; }
+@test "two head lines naming the same sha pass" { expect 0 "$(printf 'Head: %s\nHead: %s\n\nVerdict: MERGE' "$SHA" "$SHA")"; }
+
+@test "a spec path that is a directory fails" {
+  spec=$BATS_TEST_TMPDIR/sdir.json
+  mkdir "$spec"
+  mlog "$BATS_TEST_TMPDIR/c.log" all 5 5
+  mw 1 "is not a regular file" --mutants "$spec" "$BATS_TEST_TMPDIR/c.log"
+}
