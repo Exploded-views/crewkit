@@ -91,6 +91,7 @@ jobs:
           - checks.json
           - check-brief.json
           - bats-shards.json
+          - ci-cost-ratchet.json
           - ci-ok.json
           - coverage-py-sh.json
           - crewkit-acceptance-cli.json
