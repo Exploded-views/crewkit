@@ -25,8 +25,8 @@
     },
     {
       "name": "the steps are not separated",
-      "old": "list+=\"${list:+, }$s\"",
-      "new": "list+=\"$s\""
+      "old": "names+=\"${names:+, }$s\"",
+      "new": "names+=\"$s\""
     },
     {
       "name": "bootstrap's own pause reads as a flags pause",

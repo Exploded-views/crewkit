@@ -1684,3 +1684,21 @@ everything_present() {
   [[ ${stderr_lines[*]} == *"install.sh: the cli step reported no outcome"* ]]
   [ "${stderr_lines[${#stderr_lines[@]}-1]}" = "failed: the cli step, exit 1" ]
 }
+
+@test "closing groups: plugins that adds only a missing marketplace counts as installed" {
+  everything_present
+  export CLAUDE_MARKETS_JSON='[]'
+  run_install --yes --only plugins
+  [ "$status" -eq 0 ]
+  grep -q '^claude plugin marketplace add' "$CALLS"
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 installed: plugins), exit 0" ]
+}
+
+@test "closing groups: plugins that adds only a missing plugin counts as installed" {
+  everything_present
+  export CLAUDE_PLUGINS_JSON='[{"id": "crew-nodes@crewkit"}, {"id": "agent-practice@crewkit"}]'
+  run_install --yes --only plugins
+  [ "$status" -eq 0 ]
+  grep -qx 'claude plugin install memory-notices@crewkit' "$CALLS"
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 installed: plugins), exit 0" ]
+}

@@ -1,0 +1,152 @@
+{
+  "target": "install.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "--filter",
+    "closing",
+    "tests/install.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a step that reports no outcome no longer dies",
+      "old": "    *) die \"the $s step reported no outcome\" ;;",
+      "new": "    *) ;;"
+    },
+    {
+      "name": "bitc's unpinned path reports installed, not skipped",
+      "old": "    echo \"  skipped: pins/bitc.env has no release pinned yet\"\n    outcome=skipped",
+      "new": "    echo \"  skipped: pins/bitc.env has no release pinned yet\"\n    outcome=installed"
+    },
+    {
+      "name": "gitleaks's unpinned path reports installed, not skipped",
+      "old": "(the push gate refuses every push without it)\"\n    outcome=skipped",
+      "new": "(the push gate refuses every push without it)\"\n    outcome=installed"
+    },
+    {
+      "name": "memsync's unpinned path reports installed, not skipped",
+      "old": "ignored\"\n    outcome=skipped",
+      "new": "ignored\"\n    outcome=installed"
+    },
+    {
+      "name": "herdr's unpinned path reports installed, not skipped",
+      "old": "    echo \"  skipped: pins/herdr.env has no release pinned yet\"\n    outcome=skipped",
+      "new": "    echo \"  skipped: pins/herdr.env has no release pinned yet\"\n    outcome=installed"
+    },
+    {
+      "name": "rtk's unpinned path reports installed, not skipped",
+      "old": "    echo \"  skipped: pins/rtk.env has no release pinned yet\"\n    outcome=skipped",
+      "new": "    echo \"  skipped: pins/rtk.env has no release pinned yet\"\n    outcome=installed"
+    },
+    {
+      "name": "plugins without claude reports installed, not skipped",
+      "old": "--only plugins\"\n    outcome=skipped",
+      "new": "--only plugins\"\n    outcome=installed"
+    },
+    {
+      "name": "plugins: the changed flag starts set",
+      "old": "local markets='' plugins='' p changed=0",
+      "new": "local markets='' plugins='' p changed=1"
+    },
+    {
+      "name": "plugins: never already current",
+      "old": "if ((yes && !changed)); then outcome=current; else outcome=installed; fi",
+      "new": "outcome=installed"
+    },
+    {
+      "name": "plugins: always already current",
+      "old": "if ((yes && !changed)); then outcome=current; else outcome=installed; fi",
+      "new": "outcome=current"
+    },
+    {
+      "name": "plugins: a real run that copies the rules fragment reports current",
+      "old": "  run cp \"$fragment\" \"$rules\"\n  outcome=installed",
+      "new": "  run cp \"$fragment\" \"$rules\"\n  outcome=current"
+    },
+    {
+      "name": "cli's already-linked path reports installed",
+      "old": "    outcome=current\n    return 0",
+      "new": "    outcome=installed\n    return 0"
+    },
+    {
+      "name": "cli's install path reports current",
+      "old": "  esac\n  outcome=installed\n}",
+      "new": "  esac\n  outcome=current\n}"
+    },
+    {
+      "name": "the installed bucket is dropped",
+      "old": "    installed) installed_steps+=(\"$s\") ;;",
+      "new": "    installed) ;;"
+    },
+    {
+      "name": "the current bucket is dropped",
+      "old": "    current) current_steps+=(\"$s\") ;;",
+      "new": "    current) ;;"
+    },
+    {
+      "name": "the skipped bucket is dropped",
+      "old": "    skipped) skipped_steps+=(\"$s\") ;;",
+      "new": "    skipped) ;;"
+    },
+    {
+      "name": "installed steps go to the current bucket",
+      "old": "    installed) installed_steps+=(\"$s\") ;;",
+      "new": "    installed) current_steps+=(\"$s\") ;;"
+    },
+    {
+      "name": "current steps go to the installed bucket",
+      "old": "    current) current_steps+=(\"$s\") ;;",
+      "new": "    current) installed_steps+=(\"$s\") ;;"
+    },
+    {
+      "name": "skipped steps go to the installed bucket",
+      "old": "    skipped) skipped_steps+=(\"$s\") ;;",
+      "new": "    skipped) installed_steps+=(\"$s\") ;;"
+    },
+    {
+      "name": "the installed and already current groups are swapped",
+      "old": "  add_group \"$label\" ${installed_steps[@]+\"${installed_steps[@]}\"}\n  add_group 'already current' ${current_steps[@]+\"${current_steps[@]}\"}",
+      "new": "  add_group 'already current' ${current_steps[@]+\"${current_steps[@]}\"}\n  add_group \"$label\" ${installed_steps[@]+\"${installed_steps[@]}\"}"
+    },
+    {
+      "name": "the already current and skipped groups are swapped",
+      "old": "  add_group 'already current' ${current_steps[@]+\"${current_steps[@]}\"}\n  add_group skipped ${skipped_steps[@]+\"${skipped_steps[@]}\"}",
+      "new": "  add_group skipped ${skipped_steps[@]+\"${skipped_steps[@]}\"}\n  add_group 'already current' ${current_steps[@]+\"${current_steps[@]}\"}"
+    },
+    {
+      "name": "an empty group is not omitted",
+      "old": "  (($#)) || return 0\n",
+      "new": ""
+    },
+    {
+      "name": "a real run says to install",
+      "old": "  local label=installed\n",
+      "new": "  local label='to install'\n"
+    },
+    {
+      "name": "a dry run says installed",
+      "old": "label='to install'; fi",
+      "new": "label=installed; fi"
+    },
+    {
+      "name": "the group count is a constant",
+      "old": "list+=\"${list:+; }$# $label: $names\"",
+      "new": "list+=\"${list:+; }1 $label: $names\""
+    },
+    {
+      "name": "the groups are joined with a comma",
+      "old": "${list:+; }$#",
+      "new": "${list:+, }$#"
+    },
+    {
+      "name": "plugins: adding the marketplace does not set the changed flag",
+      "old": "    run claude plugin marketplace add \"$here\"\n    changed=1\n",
+      "new": "    run claude plugin marketplace add \"$here\"\n"
+    },
+    {
+      "name": "plugins: installing a plugin does not set the changed flag",
+      "old": "      run claude plugin install \"$p@crewkit\"\n      changed=1\n",
+      "new": "      run claude plugin install \"$p@crewkit\"\n"
+    }
+  ]
+}

@@ -13,8 +13,8 @@
     },
     {
       "name": "the cli step relinks an existing link",
-      "old": "    echo \"  $dest already links to $src\"\n    return 0",
-      "new": "    echo \"  $dest already links to $src\""
+      "old": "    echo \"  $dest already links to $src\"\n    outcome=current\n    return 0",
+      "new": "    echo \"  $dest already links to $src\"\n    outcome=current"
     },
     {
       "name": "the cli step makes no link",
