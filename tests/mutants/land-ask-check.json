@@ -463,13 +463,13 @@
     },
     {
       "name": "stars not stripped from the review",
-      "old": "| tr -d '*_`\\r')",
-      "new": "| tr -d '_`\\r')"
+      "old": "| tr -d '*_`')",
+      "new": "| tr -d '_`')"
     },
     {
       "name": "underscores and backticks kept in the review",
-      "old": "| tr -d '*_`\\r')",
-      "new": "| tr -d '*\\r')"
+      "old": "| tr -d '*_`')",
+      "new": "| tr -d '*')"
     },
     {
       "name": "trailing blanks not allowed on the verdict line",
@@ -528,8 +528,8 @@
     },
     {
       "name": "a leading byte-order mark kept",
-      "old": "body=${body#$'\\xef\\xbb\\xbf'}",
-      "new": ":"
+      "old": " -e $'1s/^\\xef\\xbb\\xbf//' -e",
+      "new": " -e"
     },
     {
       "name": "an unclosed comment hides the rest of the file",
@@ -578,8 +578,8 @@
     },
     {
       "name": "a star bullet read as plain text",
-      "old": "LC_ALL=C sed -E 's/^([[:space:]>]*)[*]([[:space:]]|$)/\\1-\\2/' < \"$f\"",
-      "new": "cat < \"$f\""
+      "old": " -e 's/^([[:space:]>]*)[*]([[:space:]]|$)/\\1-\\2/' | tr",
+      "new": " | tr"
     },
     {
       "name": "a list-item verdict line allowed",
@@ -590,6 +590,16 @@
       "name": "a numbered head line inside a comment not found",
       "old": "(^|\\n)[^[:alpha:]\\n]*(reviewed",
       "new": "(^|\\n)[[:space:]>]*(reviewed"
+    },
+    {
+      "name": "a bare CR joins two lines",
+      "old": "LC_ALL=C sed -e $'s/\\r$//' < \"$f\" | tr '\\r' '\\n' |",
+      "new": "tr -d '\\r' < \"$f\" |"
+    },
+    {
+      "name": "the bullet rewrite runs before the BOM is dropped",
+      "old": "-e $'1s/^\\xef\\xbb\\xbf//' -e 's/^([[:space:]>]*)[*]([[:space:]]|$)/\\1-\\2/'",
+      "new": "-e 's/^([[:space:]>]*)[*]([[:space:]]|$)/\\1-\\2/' -e $'1s/^\\xef\\xbb\\xbf//'"
     }
   ]
 }

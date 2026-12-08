@@ -16,7 +16,7 @@ For each review file:
 - The file exists (see [Where review files are found](#where-review-files-are-found)).
 - It names the full 40-hex head SHA it covers on a head line: `Head: <sha>` or `Reviewed head: <sha>`,
   with any separator a verdict line takes (a colon, `=`, an em or en dash, or a hyphen and a space)
-  (any case; `*`, `_`, backticks and carriage returns are removed first; leading spaces or `>` are
+  (any case; the file is read as described below; leading spaces or `>` are
   allowed). A line is head-labelled when, after any leading run of characters that are not letters
   (spaces, `>`, `#`, list markers such as `-`, `+`, `*`, `1.` or `1)`), it starts with the head
   label and a separator. Every head-labelled line must be a strict head line: only spaces or `>`
@@ -29,8 +29,10 @@ For each review file:
   `verdict` appears on no other line.
 
 **Use the word `verdict` only on your verdict line.** The check is an allow-list, so it fails
-closed. The file is read with `*`, `_`, backticks and carriage returns removed, and one leading
-byte-order mark dropped. An HTML comment that holds the word `verdict` (any case) or a head line,
+closed. The file is read with its line endings normalised (a carriage return before a line feed is
+dropped, and any other carriage return is read as a line break, as a renderer shows it), one
+leading byte-order mark dropped, a leading `* ` list bullet turned into `- `, and then `*`, `_` and
+backticks removed. An HTML comment that holds the word `verdict` (any case) or a head line,
 or that is never closed, fails the review (`<!-->` and `<!--->` are empty comments, as in HTML; a
 comment opener quoted in code still counts as one). Then every comment is removed, across lines.
 After that, every line that holds the word (any case, any suffix, such as `Verdicts`) must read
@@ -170,8 +172,9 @@ reviewed land ask, and passing it to the normal mode as a review fails.
   ignored, and alone it leaves the review with no head line, so the review fails.
 - A head named under another label (such as `Head SHA:`, `Head commit:` or `Reviewed-head:`), or
   written with an HTML entity, a backslash escape before the separator (`Head\:`) or a Unicode
-  lookalike separator (a fullwidth colon, a minus sign), is not read: beside a strict head line
-  it is ignored.
+  lookalike separator (a fullwidth colon, a minus sign), split from its separator by a line break
+  inside a paragraph, or led by a letter in any script (such as `é Head:`, which is read as a
+  letter in a UTF-8 locale), is not read: beside a strict head line it is ignored.
 - A word `verdict` written so the check cannot find it (a zero-width space, an HTML entity or an
   HTML tag inside it, such as `Verd&#105;ct` or `Ver<span></span>dict`) hides that line from the
   check.

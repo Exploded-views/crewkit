@@ -3,9 +3,10 @@
 # resolves under $LAND_ASK_REVIEWS_DIR), name the full 40-hex SHA it covers on its head line ("Head: <sha>" or
 # "Reviewed head: <sha>"; every head line must name that SHA, and every line that starts with the head label after any
 # run of non-letters (spaces, ">", "#", "-", "+", "*", digits, dots, parens) must be a plain head line: only spaces or
-# ">" before the label, then a separator, one 40-hex SHA and nothing more), and approve. The file is read with a
-# leading "* " list bullet turned into "- ", then "*", "_", backticks
-# and CR removed, and one leading byte-order mark dropped. An HTML comment that holds the word "verdict" (any case) or a
+# ">" before the label, then a separator, one 40-hex SHA and nothing more), and approve. The file is read with its line
+# endings normalised (a CR before an LF dropped, any other CR read as a line break), one leading byte-order mark
+# dropped, a leading "* " list bullet turned into "- ", then "*", "_" and backticks removed. An HTML comment that holds
+# the word "verdict" (any case) or a
 # head line, or that is never closed, fails the review ("<!-->" and "<!--->" are empty comments, as in HTML); then every
 # comment is removed, across lines. After that the word may appear ONLY on strict approval lines (an allow-list, fail
 # closed): every line holding the word (any suffix) must read (so it holds no "<", and ">" only as a leading marker)
@@ -295,12 +296,13 @@ for r in "${reviews[@]}"; do
     echo "FAIL: a review path has a control character or a byte in 0x80-0x9f (check LAND_ASK_REVIEWS_DIR)" >&2; fail=1; continue
   fi
   if [[ ! -f $f ]]; then echo "FAIL: $r: no such review file" >&2; fail=1; continue; fi
-  # Read the review once, with "*", "_", backticks and CR removed and one leading byte-order mark dropped. An HTML
+  # Read the review once: line endings normalised (a CR before an LF dropped; any other CR becomes an LF, as a renderer
+  # breaks the line there), one leading byte-order mark dropped, a leading "* " list bullet turned into "- " (so the
+  # star removal cannot hide it), then "*", "_" and backticks removed. An HTML
   # comment fails the review when it holds the word "verdict" or a head line (nothing a reader cannot see may approve,
   # refuse or name a head), or when it is never closed (it would hide the rest of the file). "<!-->" and "<!--->" are
   # empty comments, as in HTML. An opener quoted in code still counts. Then every comment is removed, across lines.
-  body=$(LC_ALL=C sed -E 's/^([[:space:]>]*)[*]([[:space:]]|$)/\1-\2/' < "$f" | tr -d '*_`\r')
-  body=${body#$'\xef\xbb\xbf'}
+  body=$(LC_ALL=C sed -e $'s/\r$//' < "$f" | tr '\r' '\n' | LC_ALL=C sed -E -e $'1s/^\xef\xbb\xbf//' -e 's/^([[:space:]>]*)[*]([[:space:]]|$)/\1-\2/' | tr -d '*_`')
   cbad=0
   while [[ $body == *'<!--'* ]]; do
     pre=${body%%'<!--'*} post=${body#*'<!--'}
