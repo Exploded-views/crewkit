@@ -65,6 +65,8 @@ is skipped with a note). Stock macOS bash 3.2 works.
 - `CREWKIT_DIR` = `$HOME/<directory to clone into>`: where your clone of crewkit will live,
   under your home directory (written with `$HOME`, because a `~` inside quotes isn't
   expanded). Keep it; the plugin marketplace points at it.
+- `MEMSYNC_HOST` = `<name for this machine>`: the name claude-memsync's bootstrap gives this
+  machine.
 
 #### Already set, for reference (no action needed)
 
@@ -74,14 +76,18 @@ is skipped with a note). Stock macOS bash 3.2 works.
 
 ### Steps
 
-Set your input, clone, and look at the plan:
+Set your inputs, clone, and look at the plan:
 
 ```bash
 CREWKIT_DIR="$HOME/<directory to clone into>"
 git clone --branch v0.1.0 https://github.com/Exploded-views/crewkit.git "$CREWKIT_DIR"
-crewkit_install() { "$CREWKIT_DIR/install.sh" "$@"; }
+MEMSYNC_HOST="<name for this machine>"
+BOOTSTRAP_FLAGS=(--host "$MEMSYNC_HOST")
+crewkit_install() { "$CREWKIT_DIR/install.sh" "$@" -- "${BOOTSTRAP_FLAGS[@]}"; }
 crewkit_install                                    # dry run: prints every step, changes nothing
 ```
+
+Which ref to clone is explained in [Which ref to install](docs/install.md#which-ref-to-install).
 
 Then install everything:
 
@@ -89,11 +95,14 @@ Then install everything:
 crewkit_install --yes
 ```
 
-This installs bitc, herdr, rtk, the plugins and the rules fragment, then pauses at
-claude-memsync (exit 3) and prints the command to finish it. Its bootstrap needs flags you
-choose: a name for this machine and the details of your private memory repo.
-[docs/install.md](docs/install.md) shows how to pass them after `--`. Then
-[docs/getting-started.md](docs/getting-started.md) walks through a first crew: set your values,
+claude-memsync's bootstrap needs flags for "a host name, the org, a recovery recipient and a
+token source" (install.sh's own note), and the `BOOTSTRAP_FLAGS` line above passes only the host
+name. Add the others with `BOOTSTRAP_FLAGS+=(...)` before the run, as
+[docs/install.md](docs/install.md#usage) shows. If any is missing, the bootstrap stops and says what
+it needs, either as a pause (the installer prints "install.sh: bootstrap paused: it needs a human.
+Do what it says, then re-run." and exits 3) or as a failure (exit 1). To finish, add the flags it
+names to `BOOTSTRAP_FLAGS`, then run `crewkit_install --yes --only memsync`.
+Then [docs/getting-started.md](docs/getting-started.md) walks through a first crew: set your values,
 start the Orchestrator, start a worker.
 
 To install only the plugins, without the installer, from the same clone:
@@ -315,8 +324,8 @@ each needs first.
 
 ## Status
 
-Version 0.1.0, the first tagged release (`v0.1.0`). Install from that tag or from a clone of
-`main`. [CHANGELOG.md](CHANGELOG.md) lists each release's changes.
+Version 0.1.0, the first tagged release (`v0.1.0`). [Install from that tag or from a clone of
+`main`](docs/install.md#which-ref-to-install). [CHANGELOG.md](CHANGELOG.md) lists each release's changes.
 
 ### Known gaps
 
