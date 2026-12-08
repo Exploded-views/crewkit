@@ -235,12 +235,14 @@ class FlatReads(Tmp):
         # file cannot be finalized (and its ResourceWarning formatted, which opens a source file) mid-count.
         run_once(False)
         counter["bytes"] = 0
+        gc_was_enabled = gc.isenabled()
         gc.collect()
         gc.disable()
         try:
             run_once(True)
         finally:
-            gc.enable()
+            if gc_was_enabled:
+                gc.enable()
         self.assertIn("n0", out.getvalue())
         return counter["bytes"], sorted(set(opened) - {str(SCRIPT)}), sorted(set(listed)), str(other)
 

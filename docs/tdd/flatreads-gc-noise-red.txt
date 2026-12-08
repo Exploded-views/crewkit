@@ -28,7 +28,14 @@ out of three.
 Whole-line mutants of the fix, the same command each:
 - the warm-up run removed: 1 failure, test_the_counts_match_in_a_fresh_interpreter. Killed.
 - gc.disable() removed: 1 failure, test_a_file_leaked_during_the_count_is_not_collected_inside_it. Killed.
-- gc.collect() removed: OK. An equivalent mutant, kept on purpose: with the collector disabled for the
-  window, no automatic collection can land inside it, and the script never calls gc itself, so a leftover
-  leak is collected after the window either way. The line drains old leaks' warnings before the count,
-  so they print before it rather than after.
+- gc.collect() removed: OK. Kept on purpose, as an equivalent mutant against the real hook: with the
+  collector disabled for the window, no automatic collection can land inside it, and the hook never calls
+  gc itself, so a leftover leak is collected after the window either way. The line drains old leaks'
+  warnings before the count, so they print before it rather than after.
+  Under test_a_file_leaked_before_the_count_and_collected_during_it_is_not_counted, which does call
+  gc.collect() inside the window, the line is redundant with the warm-up run: the warm-up's reads collect
+  the leak first. Removing both the warm-up run and gc.collect() fails that test (and the fresh-interpreter
+  test); removing either one alone does not fail it.
+
+Review follow-up: measure() now restores the collector's earlier state (gc.isenabled()) instead of always
+enabling it.
