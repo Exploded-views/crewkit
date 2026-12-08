@@ -1,0 +1,10 @@
+{
+  "name": "statusline-bridge",
+  "version": "0.1.0",
+  "description": "Chains your statusline unchanged and keeps a local event log of Claude Code's rate-limit windows (five hour, seven day) for a fleet tracker. Report only.",
+  "author": {
+    "name": "crewkit maintainers"
+  },
+  "license": "MIT",
+  "keywords": ["statusline", "rate-limits", "observability"]
+}

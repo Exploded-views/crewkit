@@ -50,6 +50,7 @@
   "ssh-stub.bats": 1,
   "status-brief-api.bats": 60,
   "status-brief.bats": 5,
+  "statusline-bridge.bats": 7,
   "stub-jq-loud.bats": 2,
   "stub-reaper.bats": 4,
   "verdict.bats": 2,
