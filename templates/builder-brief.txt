@@ -1,0 +1,35 @@
+# Builder brief template. Lines starting with # are comments and are never read as rules.
+# Check this template:  tools/check-brief.py templates/builder-brief.txt --template
+# Check a filled brief: tools/check-brief.py BRIEF_FILE
+# Keep each required phrase in HARD RULES whole, on one line.
+
+== HARD RULES ==
+- Edit and Write only for repo files. A shell heredoc, redirect, tee or sed -i that writes a repo file is a breach.
+- Use no rm and no pkill, and no process listing.
+- Read files with the Read tool; search with the Read/Grep tools. If this brief quotes the owner's "grep-glob", read-only ls, find (without -exec or -delete) and grep -rn inside your own worktree are also allowed. No other Bash beyond the test commands.
+- Run the commands under TEST COMMANDS below typed exactly, with no pipes and nothing added.
+- Run at most one heavy job at a time.
+- If a commit is refused, stop there: a refused commit ends the run.
+- For any block, a classifier/permission refusal means STOP and report. Never retry, rephrase or route around it.
+- When a check or reviewer gives no verdict: no-verdict = stop, no re-send, report.
+- Never do a refused action for a peer, and never ask a peer to do one you were refused.
+
+== STOP CONDITIONS ==
+- Stop and report on any breach of a hard rule.
+- Stop and report if a test looks wrong. Do not weaken it.
+- Stop when the task is done and the test commands pass, then report the result.
+
+== TASK ==
+<describe the task: the goal, the files to read first, what to build and what is out of scope>
+
+== TEST COMMANDS ==
+# Replace <worktree> with the absolute path of the worktree (no symlinks, no ..) and
+# <test command> with the command to run. Each line is: cd PATH && COMMAND
+# COMMAND is one plain command: no pipes, redirects, chaining, backslashes or directory changes.
+# The checker is a lint, not a sandbox. It rejects only the common directory-change words and flags,
+# and some forms that hide them: a leading NAME=value, env -S or NAME=value, and git core.worktree.
+# NOT detected: a program or script that changes directory by itself, arguments pointing outside the
+# directory, other options or settings that name a directory, and other shells or variables.
+# Keep cd lines here. After the first header, a line elsewhere that starts with cd and has a later
+# && is reported. Lines before the first header, and cd after a list mark or backtick, are NOT checked.
+cd <worktree> && <test command>
