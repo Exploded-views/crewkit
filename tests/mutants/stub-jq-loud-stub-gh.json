@@ -1,0 +1,50 @@
+{
+  "target": "tests/stub-gh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/stub-jq-loud.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a broken pr list filter falls back to an empty list",
+      "old": "        { echo \"stub-gh: jq failed in the pr list filter\" >&2; exit 1; }",
+      "new": "        echo '[]'"
+    },
+    {
+      "name": "no PR files is not an empty list",
+      "old": "    out='[]'\n    if ((${#prs[@]})); then",
+      "new": "    out='null'\n    if ((${#prs[@]})); then"
+    },
+    {
+      "name": "a broken posted-comments filter gives a blank answer",
+      "old": "{ echo \"stub-gh: jq failed in the posted comments filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
+      "name": "a broken own-comments filter gives a blank answer",
+      "old": "{ echo \"stub-gh: jq failed in the own comments filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
+      "name": "a broken comments-join filter gives a blank answer",
+      "old": "{ echo \"stub-gh: jq failed in the comments join filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
+      "name": "a broken head filter in pr merge reads as Head branch was modified",
+      "old": "|| { echo \"stub-gh: jq failed in the pr merge head filter\" >&2; exit 1; }",
+      "new": "|| true"
+    },
+    {
+      "name": "a broken merged-state filter in pr merge still succeeds",
+      "old": "{ echo \"stub-gh: jq failed in the pr merge state filter\" >&2; exit 1; }",
+      "new": "true"
+    },
+    {
+      "name": "a broken ci_read filter exits 0",
+      "old": "|| { echo \"stub-gh: jq failed in the $1 filter\" >&2; exit 1; }",
+      "new": "|| true"
+    }
+  ]
+}

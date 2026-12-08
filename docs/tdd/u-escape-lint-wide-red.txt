@@ -1,0 +1,7 @@
+RED for widening the u-escape lint (issue 3), 2026-12-07T10:00:54Z, bats v1.14.0 on macOS, tests/docs.bats:
+not ok 5 no bats file, bash helper or tools script has a u or U escape in a dollar-quoted string or a printf format (spell the bytes in hex)
+not ok 8 u_escape_files lists the bats files, the bash helpers and the tools' shell scripts, and nothing else
+not ok 9 the u-escape lint catches the escape in a bash helper and a tools script
+not ok 10 the u-escape lint reports a u or U escape in a printf format
+ok 11 the u-escape lint passes jq, JSON, Python and plain single-quoted text, and printf arguments (must-pass samples, passing before and after)
+Found: the lint from 141d812 reads only tests/*.bats, so a dollar-quoted u or U escape in a tests/*.bash helper or a tools/*.sh script is not seen, and it reads only dollar-quoted strings, so the same escape in a printf format (which printf expands by the locale too) is not seen. u_escape_files does not exist yet. Test 5 now checks that the file list holds tests/docs.bats, tests/helpers.bash and tools/coverage-py.sh, so a missing or short list cannot pass it by linting nothing.

@@ -21,6 +21,7 @@ groups. The command needs bash 4.4 or newer (on macOS: `brew install bash`).
 - `crewkit outbox add ID --owner yes|no "ONE LINE"`: record an item in this node's outbox and send the holder a pointer to it (see below).
 - `crewkit owner send --notify-entry ENTRY [--rule R --level L [--note W]]`: push one owner-notify item through `yo-human notify` and print one line for mc-notify ([see below](#owner-send)).
 - `crewkit holder tokens NODE --base-url URL`: on the hub, make the node's write-only ntfy user and token (see below).
+- `crewkit holder run`: the registry holder image's entrypoint: it checks the secrets, starts tailscaled and ntfy, clones the sync repo, then pulls every node's report on a poll and one node's report when a pointer for it arrives ([holder.md](holder.md)).
 - `crewkit registry move`: (added by a later change)
 - `crewkit node report [--session S]`: print this node's read-only report as one JSON line (version, platform, boot start, push gate, bridge status, agents with role and access, other sessions). It is the forced ssh command the hub runs on a node; it takes nothing from the caller and writes nothing. Exit 0 reported, 1 herdr failed or no scratch directory, 64 usage, 65 node state invalid, 78 not a crewkit node (see [exit-codes.md](exit-codes.md)).
 - `crewkit node join`: (added by a later change)
@@ -54,6 +55,17 @@ holder (<name>); showing synced state`, and makes no ssh call for a report.
   and are no registry node (a client's bridge, reached through crew-nodes). Each is probed with
   `pane-ask --status --node <name>`, which prints the bridge's status word and never reads the
   screen.
+- **The OWNER block** is there only when `owner_api.url` is set. After the node rows, one header line,
+  `OWNER  needs <n>  oldest <age>  stale: <sources or none>`, then one line per client,
+  indented by two spaces, `<codename>  <n> open  <n|unknown> blocked`: counts only, never a title, a url or an id. `needs` is the sum
+  of the clients' open counts, `oldest` the age of the oldest waiting item (`-` if none), and a client in
+  `owner_api.walled` (the clients whose effective level for the token is counts) shows `unknown` blocked. It is read from the crewkit-app owner API (`GET /api/v1/meta`
+  and `/api/v1/home`, the bearer token only, 5 s and 64 KiB at most, v1 bodies of the exact shape).
+  A codename must be 1 to 32 of `a-z 0-9 . _ -` and a source name 1 to 64 of `a-z 0-9 . _ / -`, each starting
+  with a letter or digit, so no server text can carry a terminal escape; a body with any other name is a failure.
+  The reader is stopped after 12 s in all (a slow name lookup can outlast its own 5 s alarm).
+  Any failure is the one line `OWNER  status unavailable` (`owner` is `{"reachable": false}` in `--json`):
+  the node rows and the document are still printed, and the run exits 69.
 - **A pull is bounded.** Each runs in a job of its own, at most 4 at a time. A job that is not done
   after 3 x `registry.report_timeout_seconds` (the setting is the ssh connect timeout, and this is
   the bound on the whole pull) is stopped, with everything it started (by exact PIDs, never by

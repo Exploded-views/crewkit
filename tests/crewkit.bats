@@ -8,6 +8,8 @@ load helpers
 load crewkit-helpers
 
 setup() { ck_setup; }
+# A failed assertion between lock_holder and the kill must not leave its sleep behind.
+teardown() { lock_release; }
 
 # ---- dispatcher --------------------------------------------------------------------------------
 
@@ -357,85 +359,227 @@ EOS
   [ "$status" -eq 78 ]
 }
 
-@test "ck_lock takes a free lock as a link to our pid, ck_unlock releases only our own" {
+# lock_lib ARGS...: run a ck_lock or ck_unlock call in its own process (its own lock file
+# descriptors), with the test HOME's settings.
+lock_lib() {
+  bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; shift; "$@"' _ "$TREE" "$@"
+}
+
+@test "ck_lock without flock on PATH exits 78 naming flock, and creates no lock" {
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state"
+  mkdir "$BATS_TEST_TMPDIR/noflock"
+  PATH="$BATS_TEST_TMPDIR/noflock" run "$BASH" -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock x' _ "$TREE"
+  [ "$status" -eq 78 ]
+  [[ $output == *flock* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks" ]
+}
+
+@test "ck_lock leaves its descriptor open in the caller and in a child, and ck_unlock closes it" {
+  # An `exec 10>>f` inside a redirected group is closed again by bash's own cleanup.
   ck_lib
-  local s="$BATS_TEST_TMPDIR/state"
+  local s="$BATS_TEST_TMPDIR/state" fd
   user_setting "state_dir: $s"
   ck_lock reg
-  [ "$(readlink "$s/locks/reg.lock")" = "$$" ]
+  fd=${CK_LOCK_FD[reg]}
+  [[ $fd =~ ^[0-9]+$ ]] && [ "$fd" -ge 10 ]
+  [ -e "/dev/fd/$fd" ]
+  run bash -c '[ -e "/dev/fd/$1" ]' _ "$fd"
+  [ "$status" -eq 0 ]
   ck_unlock reg
-  [ ! -e "$s/locks/reg.lock" ] && [ ! -L "$s/locks/reg.lock" ]
-  ln -s 1 "$s/locks/reg.lock"
-  ck_unlock reg
-  [ "$(readlink "$s/locks/reg.lock")" = 1 ]
+  [ ! -e "/dev/fd/$fd" ]
 }
 
-@test "ck_lock waits then exits 75; a dead holder's lock is taken over" {
+@test "ck_lock with lock_wait_seconds 0 does not wait: a held lock is 75 at once" {
   ck_lib
-  local s="$BATS_TEST_TMPDIR/state" holder dead
-  user_setting "state_dir: $s" "lock_wait_seconds: 1"
-  mkdir -p "$s/locks"
-  sleep 60 &
-  holder=$!
-  ln -s "$holder" "$s/locks/x.lock"
-  run ck_lock x
-  kill "$holder"
+  local s="$BATS_TEST_TMPDIR/state" t0
+  user_setting "state_dir: $s" "lock_wait_seconds: 0"
+  lock_holder x "$BATS_TEST_TMPDIR/ready"
+  t0=$SECONDS
+  run --separate-stderr ck_lock x
+  lock_release
   [ "$status" -eq 75 ]
-  [[ $output == *"x"* ]]
-  [ "$(readlink "$s/locks/x.lock")" = "$holder" ]
-  rm "$s/locks/x.lock"
-  sleep 0 &
-  dead=$!
-  wait "$dead"
-  ln -s "$dead" "$s/locks/x.lock"
+  ((SECONDS - t0 <= 2))
+  [[ $stderr == *"waited 0s"* ]]
+}
+
+@test "ck_unlock of another name leaves our lock held; a second lock never reuses the first's descriptor" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  ck_lock a
+  ck_unlock b
+  run lock_lib ck_lock a
+  [ "$status" -eq 75 ]
+  ck_lock b
+  [ "${CK_LOCK_FD[a]}" != "${CK_LOCK_FD[b]}" ]
+  run lock_lib ck_lock a
+  [ "$status" -eq 75 ]
+  run lock_lib ck_lock b
+  [ "$status" -eq 75 ]
+  ck_unlock b
+  run lock_lib ck_lock a
+  [ "$status" -eq 75 ]
+  ck_unlock a
+  run lock_lib ck_lock a
+  [ "$status" -eq 0 ]
+}
+
+# The flock invocations ck_lock uses, run against the flock on PATH, so a runner whose flock is a
+# different implementation (util-linux, or Homebrew's flock 0.4.0) fails here, loudly. Only the
+# short forms both share: -x, -n, -u and -w with whole seconds, on an fd.
+@test "the flock on PATH takes, times out and releases with the exact invocations ck_lock uses" {
+  command -v flock >/dev/null || { echo "flock is not on PATH"; return 1; }
+  local f="$BATS_TEST_TMPDIR/flockfile" t0
+  exec 7>>"$f" 8>>"$f"
+  # Failures are asserted nonzero, not 1: ck_lock treats any failure as "held" (75) and does not
+  # depend on the exact code, which differs between flock implementations.
+  flock -x -n 7
+  run flock -x -n 8
+  [ "$status" -ne 0 ]
+  t0=$SECONDS
+  run flock -x -w 1 8
+  [ "$status" -ne 0 ]
+  ((SECONDS - t0 >= 1 && SECONDS - t0 <= 4))
+  flock -u 7
+  flock -x -n 8
+  run flock -x -w 1 7
+  [ "$status" -ne 0 ]
+  flock -u 8
+  flock -x -w 1 7
+  flock -u 7
+  exec 7>&- 8>&-
+}
+
+@test "ck_lock takes a free lock for as long as we hold it; another process waits (75) until ck_unlock" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  ck_lock reg
+  [ -e "$s/locks/reg.flock" ]
+  run lock_lib ck_lock reg
+  [ "$status" -eq 75 ]
+  ck_unlock reg
+  run lock_lib ck_lock reg
+  [ "$status" -eq 0 ]
+}
+
+@test "ck_unlock releases only our own lock: a lock held by another process stays held" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  lock_holder x "$BATS_TEST_TMPDIR/ready"
+  ck_unlock x
+  run lock_lib ck_lock x
+  lock_release
+  [ "$status" -eq 75 ]
+  # a name we never took, and one we took and released, are both quiet no-ops
+  run ck_unlock never
+  [ "$status" -eq 0 ]
+  ck_lock y
+  ck_unlock y
+  run ck_unlock y
+  [ "$status" -eq 0 ]
+  run lock_lib ck_lock y
+  [ "$status" -eq 0 ]
+}
+
+@test "ck_unlock releases the lock even when a child of the holder inherited the descriptor" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" kid
+  user_setting "state_dir: $s" "lock_wait_seconds: 2"
+  # The holder takes the lock, starts a child that checks it inherited the descriptor (it says so in
+  # a file) and sleeps, waits for that, then unlocks.
+  cat > "$BATS_TEST_TMPDIR/inherit.sh" <<'EOS'
+source "$1/lib/settings.sh"
+source "$1/libexec/ck/common.sh"
+ck_lock x || exit 1
+fd=${CK_LOCK_FD[x]}
+bash -c 'if [ -e "/dev/fd/$1" ]; then : > "$2"; fi; exec sleep 30' _ "$fd" "$2" >/dev/null 2>&1 3>&- &
+echo $! > "$3"
+for i in $(seq 100); do [ -e "$2" ] && break; sleep 0.1; done
+[ -e "$2" ] || exit 2
+ck_unlock x
+EOS
+  run bash "$BATS_TEST_TMPDIR/inherit.sh" "$TREE" "$BATS_TEST_TMPDIR/child-has-fd" "$BATS_TEST_TMPDIR/kid"
+  kid=$(cat "$BATS_TEST_TMPDIR/kid")
+  [ "$status" -eq 0 ] || { kill "$kid" 2>/dev/null; return 1; }
+  [ -e "$BATS_TEST_TMPDIR/child-has-fd" ]
+  run lock_lib ck_lock x
+  kill "$kid" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+}
+
+@test "ck_lock waits for a live holder, then exits 75 naming the lock and the wait" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" t0
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
+  lock_holder x "$BATS_TEST_TMPDIR/ready"
+  t0=$SECONDS
+  run --separate-stderr ck_lock x
+  lock_release
+  [ "$status" -eq 75 ]
+  ((SECONDS - t0 >= 1))
+  [[ $stderr == *"lock x is held"* && $stderr == *"waited 1s"* ]]
+}
+
+@test "ck_lock takes over the lock of a holder that died, within lock_wait_seconds" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state" t0
+  user_setting "state_dir: $s" "lock_wait_seconds: 5"
+  lock_holder x "$BATS_TEST_TMPDIR/ready"
+  kill -9 "$HOLDER"
+  wait "$HOLDER" 2>/dev/null || true
+  HOLDER=
+  t0=$SECONDS
   run ck_lock x
   [ "$status" -eq 0 ]
-  [ "$(readlink "$s/locks/x.lock")" = "$$" ]
+  ((SECONDS - t0 <= 5))
 }
 
-@test "ck_lock: a junk link target counts as dead; a stale reap mutex is cleared; a fresh one waits" {
+@test "ck_lock exclusivity does not depend on mkdir or ln: with ones that succeed on an existing target, never two holders" {
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state" "lock_wait_seconds: 60"
+  local d="$BATS_TEST_TMPDIR/liars" t
+  mkdir "$d"
+  for t in mkdir ln; do
+    # As uutils mkdir did under a race: success when the target is already there.
+    printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\nif [ -e "$last" ] || [ -L "$last" ]; then exit 0; fi\nexec "%s" "$@"\n' \
+      "$(command -v "$t")" > "$d/$t"
+    chmod +x "$d/$t"
+  done
+  # the stand-ins really are non-exclusive, and really are first on PATH
+  PATH="$d:$PATH" mkdir "$d"
+  PATH="$d:$PATH" ln -s x "$d/mkdir"
+  PATH="$d:$PATH" race_rounds 8 3
+}
+
+@test "ck_lock leaves the NAME.lock symlinks, NAME.reap directories and NAME.lock directories of earlier versions alone, and is not stopped by them" {
+  # Replaces the symlink/reap tests: "a junk link target counts as dead; a stale reap mutex is cleared;
+  # a fresh one waits" and "never reaps a lock it could not read" (the stand-in readlink one).
   ck_lib
   local s="$BATS_TEST_TMPDIR/state" dead
   user_setting "state_dir: $s" "lock_wait_seconds: 1"
   mkdir -p "$s/locks"
-  ln -s "not a pid" "$s/locks/z.lock"
-  run ck_lock z
-  [ "$status" -eq 0 ]
   sleep 0 &
   dead=$!
   wait "$dead"
+  ln -s "not a pid" "$s/locks/z.lock"
   ln -s "$dead" "$s/locks/y.lock"
   mkdir "$s/locks/y.reap"
   touch -t 202001010000 "$s/locks/y.reap"
-  run ck_lock y
-  [ "$status" -eq 0 ]
   ln -s "$dead" "$s/locks/w.lock"
   mkdir "$s/locks/w.reap"
-  run ck_lock w
-  [ "$status" -eq 75 ]
-}
-
-@test "ck_lock never reaps a lock it could not read: a live holder's lock survives two failed reads" {
-  ck_lib
-  local s="$BATS_TEST_TMPDIR/state" holder real count="$BATS_TEST_TMPDIR/readlink-calls"
-  user_setting "state_dir: $s" "lock_wait_seconds: 1"
-  mkdir -p "$s/locks" "$BATS_TEST_TMPDIR/failread"
-  real=$(command -v readlink)
-  # A stand-in readlink that fails (no output) on its first two calls, as if the lock were absent
-  # at both reads of the reap path, then runs the real one.
-  printf '#!/bin/sh\necho x >> "%s"\n[ "$(wc -l < "%s")" -le 2 ] && exit 1\nexec "%s" "$@"\n' \
-    "$count" "$count" "$real" > "$BATS_TEST_TMPDIR/failread/readlink"
-  chmod +x "$BATS_TEST_TMPDIR/failread/readlink"
-  sleep 60 &
-  holder=$!
-  ln -s "$holder" "$s/locks/x.lock"
-  PATH="$BATS_TEST_TMPDIR/failread:$PATH" run ck_lock x
-  kill "$holder"
-  wait "$holder" 2>/dev/null || true
-  [ "$status" -eq 75 ]
-  [ -L "$s/locks/x.lock" ]
-  [ "$(readlink "$s/locks/x.lock")" = "$holder" ]
-  [ "$(wc -l < "$count")" -ge 2 ]
+  mkdir "$s/locks/d.lock"
+  local n
+  for n in z y w d; do
+    run ck_lock "$n"
+    [ "$status" -eq 0 ] || { echo "$n gave $status"; return 1; }
+    ck_unlock "$n"
+  done
+  [ "$(readlink "$s/locks/z.lock")" = "not a pid" ]
+  [ "$(readlink "$s/locks/y.lock")" = "$dead" ]
+  [ -d "$s/locks/y.reap" ] && [ -d "$s/locks/w.reap" ]
+  [ "$(readlink "$s/locks/w.lock")" = "$dead" ]
+  [ -d "$s/locks/d.lock" ] && [ ! -L "$s/locks/d.lock" ]
 }
 
 # race_rounds N ROUNDS: N background workers take the lock x per round, log "in"/"out" around a
@@ -476,64 +620,108 @@ EOS
   race_rounds 8 6
 }
 
-@test "ck_lock under a race with a slow rm (the window the reap mutex closes)" {
+@test "ck_lock under a race with a slow flock (a delay before every lock and unlock call)" {
   user_setting "state_dir: $BATS_TEST_TMPDIR/state" "lock_wait_seconds: 60"
-  mkdir "$BATS_TEST_TMPDIR/slowrm"
-  printf '#!/bin/sh\nsleep 0.15\nexec /bin/rm "$@"\n' > "$BATS_TEST_TMPDIR/slowrm/rm"
-  chmod +x "$BATS_TEST_TMPDIR/slowrm/rm"
-  # Four rounds: the mutex mutant fails in round 1 or 2 (task 3's second re-review), in half the time.
-  PATH="$BATS_TEST_TMPDIR/slowrm:$PATH" race_rounds 12 4
+  mkdir "$BATS_TEST_TMPDIR/slowflock"
+  printf '#!/bin/sh\nsleep 0.15\nexec "%s" "$@"\n' "$(command -v flock)" > "$BATS_TEST_TMPDIR/slowflock/flock"
+  chmod +x "$BATS_TEST_TMPDIR/slowflock/flock"
+  PATH="$BATS_TEST_TMPDIR/slowflock:$PATH" race_rounds 12 4
 }
 
-@test "ck_lock refuses a directory at the lock path and creates nothing inside it" {
+@test "ck_state_dir stops when the state_dir read fails, and creates nothing under the default state dir" {
+  ck_lib
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state"
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_state_dir
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read the state_dir setting"* ]]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  [ ! -e "$BATS_TEST_TMPDIR/state" ]
+}
+
+@test "ck_lock stops when the state_dir read fails, and creates no lock under the default state dir" {
+  ck_lib
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state" "lock_wait_seconds: 5"
+  fail_awk state_dir
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_lock x
+  [ "$status" -eq 1 ]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.flock" ]
+}
+
+@test "ck_lock stops when the lock_wait_seconds read fails, and takes no lock" {
+  ck_lib
+  user_setting "state_dir: $BATS_TEST_TMPDIR/state" "lock_wait_seconds: 5"
+  fail_awk lock_wait_seconds
+  PATH="$BATS_TEST_TMPDIR/failawk:$PATH" run ck_lock x
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot read the lock_wait_seconds setting"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.flock" ]
+  [ ! -e "$HOME/.local/state/crewkit" ]
+}
+
+@test "ck_lock refuses a directory at the lock file path and creates nothing inside it" {
   ck_lib
   local s="$BATS_TEST_TMPDIR/state"
   user_setting "state_dir: $s"
-  mkdir -p "$s/locks/x.lock"
+  mkdir -p "$s/locks/x.flock"
   run ck_lock x
   [ "$status" -ne 0 ]
-  [[ $output == *"$s/locks/x.lock"* ]]
-  [ -z "$(ls -A "$s/locks/x.lock")" ]
+  [[ $output == *"$s/locks/x.flock"* ]]
+  [ -z "$(ls -A "$s/locks/x.flock")" ]
 }
 
-@test "ck_lock never follows a symlink to a directory at the lock path" {
-  # ln -s would create the link inside the directory and report success to every caller.
+@test "ck_lock refuses a symlink at the lock file path and never opens what it points to" {
   ck_lib
   local s="$BATS_TEST_TMPDIR/state"
   user_setting "state_dir: $s" "lock_wait_seconds: 2"
   mkdir -p "$s/locks/target"
-  ln -s target "$s/locks/x.lock"
+  ln -s target "$s/locks/x.flock"
   run ck_lock x
+  [ "$status" -ne 0 ]
   [ -z "$(ls -A "$s/locks/target")" ]
-  [ "$(readlink "$s/locks/x.lock")" != target ]
+  ln -s "$BATS_TEST_TMPDIR/victim" "$s/locks/v.flock"
+  run ck_lock v
+  [ "$status" -ne 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/victim" ]
 }
 
-@test "ck_lock: a link to pid 0, to 007 or to a negative number counts as dead" {
+@test "ck_lock refuses anything at the lock file path that is not a regular file, and a FIFO does not hang it" {
   ck_lib
-  local s="$BATS_TEST_TMPDIR/state" t
-  user_setting "state_dir: $s" "lock_wait_seconds: 2"
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 1"
   mkdir -p "$s/locks"
-  for t in 0 007 -1; do
-    ln -s -- "$t" "$s/locks/p.lock"
-    run ck_lock p
-    [ "$status" -eq 0 ] || { echo "target $t gave $status"; return 1; }
-    ck_unlock p
-  done
+  mkfifo "$s/locks/x.flock"
+  # a time limit of its own: opening a FIFO for append blocks for ever
+  run timeout 10 bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; ck_lock x' _ "$TREE"
+  [ "$status" -eq 78 ] || { echo "status $status (124 = it hung)"; return 1; }
+  [[ $output == *"$s/locks/x.flock"* ]]
 }
 
-@test "ck_unlock checks its name like ck_lock (64), and a stale reap clears quietly" {
+@test "ck_lock makes the locks directory mode 700 when it creates it, and leaves an existing one alone" {
+  umask 022   # under 077 mkdir -p already gives 700, and the chmod would not be tested
   ck_lib
-  local s="$BATS_TEST_TMPDIR/state" dead
-  user_setting "state_dir: $s" "lock_wait_seconds: 2"
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s"
+  ck_lock a
+  [ "$(stat -c %a "$s/locks" 2>/dev/null || stat -f %Lp "$s/locks")" = 700 ]
+  ck_unlock a
+  chmod 755 "$s/locks"
+  ck_lock a
+  [ "$(stat -c %a "$s/locks" 2>/dev/null || stat -f %Lp "$s/locks")" = 755 ]
+  ck_unlock a
+}
+
+@test "ck_unlock checks its name like ck_lock (64), and a lock taken over from a dead holder is quiet" {
+  ck_lib
+  local s="$BATS_TEST_TMPDIR/state"
+  user_setting "state_dir: $s" "lock_wait_seconds: 5"
   run ck_unlock ../../foo
   [ "$status" -eq 64 ]
-  mkdir -p "$s/locks"
-  sleep 0 &
-  dead=$!
-  wait "$dead"
-  ln -s "$dead" "$s/locks/q.lock"
-  mkdir "$s/locks/q.reap"
-  touch -t 202001010000 "$s/locks/q.reap"
+  lock_holder q "$BATS_TEST_TMPDIR/ready"
+  kill -9 "$HOLDER"
+  wait "$HOLDER" 2>/dev/null || true
+  HOLDER=
   run --separate-stderr ck_lock q
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
@@ -563,7 +751,8 @@ EOS
     run ck_lock "$n"
     [ "$status" -eq 64 ] || { echo "lock '$n' gave $status"; return 1; }
   done
-  [ ! -e "$BATS_TEST_TMPDIR/x.lock" ]
+  # a refused name creates nothing: no state directory, no locks directory
+  [ ! -e "$BATS_TEST_TMPDIR/state" ] && [ ! -e "$HOME/.local/state/crewkit" ]
 }
 
 @test "ck_name_ok takes codenames only" {

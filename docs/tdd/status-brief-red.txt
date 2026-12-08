@@ -1,0 +1,150 @@
+RED record: tests/status-brief.bats (38 tests) run before tools/status-brief.py existed.
+All 38 fail. Each failure is python's "can't open file ... tools/status-brief.py", seen as exit 2 with
+that message or as a failed assertion on status 0 or on the "status-brief: " message prefix. Python's
+own exit 2 for a missing script is also the exit code the fail-closed tests expect, so those tests
+also require the "status-brief: " prefix and the key name, and so cannot pass on a missing script.
+"a missing config file is refused" and "a config that is not JSON is refused" cannot name a key and
+check only the exit code, the prefix and an empty output directory.
+
+1..38
+not ok 1 the page has every section, in order, and the configured title
+# (in test file tests/status-brief.bats, line 95)
+#   `[ "$status" -eq 0 ]' failed
+not ok 2 notes are the dash bullets only
+# (in test file tests/status-brief.bats, line 110)
+#   `[ "$status" -eq 0 ]' failed
+not ok 3 the queue splits: the urgent line is stripped of its tag, the rest wait on the owner
+# (in test file tests/status-brief.bats, line 119)
+#   `[ "$status" -eq 0 ]' failed
+not ok 4 only items with status needs you are listed, with ask or next and the how as code
+# (in test file tests/status-brief.bats, line 135)
+#   `[ "$status" -eq 0 ]' failed
+not ok 5 the projects table has one row per project
+# (in test file tests/status-brief.bats, line 146)
+#   `[ "$status" -eq 0 ]' failed
+not ok 6 activity is the last lines of each file that match the line pattern, file by file
+# (in test file tests/status-brief.bats, line 154)
+#   `[ "$status" -eq 0 ]' failed
+not ok 7 activity_lines limits the lines taken from each file
+# (in test file tests/status-brief.bats, line 170)
+#   `[ "$status" -eq 0 ]' failed
+not ok 8 no deny term from either source survives anywhere in the page
+# (in test file tests/status-brief.bats, line 180)
+#   `[ "$status" -eq 0 ]' failed
+not ok 9 a denylist term and a containment term are redacted in each field, in any letter case
+# (in test file tests/status-brief.bats, line 194)
+#   `[ "$status" -eq 0 ] || { echo "$f $term: exit $status"; return 1; }' failed
+# notes zephyrcorp: exit 2
+not ok 10 the class suffix on a denylist line is not part of the pattern, and comments are not patterns
+# (in test file tests/status-brief.bats, line 210)
+#   `[ "$status" -eq 0 ]' failed
+not ok 11 html metacharacters are escaped in each field
+# (in test file tests/status-brief.bats, line 222)
+#   `[ "$status" -eq 0 ] || { echo "$f: exit $status"; return 1; }' failed
+# notes: exit 2
+not ok 12 a term that is redacted and one that needs escaping in the same string both hold
+# (in test file tests/status-brief.bats, line 233)
+#   `[ "$status" -eq 0 ]' failed
+not ok 13 the header shows the update time in the config zone and the next update at the set minute
+# (in test file tests/status-brief.bats, line 240)
+#   `[ "$status" -eq 0 ]' failed
+not ok 14 a different offset, label and minute change the header
+# (in test file tests/status-brief.bats, line 250)
+#   `[ "$status" -eq 0 ]' failed
+not ok 15 without a time argument the tool still builds, and the header has its shape
+# (in test file tests/status-brief.bats, line 257)
+#   `[ "$status" -eq 0 ]' failed
+not ok 16 two outputs are both written with identical content, and nothing else is left behind
+# (in test file tests/status-brief.bats, line 267)
+#   `[ "$status" -eq 0 ]' failed
+not ok 17 a success leaves no temp file beside the output
+# (in test file tests/status-brief.bats, line 277)
+#   `[ "$status" -eq 0 ]' failed
+not ok 18 relative paths resolve against the config directory, not the working directory
+# (in test file tests/status-brief.bats, line 284)
+#   `[ "$status" -eq 0 ]' failed
+not ok 19 an absent optional source renders a None. item
+# (in test file tests/status-brief.bats, line 295)
+#   `[ "$status" -eq 0 ] || { echo "$k: exit $status"; return 1; }' failed
+# notes: exit 2
+not ok 20 an absent activity file renders None. when no listed file exists
+# (in test file tests/status-brief.bats, line 304)
+#   `[ "$status" -eq 0 ]' failed
+not ok 21 a missing denylist is refused and nothing is written
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 313)
+#   `refused denylist' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 22 an unreadable denylist is refused and nothing is written
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 320)
+#   `refused denylist' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 23 an empty denylist is refused and nothing is written
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 326)
+#   `refused denylist' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 24 a denylist of only comments and blanks is refused and nothing is written
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 332)
+#   `refused denylist' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 25 a missing containment_dir is refused and nothing is written
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 338)
+#   `refused containment_dir' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 26 an unreadable containment_dir is refused and nothing is written
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 345)
+#   `refused containment_dir' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 27 a refusal leaves a pre-existing output untouched
+# (in test file tests/status-brief.bats, line 353)
+#   `[[ $output == "status-brief: "*denylist* ]]' failed
+not ok 28 a refusal with two outputs writes neither, and leaves a pre-existing one alone
+# (in test file tests/status-brief.bats, line 365)
+#   `[[ $output == "status-brief: "*denylist* ]]' failed
+not ok 29 a missing config key is refused, naming the key
+# (in test file tests/status-brief.bats, line 377)
+#   `refused "$k" || { echo "key: $k"; return 1; }' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+# key: title
+not ok 30 a key of the wrong type is refused, naming the key
+# (in test file tests/status-brief.bats, line 390)
+#   `refused "$k" || { echo "key: $k"; return 1; }' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+# key: title
+not ok 31 a next_update_minute outside 0 to 59 is refused
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 397)
+#   `refused next_update_minute' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 32 an output list with a non-string entry is refused
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 403)
+#   `refused outputs' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 33 an items file that is not valid JSON is refused, without its contents
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 409)
+#   `refused items' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 34 an unreadable items file is refused and nothing is written
+# (from function `refused' in file tests/status-brief.bats, line 44,
+#  in test file tests/status-brief.bats, line 416)
+#   `refused items' failed
+# message: python3: can't open file '<worktree>/tools/status-brief.py': [Errno 2] No such file or directory
+not ok 35 a config that is not JSON is refused
+# (in test file tests/status-brief.bats, line 423)
+#   `[[ $output == "status-brief: "* ]]' failed
+not ok 36 a missing config file is refused
+# (in test file tests/status-brief.bats, line 432)
+#   `[[ $output == "status-brief: "* ]]' failed
+not ok 37 an output path outside the config directory is fine when its directory exists
+# (in test file tests/status-brief.bats, line 440)
+#   `[ "$status" -eq 0 ]' failed
+not ok 38 an unusable bad time argument is refused and nothing is written
+# (in test file tests/status-brief.bats, line 448)
+#   `[[ $output == "status-brief: "* ]]' failed

@@ -1,0 +1,190 @@
+{
+  "target": "libexec/ck/owner-api.py",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-status-owner.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the bearer token is not sent",
+      "old": "\"Authorization\": \"Bearer \" + token,",
+      "new": "\"Authorization\": \"Bearer x\","
+    },
+    {
+      "name": "the deadline is 30 s",
+      "old": "DEADLINE = 5\n",
+      "new": "DEADLINE = 30\n"
+    },
+    {
+      "name": "the alarm is never set",
+      "old": "    signal.alarm(DEADLINE)\n    try:",
+      "new": "    signal.alarm(0)\n    try:"
+    },
+    {
+      "name": "the cap is one byte too high",
+      "old": "CAP = 65536\n",
+      "new": "CAP = 65537\n"
+    },
+    {
+      "name": "the cap is one byte too low",
+      "old": "CAP = 65536\n",
+      "new": "CAP = 65535\n"
+    },
+    {
+      "name": "an over-cap body is accepted",
+      "old": "    if len(body) > CAP:\n        refuse()",
+      "new": "    if False:\n        refuse()"
+    },
+    {
+      "name": "the meta schema is not compared",
+      "old": "if meta[\"schema\"] != \"crewkit.owner.meta/v1\":",
+      "new": "if False:"
+    },
+    {
+      "name": "the home schema is not compared",
+      "old": "if home[\"schema\"] != \"crewkit.owner.home/v1\":",
+      "new": "if False:"
+    },
+    {
+      "name": "accepted_majors need not list v1",
+      "old": "if \"v1\" not in [text(m) for m in array(meta[\"accepted_majors\"])]:",
+      "new": "if False:"
+    },
+    {
+      "name": "an unknown field is accepted",
+      "old": "if type(value) is not dict or set(value) != set(keys):",
+      "new": "if type(value) is not dict:"
+    },
+    {
+      "name": "a float count is accepted",
+      "old": "if type(value) is not int or value < 0:",
+      "new": "if not isinstance(value, (int, float)) or value < 0:"
+    },
+    {
+      "name": "a string is a boolean",
+      "old": "    if type(value) is not bool:\n        refuse()",
+      "new": "    if False:\n        refuse()"
+    },
+    {
+      "name": "a non-null timestamp is not checked for its form",
+      "old": "if type(value) is not str or not STAMP.fullmatch(value):",
+      "new": "if type(value) is not str:"
+    },
+    {
+      "name": "a null is not accepted where the schema allows one",
+      "old": "if type(value) is str or (null and value is None):",
+      "new": "if type(value) is str:"
+    },
+    {
+      "name": "a null stamp is not accepted",
+      "old": "if value is None and null:",
+      "new": "if False:"
+    },
+    {
+      "name": "meta generated_at is not a stamp",
+      "old": "stamp(meta[\"generated_at\"])",
+      "new": "text(meta[\"generated_at\"])"
+    },
+    {
+      "name": "home generated_at is not a stamp",
+      "old": "stamp(home[\"generated_at\"])",
+      "new": "text(home[\"generated_at\"])"
+    },
+    {
+      "name": "collected_at is not a stamp",
+      "old": "stamp(src[\"collected_at\"], null=True)",
+      "new": "text(src[\"collected_at\"], null=True)"
+    },
+    {
+      "name": "opened_at is not a stamp",
+      "old": "stamp(item[\"opened_at\"])",
+      "new": "text(item[\"opened_at\"])"
+    },
+    {
+      "name": "waiting_since is not a stamp",
+      "old": "return stamp(item[\"waiting_since\"])",
+      "new": "return text(item[\"waiting_since\"])"
+    },
+    {
+      "name": "due is not a stamp",
+      "old": "stamp(item[\"due\"], null=True)",
+      "new": "text(item[\"due\"], null=True)"
+    },
+    {
+      "name": "closed_at is not a stamp",
+      "old": "stamp(item[\"closed_at\"], null=True)",
+      "new": "text(item[\"closed_at\"], null=True)"
+    },
+    {
+      "name": "landed_at is not a stamp",
+      "old": "stamp(row[\"landed_at\"])",
+      "new": "text(row[\"landed_at\"])"
+    },
+    {
+      "name": "a null title is refused",
+      "old": "text(item[\"title\"], null=True)",
+      "new": "text(item[\"title\"])"
+    },
+    {
+      "name": "a null url is refused",
+      "old": "text(item[\"url\"], null=True)",
+      "new": "text(item[\"url\"])"
+    },
+    {
+      "name": "the oldest is the newest",
+      "old": "min(waiting) if waiting else None",
+      "new": "max(waiting) if waiting else None"
+    },
+    {
+      "name": "the oldest is the first row",
+      "old": "min(waiting) if waiting else None",
+      "new": "waiting[0] if waiting else None"
+    },
+    {
+      "name": "needs is the number of rows",
+      "old": "\"needs\": sum(n for _, n in counts),",
+      "new": "\"needs\": len(waiting),"
+    },
+    {
+      "name": "a walled client shows its blocked rows",
+      "old": "None if name in walled else blocked.get(name, 0)",
+      "new": "blocked.get(name, 0)"
+    },
+    {
+      "name": "a walled client shows 0 blocked",
+      "old": "None if name in walled else blocked.get(name, 0)",
+      "new": "0 if name in walled else blocked.get(name, 0)"
+    },
+    {
+      "name": "a client with no blocked row is unknown",
+      "old": "None if name in walled else blocked.get(name, 0)",
+      "new": "None if name in walled else blocked.get(name)"
+    },
+    {
+      "name": "every source is stale",
+      "old": "if flag(src[\"stale\"]):",
+      "new": "if True:"
+    },
+    {
+      "name": "a stale source name is not checked",
+      "old": "if not SOURCE.fullmatch(name):",
+      "new": "if False:"
+    },
+    {
+      "name": "a client codename is not checked",
+      "old": "if type(row[\"client\"]) is not str or not CODENAME.fullmatch(row[\"client\"]):",
+      "new": "if type(row[\"client\"]) is not str:"
+    },
+    {
+      "name": "a non-200 answer is accepted",
+      "old": "if resp.status != 200:",
+      "new": "if False:"
+    },
+    {
+      "name": "a token of any form is sent",
+      "old": "if not TOKEN.fullmatch(token):",
+      "new": "if False:"
+    }
+  ]
+}

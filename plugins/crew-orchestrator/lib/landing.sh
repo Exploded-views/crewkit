@@ -45,12 +45,15 @@ crew_land_init() {
   DNM=$(crew_setting labels.do_not_merge do-not-merge)
   AWAIT=$(crew_setting labels.awaiting_approval awaiting-approval)
   BPFX=$(crew_setting branch_prefix.batch batch/)
-  STATE=$(crew_land_home "$(crew_setting state_dir "$HOME/.local/state/crewkit")")
-  CAMPAIGN=$(crew_land_home "$(crew_setting campaign_dir "$STATE/campaign")")/state.json
+  v=$(crew_setting state_dir "$HOME/.local/state/crewkit") || exit 1
+  STATE=$(crew_land_home "$v")
+  v=$(crew_setting campaign_dir "$STATE/campaign") || exit 1
+  CAMPAIGN=$(crew_land_home "$v")/state.json
   POLL=$(crew_setting poll_seconds 60)
   MAXPOLLS=$(crew_setting poll_max 90)
   RETRIES=$(crew_setting merge_retries 3)
-  LOCK_WAIT=${2:-$(crew_setting lock_wait_seconds 3600)}
+  LOCK_WAIT=${2:-}
+  [[ -n $LOCK_WAIT ]] || LOCK_WAIT=$(crew_setting lock_wait_seconds 3600) || exit 1
   MARKERS=$(crew_setting review.markers "Verdict: MERGE")
   REQUIRE_SHA=$(crew_setting review.require_sha true)
   HONOR_PAUSE=$(crew_setting land.honor_merge_pause true)
@@ -61,7 +64,8 @@ crew_land_init() {
   # From settings files only: the environment could weaken it (a token like "claude" matches a
   # sonnet model) or empty it. An empty value in a settings file stops the model check.
   REVIEW_MODEL=$(crew_setting review_model opus)   # file-only (CREW_FILE_ONLY in settings.sh)
-  VDIR=$(crew_land_home "$(crew_setting review.verdict_dir "$STATE/verdicts")")
+  v=$(crew_setting review.verdict_dir "$STATE/verdicts") || exit 1
+  VDIR=$(crew_land_home "$v")
   [[ $SOURCE == comments || $SOURCE == records ]] ||
     crew_land_config_error "setting 'review.source' must be comments or records (got '$SOURCE')"
   for v in MIN_GREEN POLL MAXPOLLS RETRIES LOCK_WAIT; do

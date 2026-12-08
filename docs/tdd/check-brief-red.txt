@@ -1,0 +1,27 @@
+RED record: tests/test_check_brief.py (19 tests) run before tools/check-brief.py and templates/builder-brief.txt
+existed, with `python3 -m unittest discover -s tests -p test_check_brief.py`.
+
+First run: "Ran 19 tests", "FAILED (failures=25)" (counts subtests). One test passed by accident: a missing
+script exits 2, the code the tool uses for a usage error. That test was then made to require a stderr line
+starting "check-brief: "; the run before the tool was written gave "Ran 19 tests", "FAILED (failures=26)".
+After the tool and the template: "Ran 19 tests", "OK".
+
+Review fixes (Opus review of b4be0c5): the new tests were run before the fix and failed (exit 1; the builder's
+output was cut off before the summary line, so no count is recorded; the FIFO test errored with a 10 s
+timeout). After the fix: "Ran 36 tests", "OK".
+
+Review fixes (Opus review of eb029a0, findings F1-F4): the new tests were added and run before the tool changed,
+and the run failed (exit 1). The output was truncated before the summary line, so no test or failure count is
+recorded. The progress line showed 62 "F" marks (counts subtests). Failures visible in the output included
+test_capital_c_flag_after_any_program ("go -C /tmp test" and the other -C forms gave no finding),
+test_format_characters_are_reported_with_line_number and test_header_lookalikes_with_other_delimiters.
+After the fix: "Ran 44 tests", "OK". The mutants spec was updated but not run in this session.
+
+Review fixes (Opus review of 638ef10, findings N1-N6): 10 tests were added and run before the tool changed, with
+`python3 tests/test_check_brief.py`. The run failed (exit 1). The output was cut off before the summary line, so
+no test count is recorded for it. The progress line showed 80 "F" marks (counts subtests), the same as the number
+of new cases that had to be reported: N1 5, N2 14, N3 27 (assignments 10, shortened options 12, core.worktree 5),
+N4 20 (after a header 12, under an unknown heading 8), N5 14. The N6 test (longer program names may take a c
+flag) and the test for other lines that mention cd cover behaviour that was already right, so they passed before
+the fix. N6 was a missing test and mutant only. As ruled, the N4 check starts at the first recognised header.
+After the fix: "Ran 54 tests", "OK". The mutants spec was updated but not run in this session.

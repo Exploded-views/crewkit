@@ -198,8 +198,8 @@
     },
     {
       "name": "lock not held",
-      "old": "  ck_lock claude-settings\n  # $$ in the subshell",
-      "new": "  :\n  # $$ in the subshell"
+      "old": "  ck_lock claude-settings\n  # The subshell inherits",
+      "new": "  :\n  # The subshell inherits"
     },
     {
       "name": "subshell trap removed",
@@ -232,8 +232,8 @@
       "new": "  :\n"
     },
     {
-      "name": "lock owner not checked",
-      "old": "  [[ $(readlink \"$dir/locks/claude-settings.lock\" 2>/dev/null) == \"$$\" ]]\n",
+      "name": "the lock's descriptor not checked",
+      "old": "  [[ $fd =~ ^[0-9]+$ && -e /dev/fd/$fd ]]\n",
       "new": "  true\n"
     },
     {

@@ -1,0 +1,15 @@
+RED record: tests/test_ci_cost_ratchet.py (16 tests) run before tools/ci-cost-ratchet.py existed, with
+`python3 tests/test_ci_cost_ratchet.py`. Result: exit 1, "Ran 16 tests", "FAILED (failures=88)"; the 88
+counts subtests. The tool is run as a subprocess, so each failure comes from the missing script. A missing
+script also exits 2, the code the tool uses for bad input, so every exit-2 test also requires one stderr line
+starting "ci-cost-ratchet: ".
+
+Review fixes: 4 new tests (20 in all) run against the first version of the tool, before the fixes, with the
+same command. Result: exit 1, "Ran 20 tests", "FAILED (failures=8, errors=2)", counting subtests.
+- errors=2: a FIFO with no writer, as BUDGET and as MEASURED. The tool blocked until the test's 10 s timeout.
+- 2 failures: a file of 1 MiB plus 1 byte, on either side, exited 0. The cases of exactly 1 MiB passed.
+- 3 failures: BUDGET and MEASURED being one file (same path, symlink, hard link) without --tighten exited 0.
+- 3 failures: the same three with --tighten already exited 2; they failed only on the wording of the
+  message, which named --tighten.
+The test that a budget which can't be rewritten (read-only directory) exits 2 passed at once: the tool
+already did that, and the test was missing. Its mutant is what shows that it guards the line.

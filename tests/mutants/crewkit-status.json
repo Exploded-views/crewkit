@@ -180,6 +180,21 @@
       "name": "--json without a registry is not refused",
       "old": "((!want_json)) || ck_die 78",
       "new": "true || ck_die 78"
+    },
+    {
+      "name": "a failed report_timeout_seconds read is a config error",
+      "old": "t=$(crew_setting registry.report_timeout_seconds 10) || ck_die 1 \"cannot read the registry.report_timeout_seconds setting\"",
+      "new": "t=$(crew_setting registry.report_timeout_seconds 10)"
+    },
+    {
+      "name": "a failed sync_min_seconds read is a config error",
+      "old": "sm=$(crew_setting registry.sync_min_seconds 300) || ck_die 1 \"cannot read the registry.sync_min_seconds setting\"",
+      "new": "sm=$(crew_setting registry.sync_min_seconds 300)"
+    },
+    {
+      "name": "a failed lock_wait_seconds read is a config error",
+      "old": "lw=$(crew_setting lock_wait_seconds 30) || ck_die 1 \"cannot read the lock_wait_seconds setting\"",
+      "new": "lw=$(crew_setting lock_wait_seconds 30)"
     }
   ]
 }

@@ -1,0 +1,135 @@
+{
+  "target": "tools/status-brief.py",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/status-brief-api.bats"
+  ],
+  "mutants": [
+    {
+      "name": "api together with items or projects is accepted",
+      "old": "            if key in cfg:\n                raise Refusal(\"config key api cannot be combined",
+      "new": "            if False:\n                raise Refusal(\"config key api cannot be combined"
+    },
+    {
+      "name": "an unknown api key is accepted",
+      "old": "if not {\"url\", \"token_file\"} <= set(api) or set(api) - set(API_KEYS):",
+      "new": "if not {\"url\", \"token_file\"} <= set(api):"
+    },
+    {
+      "name": "a missing api key is not refused",
+      "old": "if not {\"url\", \"token_file\"} <= set(api) or set(api) - set(API_KEYS):",
+      "new": "if set(api) - set(API_KEYS):"
+    },
+    {
+      "name": "walled need not be a list",
+      "old": "if not isinstance(walled, list) or not all(",
+      "new": "if not all("
+    },
+    {
+      "name": "a walled name is not checked as a codename",
+      "old": "isinstance(w, str) and oa.CODENAME.fullmatch(w) for w in walled)",
+      "new": "isinstance(w, str) for w in walled)"
+    },
+    {
+      "name": "a symlinked token file is followed",
+      "old": "os.O_RDONLY | os.O_NOFOLLOW",
+      "new": "os.O_RDONLY"
+    },
+    {
+      "name": "a token file readable by others is accepted",
+      "old": "or stat.S_IMODE(st.st_mode) != 0o600:",
+      "new": "or stat.S_IMODE(st.st_mode) & 0o077:"
+    },
+    {
+      "name": "bytecode is written for the reader module",
+      "old": "sys.dont_write_bytecode = True",
+      "new": "sys.dont_write_bytecode = False"
+    },
+    {
+      "name": "a null project is not unattributed",
+      "old": "\"unattributed\" if i[\"project\"] is None else i[\"project\"]",
+      "new": "i[\"project\"]"
+    },
+    {
+      "name": "a null title is not untitled",
+      "old": "\"untitled\" if i[\"title\"] is None else i[\"title\"]",
+      "new": "i[\"title\"]"
+    },
+    {
+      "name": "a repeated id is listed again",
+      "old": "        if i[\"id\"] in seen:\n            continue",
+      "new": "        if False:\n            continue"
+    },
+    {
+      "name": "a capped run lists the rows of /home",
+      "old": "for page in got[\"pages\"] for i in page[\"items\"]] if got[\"pages\"] else home[\"needs\"]",
+      "new": "for page in got[\"pages\"] for i in page[\"items\"]] if False else home[\"needs\"]"
+    },
+    {
+      "name": "blocked is not zero when absent",
+      "old": "str(blocked.get(name, 0))",
+      "new": "str(blocked.get(name))"
+    },
+    {
+      "name": "a walled client shows its blocked count",
+      "old": "\"unknown\" if name in walled else",
+      "new": "\"unknown\" if False else"
+    },
+    {
+      "name": "a client with nothing open needs you",
+      "old": "\"needs you\" if n > 0 else \"moving\"",
+      "new": "\"needs you\" if n >= 0 else \"moving\""
+    },
+    {
+      "name": "a client with one open item is moving",
+      "old": "\"needs you\" if n > 0 else \"moving\"",
+      "new": "\"needs you\" if n > 1 else \"moving\""
+    },
+    {
+      "name": "stale sources are joined differently",
+      "old": "\", \".join(got[\"stale\"])",
+      "new": "\"; \".join(got[\"stale\"])"
+    },
+    {
+      "name": "a stale line is shown when none is stale",
+      "old": "if got[\"stale\"] else \"\"",
+      "new": "if True else \"\""
+    },
+    {
+      "name": "more not shown is never reported",
+      "old": "{\"more\": got[\"more\"], \"stale\": stale}",
+      "new": "{\"more\": False, \"stale\": stale}"
+    },
+    {
+      "name": "more not shown is always reported",
+      "old": "{\"more\": got[\"more\"], \"stale\": stale}",
+      "new": "{\"more\": True, \"stale\": stale}"
+    },
+    {
+      "name": "only a refusal of the reader is the failure state",
+      "old": "    except Exception:\n        return [], [], {\"unavailable\": True}",
+      "new": "    except Refusal:\n        return [], [], {\"unavailable\": True}"
+    },
+    {
+      "name": "the failure line has other wording",
+      "old": "\"<li>status unavailable</li>\"",
+      "new": "\"<li>unavailable</li>\""
+    },
+    {
+      "name": "the stale line is not shown",
+      "old": "        if extra.get(\"stale\"):\n            parts[\"needs\"] += li([extra[\"stale\"]])",
+      "new": "        if False:\n            parts[\"needs\"] += li([extra[\"stale\"]])"
+    },
+    {
+      "name": "more not shown is dropped from the page",
+      "old": "parts[\"needs\"] += \"<li>more not shown</li>\"",
+      "new": "parts[\"needs\"] += \"\""
+    },
+    {
+      "name": "a named pipe as the token file is opened blocking (the brief waits for a writer)",
+      "old": "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, \"O_NOCTTY\", 0)",
+      "new": "os.O_RDONLY | os.O_NOFOLLOW | getattr(os, \"O_NOCTTY\", 0)"
+    }
+  ]
+}

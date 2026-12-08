@@ -1,0 +1,67 @@
+tests.test_check_workflows, against the lint before it refused a floating -latest label (41 tests, 6 failed):
+FAIL test_floating_label_in_a_block_list_fails
+FAIL test_floating_label_in_a_flow_list_fails
+FAIL test_floating_label_in_a_matrix_fails
+FAIL test_floating_macos_label_fails_even_when_guarded
+FAIL test_floating_ubuntu_label_fails_naming_file_and_line
+FAIL test_floating_windows_label_fails
+(test_a_pinned_label_passes and test_the_real_workflows_pass passed: they hold on the old lint too, and keep the pin and the pinned workflows from being refused.)
+
+tests/stub-jq-loud.bats, against the stubs with their jq fallbacks (11 tests, 7 failed):
+not ok 1 stub gh: a broken comments filter exits non-zero and names the stub
+not ok 3 stub gh: a broken labels filter in pr view exits non-zero and names the stub
+not ok 5 stub gh: a broken runs filter exits non-zero and names the stub
+not ok 6 stub-gh: a broken pr list filter exits non-zero and names the stub
+not ok 8 herdr stub: a broken pane-exists filter in agent start exits non-zero and names the stub
+not ok 9 herdr stub: a broken pane-exists filter in report-metadata exits non-zero and names the stub
+not ok 10 herdr stub: a broken token-count filter exits non-zero and names the stub
+(tests 2, 4, 7 and 11 passed: missing data still gets its fallback, and a missing pane is still pane_not_found.)
+(Test 3 as first committed had no labels file, so it reached the old code's missing-data path and not the filter. The fix commit gave it a labels file so that it reaches the filter. It is RED on the old code for that reason: the old pipeline's last jq turned the first jq's failure into [] with exit 0.)
+
+Review round: the filters that were still silent (review of the fix commit).
+
+tests.test_check_workflows (45 tests, 3 failed):
+FAIL test_floating_label_is_matched_without_regard_to_case
+FAIL test_floating_larger_runner_labels_fail
+FAIL test_the_suggestion_names_the_repos_pins_not_an_older_image
+
+tests/stub-jq-loud.bats (31 tests, 14 failed):
+not ok 12 herdr stub: a broken agent get filter is loud, not agent_not_found
+not ok 13 herdr stub: a broken agent focus filter is loud
+not ok 14 herdr stub: a broken filter that saves the started agent is loud, and saves nothing
+not ok 15 herdr stub: a broken filter in the agent start reply is loud
+not ok 16 herdr stub: a broken agent list filter is loud
+not ok 17 herdr stub: a broken pane list filter is loud
+not ok 21 herdr stub: a broken workspace number filter is loud, and saves nothing
+not ok 22 herdr stub: a broken workspace save filter is loud, and saves nothing
+not ok 23 herdr stub: a broken workspace label filter is loud
+not ok 24 herdr stub: a broken session list filter is loud
+not ok 26 stub gh: a broken jobs-fill filter is loud, not a run served without its conclusion
+not ok 27 stub gh: a broken run-id filter is loud, not a loop that runs zero times
+not ok 29 stub-gh: a broken runs filter is loud
+not ok 30 stub-gh: a broken jobs filter is loud
+(Tests 18, 19 and 20, the three report-metadata filters (token merge, token object, clear-token list), passed at once: with jq 1.7 an empty result reaches the stub's jq -e check, which already stops on exit 4. Under jq 1.6 an empty input reads as "yes" there, so they are kept as the guard. Tests 25, 28 and 31 passed by design: missing data and the normal reads.)
+
+Second review round: the silent filters that were left, and the token-merge mutant.
+
+tests/stub-jq-loud.bats (41 tests, 7 failed):
+not ok 32 stub-gh: a broken posted-comments filter is loud, not a blank answer
+not ok 33 stub-gh: a broken own-comments filter is loud, not a blank answer
+not ok 34 stub-gh: a broken comments-join filter is loud, not a blank answer
+not ok 36 stub-gh: a broken head filter in pr merge is loud, not 'Head branch was modified'
+not ok 37 stub-gh: a broken merged-state filter in pr merge is loud, and merges nothing
+not ok 39 herdr stub: a broken get_pane_id filter (none) is loud, not an answer with no pane_id
+not ok 40 herdr stub: a broken get_pane_id filter (replacement) is loud
+(Tests 35, 38 and 41 passed by design: the normal answers.)
+The herdr_loud assertion now needs the message that names the filter ("jq failed in the ") and refuses the exit-code message of jq_test ("jq failed (exit"). It does not turn a test RED against the fix commit: it is there for the mutants. With the token-merge mutant (|| exit 1 to || true) the stub still stops on jq 1.7, but through jq_test's exit-4 message, so the new assertion fails test 18 and the mutant is killed; before it, that mutant survived on jq 1.7.
+
+Third round: hosted CI found ShellCheck 0.9.0 on ubuntu-24.04 (false SC2317 findings) and the mutation tool's temp tree without the workflows. The Ubuntu pin moves to ubuntu-26.04, and the tool copies .github/workflows.
+
+tests.test_check_workflows (46 tests, 2 failed):
+FAIL test_the_real_workflows_run_on_the_pinned_images
+FAIL test_the_suggestion_names_the_repos_pins_not_an_older_image
+
+tests.test_mutate_check_workflows (3 tests, 3 errors, all AttributeError: the tool has no build_tree yet; the temp tree is built inside main(), behind the heavy lock, so the tests need it split out):
+ERROR test_the_tree_carries_the_real_workflows
+ERROR test_the_tree_holds_the_unmutated_lint
+ERROR test_the_unmutated_suite_passes_in_the_tree

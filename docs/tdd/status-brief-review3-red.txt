@@ -1,0 +1,142 @@
+RED record: tests/status-brief.bats after the third Opus review (CHANGES REQUESTED at a158ec5c), before the
+fixes. 98 tests: the 87 earlier ones pass, 11 are new, and 8 of the new ones fail, each for the intended
+reason:
+- 88: a denylist line such as `zephyr\B` redacted nothing, because the longest-match loop only kept spans
+  that fullmatch accepts with the end of the string moved, and dropped the match search had found
+  (a fail-open introduced by the second round's fix);
+- 90 and 91: a byte-order mark at the start of the denylist or of a containment file kept the first line
+  from matching;
+- 93 and 94: more near-miss containment forms (`deny: x`, `> deny x`, a nested file) were not refused;
+- 95: `x{,3}` was not refused;
+- 96: `zq\Ax` and other Python-only escapes were not refused;
+- 98: the refusal for a near-miss containment line did not name the file.
+The 3 new tests that pass at once pin existing behaviour (longest alternative, a mid-file byte-order mark,
+the kept escapes). Tests 95 and 96 ask for refusals of Python-only syntax; the next change replaces the
+Python regex engine with grep -E, the engine tools/scrub.sh uses, so those two refusal tests are dropped
+there, and the commit says so.
+
+1..98
+ok 1 the page has every section, in order, and the configured title
+ok 2 notes are the dash bullets only
+ok 3 the queue splits: the urgent line is stripped of its tag, the rest wait on the owner
+ok 4 only items with status needs you are listed, with ask or next and the how as code
+ok 5 the projects table has one row per project
+ok 6 activity is the last lines of each file that match the line pattern, file by file
+ok 7 activity_lines limits the lines taken from each file
+ok 8 no deny term from either source survives anywhere in the page
+ok 9 a denylist term and a containment term are redacted in each field, in any letter case
+ok 10 the class suffix on a denylist line is not part of the pattern, and comments are not patterns
+ok 11 html metacharacters are escaped in each field
+ok 12 a term that is redacted and one that needs escaping in the same string both hold
+ok 13 the header shows the update time in the config zone and the next update at the set minute
+ok 14 a different offset, label and minute change the header
+ok 15 without a time argument the tool still builds, and the header has its shape
+ok 16 two outputs are both written with identical content, and nothing else is left behind
+ok 17 a success leaves no temp file beside the output
+ok 18 relative paths resolve against the config directory, not the working directory
+ok 19 an absent optional source renders a None. item
+ok 20 an absent activity file renders None. when no listed file exists
+ok 21 a missing denylist is refused and nothing is written
+ok 22 an unreadable denylist is refused and nothing is written
+ok 23 an empty denylist is refused and nothing is written
+ok 24 a denylist of only comments and blanks is refused and nothing is written
+ok 25 a missing containment_dir is refused and nothing is written
+ok 26 an unreadable containment_dir is refused and nothing is written
+ok 27 a refusal leaves a pre-existing output untouched
+ok 28 a refusal with two outputs writes neither, and leaves a pre-existing one alone
+ok 29 a missing config key is refused, naming the key
+ok 30 a key of the wrong type is refused, naming the key
+ok 31 a next_update_minute outside 0 to 59 is refused
+ok 32 an output list with a non-string entry is refused
+ok 33 an items file that is not valid JSON is refused, without its contents
+ok 34 an unreadable items file is refused and nothing is written
+ok 35 a config that is not JSON is refused
+ok 36 a missing config file is refused
+ok 37 an output path outside the config directory is fine when its directory exists
+ok 38 an unusable bad time argument is refused and nothing is written
+ok 39 the denylist fixture is tracked by git, not ignored
+ok 40 POSIX bracket classes and word anchors in a denylist line redact as in ERE
+ok 41 POSIX classes and word anchors do not over-match
+ok 42 a denylist line that does not compile is refused, naming the denylist, with no output
+ok 43 a non-compiling denylist line is refused even when other lines are fine
+ok 44 overlapping and nested terms redact in full, from either source
+ok 45 a term inside a longer redacted span leaves nothing of either visible
+ok 46 deny terms in a symlinked subdirectory of containment_dir are applied
+ok 47 deny terms in a nested real subdirectory of containment_dir are applied
+ok 48 an outputs entry that names an input or lies inside containment_dir is refused, inputs untouched
+ok 49 an input named as the second of two outputs is refused and the first is not written
+ok 50 a tz_offset_hours outside a day, or not finite, is refused
+ok 51 an offset just inside a day still builds
+ok 52 a lone surrogate in a JSON string is refused, not a traceback
+ok 53 a lone surrogate in a projects string or the title is refused, not a traceback
+ok 54 a NOW argument that overflows the calendar is refused, not a traceback
+ok 55 a NOW argument near the end of year 9999 is refused with a positive offset too
+ok 56 an items, projects or queue source of the wrong shape is refused, naming the source
+ok 57 a config key of the wrong type is refused for the queue, items and projects sources
+ok 58 the zone label in the header is redacted and escaped
+ok 59 the needs-you item id is redacted and escaped in the JSON copy
+ok 60 the header uses the local date across a UTC day boundary
+ok 61 the header uses the local date when the zone is ahead of UTC across a day boundary
+ok 62 the header shows AM and PM correctly at 12 o'clock local
+ok 63 an outputs entry that is a hard link of an input is refused, the input and the link untouched
+ok 64 a hard link of an input named as the second of two outputs refuses and writes neither
+ok 65 an outputs entry whose case differs from an input is refused, on a filesystem that folds case or not
+ok 66 an outputs entry reached through a symlinked directory or file that leads to an input is refused
+ok 67 an alternation redacts the longest alternative at a match start
+ok 68 an empty alternative neither hides the other branch nor leaves a remainder
+ok 69 Python-only regex syntax in a denylist line is refused, naming the denylist
+ok 70 the word, space and boundary escapes keep their meaning
+ok 71 a containment line that looks like a deny line but is not one is refused, naming containment_dir
+ok 72 a near-miss deny line in a nested containment file is refused too
+ok 73 leading and trailing spaces around a deny line are allowed
+ok 74 containment files named .MD, .Md or .markdown are read as well as .md
+ok 75 a containment file with another extension is not read, even with a near-miss line
+ok 76 a denylist that is not valid UTF-8 is refused, naming the denylist
+ok 77 a containment file that is not valid UTF-8 is refused, naming containment_dir
+ok 78 adjacent spans from two terms merge into one redaction
+ok 79 a span strictly inside an earlier longer span does not shorten it
+ok 80 two matches starting at the same place with different lengths redact the longer
+ok 81 a pattern that overlaps itself is found at every start
+ok 82 two outputs that name the same file are refused, writing nothing
+ok 83 an outputs entry that is a directory is refused, naming outputs, and the directory is left alone
+ok 84 an outputs entry whose directory does not exist is refused, naming outputs, and nothing is created
+ok 85 an outputs entry in a directory that cannot be written is refused, naming outputs
+ok 86 a config whose outputs is an empty list is refused, naming outputs
+ok 87 a tz_offset_hours that rounds to 24 hours is refused, naming tz_offset_hours
+not ok 88 a denylist line whose match ends under a zero-width assertion still redacts
+# (from function `redacts_to' in file tests/status-brief.bats, line 802,
+#  in test file tests/status-brief.bats, line 1111)
+#   `redacts_to 'zephyr\B' 'x zephyrcorp y' 'x [redacted]corp y'' failed
+# zephyr\B on x zephyrcorp y: wanted <li>x [redacted]corp y</li>, got <li>x zephyrcorp y</li>
+ok 89 the longest match still extends past the first one found
+not ok 90 a byte-order mark at the start of the denylist is ignored
+# (in test file tests/status-brief.bats, line 1136)
+#   `[[ $PAGE == *"<li>x [redacted] y [redacted] z</li>"* ]]' failed
+not ok 91 a byte-order mark at the start of a containment file is ignored
+# (in test file tests/status-brief.bats, line 1147)
+#   `[[ $PAGE == *"<li>x [redacted] y [redacted] z</li>"* ]]' failed
+ok 92 a byte-order mark in the middle of a file is not special
+not ok 93 more near-miss containment forms are refused, naming containment_dir
+# (in test file tests/status-brief.bats, line 1173)
+#   `refused containment_dir || { echo "line: $line"; return 1; }' failed
+# message:
+# line: deny: hooli
+not ok 94 a near-miss form in a nested containment file is refused too, and exact deny lines still pass
+# (from function `refused' in file tests/status-brief.bats, line 43,
+#  in test file tests/status-brief.bats, line 1181)
+#   `refused containment_dir' failed
+not ok 95 an interval with no lower bound is refused, naming the denylist
+# (in test file tests/status-brief.bats, line 1197)
+#   `refused denylist || { echo "line: $pat"; return 1; }' failed
+# message:
+# line: x{,3}
+not ok 96 Python-only backslash escapes and backreferences are refused, naming the denylist
+# (in test file tests/status-brief.bats, line 1206)
+#   `refused denylist || { echo "line: $pat"; return 1; }' failed
+# message:
+# line: zq\Ax
+ok 97 the kept escapes still work, and an escaped punctuation mark is a literal
+not ok 98 a near-miss refusal names the containment file by its relative name, not its contents
+# (in test file tests/status-brief.bats, line 1229)
+#   `[[ $output == *list.md* ]] || { echo "no file name: $output"; return 1; }' failed
+# no file name: status-brief: containment_dir has a line that looks like a deny line but is not one

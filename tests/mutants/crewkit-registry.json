@@ -7,6 +7,11 @@
   ],
   "mutants": [
     {
+      "name": "the registry lock is not released after a commit",
+      "old": "  _ck_reg_commit_locked \"$dir\" \"$msg\" \"$((10#$min))\"\n  rc=$?\n  ck_unlock registry\n",
+      "new": "  _ck_reg_commit_locked \"$dir\" \"$msg\" \"$((10#$min))\"\n  rc=$?\n  :\n"
+    },
+    {
       "name": "key allow-list skipped",
       "old": "if (keys != ($K | sort)) then",
       "new": "if false then"
