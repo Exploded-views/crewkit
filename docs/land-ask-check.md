@@ -23,10 +23,12 @@ For each review file:
   `verdict` appears on no other line.
 
 **Use the word `verdict` only on your verdict line.** The check is an allow-list, so it fails
-closed. The file is read with `*`, `_`, backticks and carriage returns removed. The word `verdict`
-(any case) inside an HTML comment fails the review; then every comment is removed, across lines.
-After that, every line that holds the word (any case, any suffix, such as `Verdicts`; HTML tags are
-kept while the word is looked for) must, with its HTML tags removed, read exactly:
+closed. The file is read with `*`, `_`, backticks and carriage returns removed, and one leading
+byte-order mark dropped. An HTML comment that holds the word `verdict` (any case) or a head line,
+or that is never closed, fails the review (`<!-->` and `<!--->` are empty comments, as in HTML; a
+comment opener quoted in code still counts as one). Then every comment is removed, across lines.
+After that, every line that holds the word (any case, any suffix, such as `Verdicts`) must hold no
+`<` or `>` after its leading spaces and quote markers, and must read exactly:
 
 - optional leading spaces, `>` or `-`, and an optional `Overall ` or `Final `;
 - the word, then a separator: a colon, `=`, an em or en dash, or a hyphen and a space (spaces
@@ -36,11 +38,13 @@ kept while the word is looked for) must, with its HTML tags removed, read exactl
 - optionally the head's own full 40-hex SHA, after a space (`verdict: APPROVE <sha>`);
 - nothing else.
 
-So `**Verdict:** MERGE`, `__Verdict__: MERGE`, `<b>Verdict</b>: MERGE`, `> Verdict: MERGE` and
-`Verdict — MERGE` pass. Any other line holding the word fails the review: prose (`the verdict
-rule`), a `## Verdict` heading, a table cell, a summary tag, an attribute, `Verdict: MERGE
-(rebased)` and every refusal (`Verdict: FIX: <blocking items>`, `Verdict: CHANGES REQUESTED`). A
-refusal therefore cannot hide on, before or after a line with the word.
+So `**Verdict:** MERGE`, `__Verdict__: MERGE`, `> Verdict: MERGE` and `Verdict — MERGE` pass. Any
+other line holding the word fails the review: prose (`the verdict rule`), a `## Verdict` heading
+and `## Verdict: MERGE`, a table cell, any HTML tag or other angle bracket (`<b>Verdict</b>: MERGE`,
+`Verdict: MERGE <https://example.com/x>`, `Verdict: MERGE < x >`), `Verdict: MERGE (rebased)` and
+every refusal (`Verdict: FIX: (blocking items)`, `Verdict: CHANGES REQUESTED`). Use Markdown
+emphasis, not HTML, on the verdict line. A refusal therefore cannot hide on, before or after a line
+with the word.
 
 The evidence line for a review has its file name, the first 12 hex digits of its sha256, the
 verdict text and the SHA it covers. Because the file name is printed, the base name of a `REVIEW`
@@ -157,8 +161,11 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 - A head line is read only as a plain line: `Head:` or `Reviewed head:` at its start, after spaces
   or `>`. A list item, a heading or a tag around the label is not read, and an upper-case SHA does
   not match, so such a review fails.
-- A word `verdict` written so the check cannot find it (a zero-width space or an HTML entity
-  inside it, such as `Verd&#105;ct`) hides that line from the check.
+- A word `verdict` written so the check cannot find it (a zero-width space, an HTML entity or an
+  HTML tag inside it, such as `Verd&#105;ct` or `Ver<span></span>dict`) hides that line from the
+  check.
+- Two approvals that differ only in a final `.` (`Verdict: MERGE.` beside `> Verdict: MERGE`)
+  count as two different approvals, and the review fails.
 - A refusal written with no use of the word at all (a line such as `CHANGES` with no `verdict` on
   it) is not read; the review's own verdict line is the one the check trusts.
 - A `SPEC` path that does not exist is compared by name only; its mutant count is not checked.

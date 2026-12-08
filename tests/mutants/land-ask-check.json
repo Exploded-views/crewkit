@@ -458,8 +458,8 @@
     },
     {
       "name": "verdict word matched case-sensitively",
-      "old": "    shopt -s nocasematch\n    if [[ $t =~ $strict ]]",
-      "new": "    shopt -u nocasematch\n    if [[ $t =~ $strict ]]"
+      "old": "    shopt -s nocasematch\n    if [[ $rest",
+      "new": "    shopt -u nocasematch\n    if [[ $rest"
     },
     {
       "name": "no space allowed before the separator",
@@ -483,8 +483,8 @@
     },
     {
       "name": "a line holding the word that is not strict passes",
-      "old": "      vt+=(\"$t\"); bad=1",
-      "new": "      vt+=(\"$t\")"
+      "old": "      vt+=(\"$line\"); bad=1",
+      "new": "      vt+=(\"$line\")"
     },
     {
       "name": "WITH NITS needs a space or hyphen",
@@ -512,11 +512,6 @@
       "new": "(:)[[:space:]]*((approved"
     },
     {
-      "name": "HTML tags kept on verdict lines",
-      "old": "t=$(LC_ALL=C sed -E 's/<[^>]*>//g' <<< \"$line\")",
-      "new": "t=$line"
-    },
-    {
       "name": "the word inside an HTML comment allowed",
       "old": "[[ ${com,,} == *verdict* ]] && cbad=1",
       "new": ":"
@@ -535,6 +530,41 @@
       "name": "no sha allowed on the verdict line",
       "old": "([[:space:]]+([0-9a-f]{40}))?",
       "new": "([[:space:]]+([0-9a-f]{41}))?"
+    },
+    {
+      "name": "angle brackets allowed on a verdict line",
+      "old": "[[ $rest != *[\\<\\>]* && $line =~ $strict ]]",
+      "new": "[[ $line =~ $strict ]]"
+    },
+    {
+      "name": "leading quote markers count as angle brackets",
+      "old": "rest=${line#\"${line%%[![:space:]>]*}\"}",
+      "new": "rest=$line"
+    },
+    {
+      "name": "a leading byte-order mark kept",
+      "old": "body=${body#$'\\xef\\xbb\\xbf'}",
+      "new": ":"
+    },
+    {
+      "name": "an unclosed comment hides the rest of the file",
+      "old": "else cbad=1; break; fi",
+      "new": "else com=$post post=\"\"; fi"
+    },
+    {
+      "name": "<!--> is not an empty comment",
+      "old": "if [[ $post == '>'* ]]; then com=\"\" post=${post#'>'}",
+      "new": "if false; then :"
+    },
+    {
+      "name": "<!---> is not an empty comment",
+      "old": "elif [[ $post == '->'* ]]; then com=\"\" post=${post#'->'}",
+      "new": "elif false; then :"
+    },
+    {
+      "name": "a head line inside a comment allowed",
+      "old": "[[ ${com,,} =~ $chead ]] && cbad=1",
+      "new": ":"
     }
   ]
 }
