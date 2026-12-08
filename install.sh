@@ -42,15 +42,63 @@
 #
 # Exit (docs/exit-codes.md) 0 = done (or dry run printed), 1 = a step failed, 3 = paused, needs a
 # human (bootstrap.sh's own pause, or the memsync step paused for want of bootstrap flags),
-# 64 = usage.
+# 64 = usage, 130 = interrupted (SIGINT), 143 = stopped (SIGTERM).
+# Every run that gets past its options ends with one closing line: "done: N steps run (...),
+# exit 0", "dry run: N steps planned (...), nothing changed, exit 0" (both on stdout),
+# "paused: the S step, exit 3", "paused: the S step (its bootstrap), exit 3" (bootstrap.sh's own
+# pause), "failed: the S step, exit 1", "failed: before any step, exit 1" or "interrupted: the S
+# step (SIGINT|SIGTERM), exit 130|143" (on stderr). Usage errors and --help print none. The work
+# directory is removed on every exit.
 set -Eeuo pipefail
+# on_exit: runs on every exit (the EXIT trap). It removes the work directory, then, for a run
+# that got past its options (started=1), prints the one closing line: "done" and "dry run" on
+# stdout, the rest on stderr. It never changes the exit code, so errexit and the ERR trap are off.
+on_exit() {
+  local rc=$? list='' s where
+  set +e
+  trap - ERR
+  [[ -z ${tmp:-} ]] || rm -rf "$tmp" || true
+  ((${started:-0})) || return "$rc"
+  for s in ${steps[@]+"${steps[@]}"}; do list+="${list:+, }$s"; done
+  if [[ -n ${current:-} ]]; then where="the $current step"; else where="before any step"; fi
+  case $rc in
+    0)
+      if ((yes)); then
+        echo "done: ${#steps[@]} steps run ($list), exit 0"
+      else
+        echo "dry run: ${#steps[@]} steps planned ($list), nothing changed, exit 0"
+      fi ;;
+    3)
+      if ((${bootstrap_paused:-0})); then
+        echo "paused: the ${current:-memsync} step (its bootstrap), exit 3" >&2
+      else
+        echo "paused: the ${paused[0]:-${current:-memsync}} step, exit 3" >&2
+      fi ;;
+    *)
+      if [[ -n ${sig:-} ]]; then
+        echo "interrupted: $where ($sig), exit $rc" >&2
+      else
+        echo "failed: $where, exit $rc" >&2
+      fi ;;
+  esac
+  return "$rc"
+}
+
 # Any command that fails outside a die is a failed step: exit 1, never its own code (which
-# could read as 2 "usage" or 3 "paused").
+# could read as 2 "usage" or 3 "paused"). INT and TERM exit 130 and 143 (128 plus the signal);
+# the EXIT trap then cleans up and prints the closing line.
 trap 'exit 1' ERR
+trap 'sig=SIGINT; exit 130' INT
+trap 'sig=SIGTERM; exit 143' TERM
+trap on_exit EXIT
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 yes=0
 tmp=''
+current=''
+started=0
+sig=''
+bootstrap_paused=0
 steps=()
 bootstrap_args=()
 paused=()
@@ -178,8 +226,7 @@ safe_extract() {
 
 workdir() {
   if [[ -z ${tmp:-} ]]; then
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
+    tmp=$(mktemp -d)   # on_exit removes it, whatever the exit
   fi
 }
 
@@ -353,6 +400,7 @@ step_memsync() {
   bash "$dir/scripts/bootstrap.sh" --prebuilt-dir "$dir" ${bootstrap_args[@]+"${bootstrap_args[@]}"} || rc=$?
   if ((rc == 3)); then
     echo "install.sh: bootstrap paused: it needs a human. Do what it says, then re-run." >&2
+    bootstrap_paused=1
     exit 3
   fi
   ((rc == 0)) || die "bootstrap failed (exit $rc)"
@@ -592,9 +640,14 @@ step_cli() {
   esac
 }
 
+started=1
 detect_target
 ((yes)) || echo "Dry run for $os/$arch: nothing is changed. Re-run with --yes to apply."
-for s in "${steps[@]}"; do "step_$s"; done
+for s in "${steps[@]}"; do
+  current=$s
+  "step_$s"
+done
+current=''
 if ((${#bootstrap_args[@]})) && [[ " ${steps[*]} " != *" memsync "* ]]; then
   echo "note: ${#bootstrap_args[@]} flag(s) after -- ignored: the memsync step wasn't run"
 fi

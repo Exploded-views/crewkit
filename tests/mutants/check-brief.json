@@ -1,0 +1,470 @@
+{
+  "target": "tools/check-brief.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-p",
+    "test_check_brief.py"
+  ],
+  "mutants": [
+    {
+      "name": "pkill rule not required",
+      "old": "    (\"hard-rule-missing\", \"no pkill\"),\n",
+      "new": ""
+    },
+    {
+      "name": "edit-write line loses its own rule id",
+      "old": "(\"edit-write-line-missing\", ",
+      "new": "(\"hard-rule-missing\", "
+    },
+    {
+      "name": "comment lines count",
+      "old": " and not line.lstrip().startswith(\"#\")",
+      "new": ""
+    },
+    {
+      "name": "missing sections not reported",
+      "old": "findings = [(0, \"section-missing\") for name in REQUIRED_SECTIONS if name not in names]",
+      "new": "findings = []"
+    },
+    {
+      "name": "semicolon accepted for and",
+      "old": "r\" && (?P<command>.*)\"",
+      "new": "r\" (?:&&|;) (?P<command>.*)\""
+    },
+    {
+      "name": "empty command accepted",
+      "old": "if not command:",
+      "new": "if False:"
+    },
+    {
+      "name": "command part not checked",
+      "old": "and not is_plain(command):",
+      "new": "and False:"
+    },
+    {
+      "name": "shell characters accepted in command",
+      "old": "if SHELL_CHARS.search(command):",
+      "new": "if False:"
+    },
+    {
+      "name": "second cd and directory words accepted",
+      "old": "return not (DIRECTORY_CHANGE.search(command) or DIRECTORY_CHANGE.search(unquoted))",
+      "new": "return True"
+    },
+    {
+      "name": "quoted-apart directory word accepted",
+      "old": " or DIRECTORY_CHANGE.search(unquoted))",
+      "new": ")"
+    },
+    {
+      "name": "nested shell accepted",
+      "old": "    r\"|(?<![^\\s/])(?:(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)[0-9.]*\"\n    r\"|\\$SHELL|\\$BASH)(?=\\s)(?=.*\\s-[A-Za-z]*c)\"\n",
+      "new": ""
+    },
+    {
+      "name": "dash accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "ksh accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|fish|mksh|ash|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "fish accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|ksh|mksh|ash|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "sh accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "bash accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "zsh accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "mksh accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|ksh|fish|ash|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "ash accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|ksh|fish|mksh|csh|tcsh|yash|rbash)"
+    },
+    {
+      "name": "csh accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|tcsh|yash|rbash)"
+    },
+    {
+      "name": "tcsh accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|yash|rbash)"
+    },
+    {
+      "name": "yash accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|rbash)"
+    },
+    {
+      "name": "rbash accepted as nested shell",
+      "old": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash|rbash)",
+      "new": "(?:sh|bash|zsh|dash|ksh|fish|mksh|ash|csh|tcsh|yash)"
+    },
+    {
+      "name": "shell name with a version number accepted",
+      "old": "yash|rbash)[0-9.]*",
+      "new": "yash|rbash)"
+    },
+    {
+      "name": "$SHELL accepted as nested shell",
+      "old": "|\\$SHELL|\\$BASH)",
+      "new": "|\\$BASH)"
+    },
+    {
+      "name": "$BASH accepted as nested shell",
+      "old": "|\\$SHELL|\\$BASH)",
+      "new": "|\\$SHELL)"
+    },
+    {
+      "name": "shell name need not end the word",
+      "old": "|\\$BASH)(?=\\s)",
+      "new": "|\\$BASH)"
+    },
+    {
+      "name": "shell c flag seen only on its own right after the name",
+      "old": "(?=.*\\s-[A-Za-z]*c)",
+      "new": "(?=\\s+-c)"
+    },
+    {
+      "name": "shell given by path accepted",
+      "old": "(?<![^\\s/])(?:(?:sh",
+      "new": "(?<!\\S)(?:(?:sh"
+    },
+    {
+      "name": "shell name matched inside a file name",
+      "old": "(?<![^\\s/])(?:(?:sh",
+      "new": "\\b(?:(?:sh"
+    },
+    {
+      "name": "directory flag accepted",
+      "old": "    r\"|(?<!\\S)-[A-Za-z]*C\"\n",
+      "new": ""
+    },
+    {
+      "name": "directory flag with attached value accepted",
+      "old": "r\"|(?<!\\S)-[A-Za-z]*C\"",
+      "new": "r\"|(?<!\\S)-[A-Za-z]*C(?!\\S)\""
+    },
+    {
+      "name": "directory flag matched inside a word",
+      "old": "r\"|(?<!\\S)-[A-Za-z]*C\"",
+      "new": "r\"|-[A-Za-z]*C\""
+    },
+    {
+      "name": "directory flag missed inside a flag group",
+      "old": "r\"|(?<!\\S)-[A-Za-z]*C\"",
+      "new": "r\"|(?<!\\S)-C\""
+    },
+    {
+      "name": "long option --directory accepted",
+      "old": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")",
+      "new": "(\"chdir\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")"
+    },
+    {
+      "name": "long option --chdir accepted",
+      "old": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")",
+      "new": "(\"directory\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")"
+    },
+    {
+      "name": "long option --work-tree accepted",
+      "old": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")",
+      "new": "(\"directory\", \"chdir\", \"git-dir\", \"cwd\", \"prefix\")"
+    },
+    {
+      "name": "long option --git-dir accepted",
+      "old": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")",
+      "new": "(\"directory\", \"chdir\", \"work-tree\", \"cwd\", \"prefix\")"
+    },
+    {
+      "name": "long option --cwd accepted",
+      "old": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")",
+      "new": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"prefix\")"
+    },
+    {
+      "name": "long option --prefix accepted",
+      "old": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"cwd\", \"prefix\")",
+      "new": "(\"directory\", \"chdir\", \"work-tree\", \"git-dir\", \"cwd\")"
+    },
+    {
+      "name": "shortened long option accepted",
+      "old": "range(3, len(name) + 1)",
+      "new": "range(len(name), len(name) + 1)"
+    },
+    {
+      "name": "long option cut to 3 letters accepted",
+      "old": "range(3, len(name) + 1)",
+      "new": "range(4, len(name) + 1)"
+    },
+    {
+      "name": "long option cut to 2 letters refused",
+      "old": "range(3, len(name) + 1)",
+      "new": "range(2, len(name) + 1)"
+    },
+    {
+      "name": "core.worktree setting accepted",
+      "old": "    r\"|(?i:core\\.worktree)\"\n",
+      "new": ""
+    },
+    {
+      "name": "core.worktree seen only in lower case",
+      "old": "(?i:core\\.worktree)",
+      "new": "core\\.worktree"
+    },
+    {
+      "name": "leading assignment accepted",
+      "old": "    r\"|^[A-Za-z_][A-Za-z0-9_]*\\+?=\"\n",
+      "new": ""
+    },
+    {
+      "name": "appending assignment accepted",
+      "old": "*\\+?=\"",
+      "new": "*=\""
+    },
+    {
+      "name": "assignment refused anywhere in the command",
+      "old": "r\"|^[A-Za-z_]",
+      "new": "r\"|[A-Za-z_]"
+    },
+    {
+      "name": "env -S accepted",
+      "old": "    r\"-[A-Za-z0-9]*S\"\n    r\"|--s",
+      "new": "    r\"--s"
+    },
+    {
+      "name": "env -S missed inside a flag group",
+      "old": "r\"-[A-Za-z0-9]*S\"",
+      "new": "r\"-S\""
+    },
+    {
+      "name": "env -S missed after a digit flag",
+      "old": "r\"-[A-Za-z0-9]*S\"",
+      "new": "r\"-[A-Za-z]*S\""
+    },
+    {
+      "name": "env --split-string accepted",
+      "old": "    r\"|--s(?:p[a-z-]*)?(?![\\w-])\"\n",
+      "new": ""
+    },
+    {
+      "name": "shortened env --split-string accepted",
+      "old": "--s(?:p[a-z-]*)?",
+      "new": "--split-string"
+    },
+    {
+      "name": "any option starting --s refused after env",
+      "old": "(?![\\w-])",
+      "new": ""
+    },
+    {
+      "name": "env assignment accepted",
+      "old": "    r\"|[A-Za-z_][A-Za-z0-9_]*=))\"\n",
+      "new": "    r\"))\"\n"
+    },
+    {
+      "name": "env matched inside another program name",
+      "old": "(?<![^\\s/])env",
+      "new": "env"
+    },
+    {
+      "name": "program name starting env treated as env",
+      "old": "env(?=\\s)",
+      "new": "env"
+    },
+    {
+      "name": "cd line outside TEST COMMANDS accepted",
+      "old": "if CD_LINE.match(line)",
+      "new": "if False"
+    },
+    {
+      "name": "cd line reported only under TASK",
+      "old": "if CD_LINE.match(line)",
+      "new": "if name == \"TASK\" and CD_LINE.match(line)"
+    },
+    {
+      "name": "cd reported in the middle of a line",
+      "old": "if CD_LINE.match(line)",
+      "new": "if CD_LINE.search(line)"
+    },
+    {
+      "name": "indented cd line accepted",
+      "old": "r\"\\s*cd\\s.*&&\"",
+      "new": "r\"cd\\s.*&&\""
+    },
+    {
+      "name": "cd line needs spaces around the and",
+      "old": "r\"\\s*cd\\s.*&&\"",
+      "new": "r\"\\s*cd\\s.*\\s&&\\s\""
+    },
+    {
+      "name": "program name starting cd treated as cd",
+      "old": "r\"\\s*cd\\s.*&&\"",
+      "new": "r\"\\s*cd.*&&\""
+    },
+    {
+      "name": "cd line reported without an and",
+      "old": "r\"\\s*cd\\s.*&&\"",
+      "new": "r\"\\s*cd\\s\""
+    },
+    {
+      "name": "long option seen only with an equals sign",
+      "old": "(?![^\\s=])",
+      "new": "(?==)"
+    },
+    {
+      "name": "long option matched as a prefix",
+      "old": "(?![^\\s=])",
+      "new": ""
+    },
+    {
+      "name": "command placeholder allowed without --template",
+      "old": "not (template and command == COMMAND_PLACEHOLDER)",
+      "new": "command != COMMAND_PLACEHOLDER"
+    },
+    {
+      "name": "rules count outside HARD RULES",
+      "old": "if s[0] == \"HARD RULES\"]",
+      "new": "if True]"
+    },
+    {
+      "name": "empty TEST COMMANDS section accepted",
+      "old": "findings.append((header, \"test-command-no-cd\"))",
+      "new": "pass"
+    },
+    {
+      "name": "malformed header not reported",
+      "old": "findings.append((number, \"section-header-malformed\"))",
+      "new": "pass"
+    },
+    {
+      "name": "unknown section name accepted",
+      "old": "if header and header.group(1) in KNOWN_SECTIONS:",
+      "new": "if header:"
+    },
+    {
+      "name": "TASK not a known section",
+      "old": "KNOWN_SECTIONS = REQUIRED_SECTIONS + (\"TASK\",)",
+      "new": "KNOWN_SECTIONS = REQUIRED_SECTIONS"
+    },
+    {
+      "name": "header with other delimiters accepted",
+      "old": " or looks_like_header(line)",
+      "new": ""
+    },
+    {
+      "name": "one delimiter end is enough for a lookalike",
+      "old": "squeezed[0] in DELIMITERS and squeezed[-1] in DELIMITERS",
+      "new": "(squeezed[0] in DELIMITERS or squeezed[-1] in DELIMITERS)"
+    },
+    {
+      "name": "star and underscore are not delimiters",
+      "old": "DELIMITERS = \"=-*_\"",
+      "new": "DELIMITERS = \"=-\""
+    },
+    {
+      "name": "lookalike spacing not ignored",
+      "old": "squeezed = \"\".join(line.split())",
+      "new": "squeezed = line.strip()"
+    },
+    {
+      "name": "lookalike case not ignored",
+      "old": ".upper()",
+      "new": ""
+    },
+    {
+      "name": "lookalike trailing S not ignored",
+      "old": ".removesuffix(\"S\")",
+      "new": ""
+    },
+    {
+      "name": "control characters not reported",
+      "old": "findings.append((number, \"control-char\"))",
+      "new": "pass"
+    },
+    {
+      "name": "unicode line separators accepted",
+      "old": "(\"Cc\", \"Cf\", \"Zl\", \"Zp\")",
+      "new": "(\"Cc\", \"Cf\")"
+    },
+    {
+      "name": "format characters accepted",
+      "old": "(\"Cc\", \"Cf\", \"Zl\", \"Zp\")",
+      "new": "(\"Cc\", \"Zl\", \"Zp\")"
+    },
+    {
+      "name": "every trailing CR removed",
+      "old": "line.removesuffix(\"\\r\")",
+      "new": "line.rstrip(\"\\r\")"
+    },
+    {
+      "name": "non-regular file not refused",
+      "old": "if not stat.S_ISREG(os.stat(files[0]).st_mode):",
+      "new": "if False:"
+    },
+    {
+      "name": "size cap removed",
+      "old": "if len(data) > MAX_BYTES:",
+      "new": "if False:"
+    },
+    {
+      "name": "relative cd path accepted",
+      "old": "(?P<bare>(?:/",
+      "new": "(?P<bare>(?:/?"
+    },
+    {
+      "name": "regular file accepted as cd target",
+      "old": "if not os.path.isdir(path):",
+      "new": "if not os.path.exists(path):"
+    },
+    {
+      "name": "symlink escape not checked",
+      "old": "if os.path.realpath(path) != (path.rstrip(\"/\") or \"/\"):",
+      "new": "if False:"
+    },
+    {
+      "name": "trailing slash not normalised",
+      "old": "!= (path.rstrip(\"/\") or \"/\")",
+      "new": "!= path"
+    },
+    {
+      "name": "placeholder allowed without --template",
+      "old": "return None if template else \"cd-path-missing\"",
+      "new": "return None"
+    },
+    {
+      "name": "unreadable file exits as a finding",
+      "old": "return fail(\"cannot read the brief file\")",
+      "new": "return 1"
+    },
+    {
+      "name": "brief text printed with a finding",
+      "old": "print(f\"{number}: [{rule_id}]\")",
+      "new": "print(f\"{number}: [{rule_id}] {text.splitlines()[number - 1] if number else ''}\")"
+    }
+  ]
+}

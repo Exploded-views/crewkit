@@ -1,0 +1,3 @@
+not ok a failed campaign_dir or lock_wait_seconds read stops the lander (1), not a config error or a default
+not ok lane-land stops (1) when the campaign_dir read fails, and reads no state from the default dir
+2 failing (1 each in tests/land-batch.bats and tests/lane-land.bats). Against the old code the lander carried on with an empty campaign path ("/state.json") and landed the PR; the lock_wait_seconds case in the same loop is only reached once the campaign_dir case passes.

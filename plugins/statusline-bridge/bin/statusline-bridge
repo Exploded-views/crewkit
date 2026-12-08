@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""statusline-bridge: a statusLine command that chains the existing one unchanged and keeps a local
+event log of the rate-limit windows.
+
+    statusline-bridge                 # as the statusLine command: JSON on stdin, text on stdout
+    statusline-bridge --print-install # print the settings snippet to add by hand; changes nothing
+
+Claude Code runs the statusLine command with a JSON object on stdin. When it has them, that object
+has `rate_limits`: `five_hour` and `seven_day`, each with `used_percentage` and `resets_at`. The
+bridge:
+
+  1. runs the command in CREWKIT_STATUSLINE_CHAIN (through `sh -c`, with the same stdin) and prints
+     its stdout byte for byte; its exit status and stderr never change the bridge's exit, which is 0;
+  2. appends ONE JSON line to the event log when either window differs from this hand's last
+     reading: {"ts", "hand", "account", "five_hour", "seven_day"}, a window being
+     {"used_percentage", "resets_at"} or null. Nothing else from the input is read into the log.
+
+Environment (all optional):
+  CREWKIT_STATUSLINE_CHAIN  the statusline command to keep showing (none: the bridge prints nothing)
+  CREWKIT_HAND_ID           this hand's name in the log (default unknown)
+  CREWKIT_ACCOUNT           the account label in the log (default unknown)
+  CREWKIT_STATE_DIR         the state directory (default ~/.local/state/crewkit)
+  CREWKIT_STATUSLINE_LOG    the event log (default <state dir>/rate-limits.jsonl)
+  CREWKIT_STATUSLINE_CHAIN_TIMEOUT  seconds the chained command may take before it is stopped (default 10)
+  CREWKIT_STATUSLINE_NOW    the timestamp to log, for tests (default the UTC clock)
+
+It never opens a network connection. A log directory it creates is private (0700; one already there keeps its mode), the log is 0600 and is
+never written through a symbolic link, and any failure to log is silent: a statusline must never
+break. Exit 0 always, except 64 for a usage error. The log is never rotated or capped: it grows by one line per
+change of a reading, so rotate or truncate it from outside when it matters.
+"""
+import json
+import math
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+
+
+def chain_timeout():
+    """Seconds a chained statusline may take: CREWKIT_STATUSLINE_CHAIN_TIMEOUT, default 10."""
+    try:
+        value = float(os.environ.get("CREWKIT_STATUSLINE_CHAIN_TIMEOUT", ""))
+    except ValueError:
+        return 10
+    return value if value > 0 else 10
+
+
+WINDOWS = ("five_hour", "seven_day")
+
+
+def number(value):
+    """value if it is a number (a bool is not), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None  # NaN and Infinity are not JSON; they would break every reader of the log
+    return value
+
+
+def window(raw):
+    """{"used_percentage", "resets_at"} from one rate-limit window, or None."""
+    if not isinstance(raw, dict):
+        return None
+    used = number(raw.get("used_percentage"))
+    if used is None:
+        return None
+    return {"used_percentage": used, "resets_at": number(raw.get("resets_at"))}
+
+
+def readings(data):
+    """{"five_hour": ..., "seven_day": ...} from the stdin bytes, or None when there is nothing to log."""
+    try:
+        doc = json.loads(data)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    limits = doc.get("rate_limits") if isinstance(doc, dict) else None
+    if not isinstance(limits, dict):
+        return None
+    found = {name: window(limits.get(name)) for name in WINDOWS}
+    return found if any(found.values()) else None
+
+
+def safe(text, default="unknown"):
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", text or "")
+    return cleaned or default
+
+
+def private_dir(path):
+    """Make PATH if it is missing, private (0700); a directory that is already there keeps its mode."""
+    if not os.path.isdir(path):
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        if not os.path.islink(path):
+            os.chmod(path, 0o700)
+
+
+def log_change(found):
+    hand = safe(os.environ.get("CREWKIT_HAND_ID"))
+    account = safe(os.environ.get("CREWKIT_ACCOUNT"))
+    state = os.environ.get("CREWKIT_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".local", "state", "crewkit")
+    log = os.environ.get("CREWKIT_STATUSLINE_LOG") or os.path.join(state, "rate-limits.jsonl")
+    parent = os.path.dirname(os.path.abspath(log))
+    private_dir(parent)
+    last_dir = os.path.join(parent, "statusline-bridge-last")
+    private_dir(last_dir)
+    last_path = os.path.join(last_dir, f"{hand}__{account}.json")
+    try:
+        with open(last_path) as f:
+            if json.load(f) == found:
+                return
+    except (OSError, ValueError):
+        pass
+    now = os.environ.get("CREWKIT_STATUSLINE_NOW") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    line = json.dumps({"ts": now, "hand": hand, "account": account, **found}) + "\n"
+    fd = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, line.encode())  # one write: O_APPEND keeps concurrent lines whole
+    finally:
+        os.close(fd)
+    tmp = f"{last_path}.{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(found, f)
+    os.replace(tmp, last_path)
+
+
+def chain(data):
+    command = os.environ.get("CREWKIT_STATUSLINE_CHAIN")
+    if not command:
+        return
+    try:
+        done = subprocess.run(["sh", "-c", command], input=data, stdout=subprocess.PIPE, timeout=chain_timeout())
+        sys.stdout.buffer.write(done.stdout)
+        sys.stdout.buffer.flush()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+
+
+def main(argv):
+    if argv[1:] == ["--print-install"]:
+        me = os.path.abspath(__file__)
+        print(json.dumps({"statusLine": {"type": "command", "command": shlex.quote(me)}}, indent=2))
+        print("# Add the \"statusLine\" entry above to your Claude Code settings (settings.json) by hand.")
+        print("# To keep your current statusline, set CREWKIT_STATUSLINE_CHAIN to its command, for example in the")
+        print("# \"env\" object of the same file; also set CREWKIT_HAND_ID and CREWKIT_ACCOUNT.")
+        return 0
+    if len(argv) > 1:
+        print("statusline-bridge: usage: statusline-bridge [--print-install]", file=sys.stderr)
+        return 64
+    try:
+        data = sys.stdin.buffer.read()
+    except (OSError, ValueError, AttributeError):
+        data = b""  # a closed or unreadable stdin (sys.stdin is None when fd 0 is closed)
+    chain(data)
+    try:
+        sys.stdout.flush()
+    except OSError:
+        pass  # the reader went away
+    sys.stdout = open(os.devnull, "w")  # so nothing is flushed to a closed pipe at exit
+    try:
+        found = readings(data)
+        if found:
+            log_change(found)
+    except Exception:  # noqa: BLE001 - a statusline must not break, whatever went wrong with the log
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

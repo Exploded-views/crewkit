@@ -74,14 +74,16 @@ case "$1 $2" in
     # from that run's jobs/<id>.json (its attempt; success only when every job succeeded).
     if [[ -e $STUB/runs/$s.json ]]; then
       jq --arg s "$s" '.workflow_runs |= map({head_sha: $s, status: "completed", run_attempt: 1} + .)' \
-        "$STUB/runs/$s.json" > "$STUB/runs/$s.filled"
+        "$STUB/runs/$s.json" > "$STUB/runs/$s.filled" || { echo "stub gh: jq failed in the runs filter" >&2; exit 1; }
+      ids=$(jq -r '.workflow_runs[].id' "$STUB/runs/$s.json") || { echo "stub gh: jq failed in the run ids filter" >&2; exit 1; }
       while read -r id; do
         f=$STUB/jobs/$id.json
         [[ -e $f ]] || continue
         jq --arg id "$id" --slurpfile j "$f" '.workflow_runs |= map(if (.id | tostring) == $id then
           {conclusion: (if all($j[0].jobs[]; .conclusion == "success") then "success" else "failure" end)} + . else . end)' \
-          "$STUB/runs/$s.filled" > "$STUB/runs/$s.tmp" && mv "$STUB/runs/$s.tmp" "$STUB/runs/$s.filled"
-      done < <(jq -r '.workflow_runs[].id' "$STUB/runs/$s.json")
+          "$STUB/runs/$s.filled" > "$STUB/runs/$s.tmp" || { echo "stub gh: jq failed in the jobs-fill filter" >&2; exit 1; }
+        mv "$STUB/runs/$s.tmp" "$STUB/runs/$s.filled"
+      done <<<"$ids"
       cat "$STUB/runs/$s.filled"; exit 0
     fi
     # The run and its jobs come from one poll: the jobs read below takes this poll's state.
@@ -119,8 +121,11 @@ case "$1 $2" in
     # The REST shape (user.login, created_at), from the same comments.json as pr view; pages
     # of two, as --paginate would join them.
     n=${p#*/issues/}; n=${n%%/*}
-    jq -c '[.[] | {user: {login: .author.login}, created_at: .createdAt, body: .body}] | range(0; length; 2) as $i | .[$i:$i+2]' \
-      "$STUB/pr/$n/comments.json" 2>/dev/null || echo '[]' ;;
+    # No comments.json is missing data: an empty list. A jq error in the filter is not.
+    if [[ -e $STUB/pr/$n/comments.json ]]; then
+      jq -c '[.[] | {user: {login: .author.login}, created_at: .createdAt, body: .body}] | range(0; length; 2) as $i | .[$i:$i+2]' \
+        "$STUB/pr/$n/comments.json" || { echo "stub gh: jq failed in the issue comments filter" >&2; exit 1; }
+    else echo '[]'; fi ;;
   *"/commits/"*"/status"*)
     # The combined commit status: $STUB/status/<sha>.json if a test set one, else no contexts.
     s=${p#*/commits/}; s=${s%%/status*}
@@ -133,7 +138,12 @@ case "$1 $2" in
   esac ;;
 "pr view")
   d=$STUB/pr/$3; [[ -e $d/head ]] || exit 1
-  labels=$(sed '/^$/d' "$d/labels" 2>/dev/null | jq -R '{name: .}' | jq -sc .)
+  # No labels file is missing data: no labels. A jq error in the filters is not.
+  labels='[]'
+  if [[ -e $d/labels ]]; then
+    labels=$(set -o pipefail; sed '/^$/d' "$d/labels" | jq -R '{name: .}' | jq -sc .) ||
+      { echo "stub gh: jq failed in the pr view labels filter" >&2; exit 1; }
+  fi
   mc=null; [[ ! -e $d/merge ]] || mc="{\"oid\":\"$(cat "$d/merge")\"}"
   jq -n --arg state "$(cat "$d/state")" --argjson draft "$(cat "$d/draft")" --arg head "$(cat "$d/head")" \
     --arg base "$(cat "$d/base")" --arg ref "$(cat "$d/ref")" --argjson labels "${labels:-[]}" \

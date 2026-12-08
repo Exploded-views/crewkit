@@ -12,8 +12,9 @@ It needs no admin rights and writes no org-managed settings.
 - Claude Code (`claude`) on your `PATH`.
 - `bash`, `curl`, `tar` and `sha256sum` (or `shasum` on macOS).
 - For the crew-orchestrator landers only: bash 4.4 or later (stock macOS bash is 3.2, so on a
-  Mac run `brew install bash`), plus `gh`, `git`, `jq` and `flock`. The installer itself doesn't
-  need them.
+  Mac run `brew install bash`), plus `gh`, `git`, `jq` and `flock` (on a Mac, `brew install flock`).
+  The installer itself doesn't need them. `crewkit`'s own locks (`ck_lock`) also need `flock`: they
+  exit 78 naming it when it is missing.
 - For claude-memsync: a private git repo for your memory, and the details its bootstrap asks
   for (see claude-memsync's own docs).
 
@@ -24,6 +25,12 @@ It needs no admin rights and writes no org-managed settings.
   expanded).
 - `MEMSYNC_HOST` = `<name for this machine>`: the name claude-memsync's bootstrap gives this
   machine.
+
+### Which ref to install
+
+Install from the latest release tag (`git clone --branch <tag>`; the README's quickstart clones
+`v0.1.0`) for a set of versions that was released together. Use `main` for changes
+not yet in a release, or to contribute. A clone of either works with this installer.
 
 ### Already set, for reference (no action needed)
 
@@ -208,6 +215,18 @@ between.
 | 1 | A step failed. Nothing after it ran. A failing command never leaks its own exit code. |
 | 64 | Usage error (the codes are shared by every crewkit script; see [exit-codes.md](exit-codes.md)). |
 | 3 | Paused: claude-memsync's bootstrap needs a human. Do what it says, then re-run. |
+| 130 | Interrupted (SIGINT). The work directory is removed first. |
+| 143 | Stopped (SIGTERM). The work directory is removed first. |
+
+Every run that gets past its options ends with one closing line: `done: N steps run (...), exit 0`,
+`dry run: N steps planned (...), nothing changed, exit 0`, `paused: the S step, exit 3`,
+`paused: the S step (its bootstrap), exit 3` (bootstrap.sh's own pause), `failed: the S step, exit 1`,
+`failed: before any step, exit 1` or `interrupted: the S step (SIGINT|SIGTERM), exit 130|143`. Done
+and dry run go to stdout, the others to stderr. Usage errors (64) and `--help` print none.
+
+A TERM sent to install.sh's process alone takes effect when the command it is running ends (a
+download can take minutes); Ctrl-C, or a TERM to its process group (as timeout(1) sends), stops the
+running command too, at once.
 
 ## Cloud sessions and containers
 

@@ -1,0 +1,27 @@
+# RED: tests/statusline-bridge.bats before plugins/statusline-bridge existed (all 25 fail; the GREEN round added tests for the hanging chain and the chain timeout values, and then for the review's findings: NaN, closed or huge input, a closed reader, directory and file modes)
+1..25
+not ok 1 the bridge exists and is executable
+not ok 2 the chained statusline's output is printed unchanged, byte for byte, with no trailing newline added
+not ok 3 the chained statusline gets the same stdin, byte for byte
+not ok 4 the chained statusline runs through sh -c, so it may have arguments and quotes
+not ok 5 with no chain set, nothing is printed and the exit is 0
+not ok 6 a failing chained statusline does not fail the bridge, and its output is still shown
+not ok 7 the first sighting appends one line with exactly the hand, account, two windows and a timestamp
+not ok 8 hand and account default to unknown, and a hand with odd characters is made safe
+not ok 9 an unchanged reading appends nothing; a change in any one value appends a line
+not ok 10 the last reading is kept per hand: two hands with the same numbers both log once
+not ok 11 a reading that changes and then returns to an earlier value is logged again
+not ok 12 no rate_limits, or null ones, log nothing but still chain
+not ok 13 one window alone is logged, the other as null
+not ok 14 a window with a value that is not a number is logged as null, and booleans are not numbers
+not ok 15 malformed stdin: the chained statusline still gets it, nothing is logged, the exit is 0
+not ok 16 the log line carries nothing else from the input: no paths, session, model or cost
+not ok 17 the state directory is private (0700) and the log file is 0600
+not ok 18 CREWKIT_STATUSLINE_LOG names another log file
+not ok 19 a log path that is a symbolic link is not written through; the chain still runs and the exit is 0
+not ok 20 an unwritable log directory does not break the statusline
+not ok 21 twenty bridges at once leave twenty whole JSON lines # timeout after 60s
+not ok 22 nothing reaches the network
+not ok 23 --print-install prints the settings snippet with the bridge's own path and writes nothing
+not ok 24 an unknown option is a usage error (64) and prints nothing on stdout
+not ok 25 the plugin has a manifest and a README, and is listed in the marketplace

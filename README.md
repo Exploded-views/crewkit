@@ -11,6 +11,9 @@ Practices, plugins and a checksum-verifying installer for running a crew of Clau
 on one host, with one `main` per repo and one session (the Orchestrator) coordinating the
 rest.
 
+To install it, see [Quickstart](#quickstart): clone a tagged release, look at the dry-run plan,
+then run `install.sh --yes`. The installer pins and checksums every tool it fetches.
+
 ## Nouns you need to know
 
 | Noun | What it is | Also called in these docs |
@@ -44,7 +47,8 @@ working:
   landers that refuse to merge on anything less (previews, below).
 - **The pieces around it, pinned.** [bitc](https://github.com/Exploded-views/bitc) queues heavy
   commands on a shared slot pool, claude-memsync keeps Claude Code's memory in step across
-  machines, [herdr](https://github.com/herdrdev/herdr) keeps agent sessions running in panes,
+  machines, [herdr](https://github.com/Exploded-views/herdr) (our fork of upstream
+  [herdrdev/herdr](https://github.com/herdrdev/herdr)) keeps agent sessions running in panes,
   and [rtk](https://github.com/rtk-ai/rtk) shortens command output. The installer fetches
   pinned releases of all four and verifies them before use.
 
@@ -61,6 +65,8 @@ is skipped with a note). Stock macOS bash 3.2 works.
 - `CREWKIT_DIR` = `$HOME/<directory to clone into>`: where your clone of crewkit will live,
   under your home directory (written with `$HOME`, because a `~` inside quotes isn't
   expanded). Keep it; the plugin marketplace points at it.
+- `MEMSYNC_HOST` = `<name for this machine>`: the name claude-memsync's bootstrap gives this
+  machine.
 
 #### Already set, for reference (no action needed)
 
@@ -70,14 +76,18 @@ is skipped with a note). Stock macOS bash 3.2 works.
 
 ### Steps
 
-Set your input, clone, and look at the plan:
+Set your inputs, clone, and look at the plan:
 
 ```bash
 CREWKIT_DIR="$HOME/<directory to clone into>"
 git clone --branch v0.1.0 https://github.com/Exploded-views/crewkit.git "$CREWKIT_DIR"
-crewkit_install() { "$CREWKIT_DIR/install.sh" "$@"; }
+MEMSYNC_HOST="<name for this machine>"
+BOOTSTRAP_FLAGS=(--host "$MEMSYNC_HOST")
+crewkit_install() { "$CREWKIT_DIR/install.sh" "$@" -- "${BOOTSTRAP_FLAGS[@]}"; }
 crewkit_install                                    # dry run: prints every step, changes nothing
 ```
+
+Which ref to clone is explained in [Which ref to install](docs/install.md#which-ref-to-install).
 
 Then install everything:
 
@@ -85,11 +95,14 @@ Then install everything:
 crewkit_install --yes
 ```
 
-This installs bitc, herdr, rtk, the plugins and the rules fragment, then pauses at
-claude-memsync (exit 3) and prints the command to finish it. Its bootstrap needs flags you
-choose: a name for this machine and the details of your private memory repo.
-[docs/install.md](docs/install.md) shows how to pass them after `--`. Then
-[docs/getting-started.md](docs/getting-started.md) walks through a first crew: set your values,
+claude-memsync's bootstrap needs flags for "a host name, the org, a recovery recipient and a
+token source" (install.sh's own note), and the `BOOTSTRAP_FLAGS` line above passes only the host
+name. Add the others with `BOOTSTRAP_FLAGS+=(...)` before the run, as
+[docs/install.md](docs/install.md#usage) shows. If any is missing, the bootstrap stops and says what
+it needs, either as a pause (the installer prints "install.sh: bootstrap paused: it needs a human.
+Do what it says, then re-run." and exits 3) or as a failure (exit 1). To finish, add the flags it
+names to `BOOTSTRAP_FLAGS`, then run `crewkit_install --yes --only memsync`.
+Then [docs/getting-started.md](docs/getting-started.md) walks through a first crew: set your values,
 start the Orchestrator, start a worker.
 
 To install only the plugins, without the installer, from the same clone:
@@ -110,8 +123,8 @@ Then include the rules fragment as [docs/getting-started.md](docs/getting-starte
   architecture. A download whose hash doesn't match is refused before it is unpacked or run.
 - **Two checksum sources must agree.** Where the release publishes a checksum file
   (`checksums.txt` for bitc and rtk, `SHA256SUMS` for claude-memsync), it must list the pinned
-  hash, which catches a pin copied wrong. herdr's release has none, so its pin is checked
-  against the download alone.
+  hash, which catches a pin copied wrong. The herdr fork publishes a `.sha256` file for each
+  asset, and the installer checks that the file agrees with the pin too.
 - **The binary must say it is the pin.** `bitc version --json` must report the pinned version
   with `"release":true`, and claude-memsync, herdr and rtk their pinned versions, before
   anything is replaced or the bootstrap runs.
@@ -141,7 +154,7 @@ flowchart TD
     subgraph each ["Each pinned tool"]
         pin["Read the pin: one tag,<br/>one sha256 per OS and arch"] --> dl["Download over https"]
         dl --> sha{"sha256 equals<br/>the pin?"}
-        sha -- yes --> sums{"Release checksum file<br/>lists the same hash?<br/>(none for herdr)"}
+        sha -- yes --> sums{"Release checksum file<br/>lists the same hash?<br/>(`.sha256` file for herdr)"}
         sums -- yes --> ver{"Binary reports<br/>the pinned version?"}
         ver -- yes --> inst["Install it<br/>(claude-memsync: run its bootstrap;<br/>herdr: integrations; rtk: rtk init)"]
     end
@@ -296,6 +309,7 @@ How they connect:
 |---|---|---|---|
 | **agent-practice** | Claude Code plugin: skills plus an always-on rules fragment for messaging and approvals, the Orchestrator, landing, independent review, host safety, secret-safe checks, crash recovery, herdr and bitc. | [plugins/agent-practice](plugins/agent-practice/) | Draft, installed |
 | **memory-notices** | Claude Code plugin: hooks for the shared memory index at session start and notices when a memory note changed on another machine, plus the `using-memsync` skill. Needs claude-memsync. | [plugins/memory-notices](plugins/memory-notices/) | Draft, installed |
+| **statusline-bridge** | Claude Code plugin: a `statusLine` command that chains your statusline unchanged and keeps a local event log of the rate-limit windows (five hour, seven day) Claude Code passes it. Report only; you add it to your settings by hand. | [plugins/statusline-bridge](plugins/statusline-bridge/) | Draft |
 | **claude-memsync** | Syncs Claude Code memory across machines through a private git repo. | [Exploded-views/claude-utils](https://github.com/Exploded-views/claude-utils), a fork of [MarimerLLC/claude-utils](https://github.com/MarimerLLC/claude-utils) | v0.3.0-ev.1 (pre-release), pinned |
 | **bitc** | Host slot pool runner: queues heavy commands, enforces a memory floor, optional remote providers with a spend cap. | [Exploded-views/bitc](https://github.com/Exploded-views/bitc) | v0.1.4, pinned. On macOS, local pools only. |
 | **crew-lanes** | Claude Code plugin: a worktree and branch per lane, campaign state, review verdicts, paced GitHub writes and a gated lander (`lane-land`). | [plugins/crew-lanes](plugins/crew-lanes/) | Preview, in development; not installed by `install.sh` |
@@ -311,21 +325,12 @@ each needs first.
 
 ## Status
 
-Version 0.1.0, the first tagged release (`v0.1.0`). Install from that tag or from a clone of
-`main`. [CHANGELOG.md](CHANGELOG.md) lists each release's changes.
+Version 0.1.0, the first tagged release (`v0.1.0`). [Install from that tag or from a clone of
+`main`](docs/install.md#which-ref-to-install). [CHANGELOG.md](CHANGELOG.md) lists each release's changes.
 
 ### Known gaps
 
-- **A lead pane is protected only when you go through crewkit.** A lead pane is the herdr pane
-  where a machine's main agent works. `pane-ask` refuses to type into one for every caller and
-  every agent kind, because the check is in its own code, and it now also refuses any caller
-  that isn't a machine's bridge (a guard rail, not enforcement: it is an environment check that stops accidents, not a determined caller, because a caller can claim another pane or unset the variable).
-  Across machines only a bridge prompts, and only another bridge; on one machine, sessions use
-  `SendMessage`. But an agent that runs `herdr agent prompt` against a lead pane directly isn't
-  stopped by anything yet. The planned
-  lead-pane guard is a Claude Code hook, so once it ships it will stop Claude agents only.
-  Codex, opencode and other agents stay unguarded until the guard is ported to their own hook
-  systems, which is later work. If you run those agents next to a lead, keep that in mind.
+See [SECURITY.md](SECURITY.md#known-gaps).
 
 ## Roadmap
 
@@ -335,9 +340,9 @@ What has shipped is under [Pieces](#pieces).
 
 - A `crewkit` command line for crews that span machines: `crewkit init` makes this machine the
   first node, `crewkit join` adds another, and `crewkit status` shows every node, its agents
-  and what is waiting on you. It builds on [herdr](https://github.com/herdrdev/herdr) as the
+  and what is waiting on you. It builds on [herdr](https://github.com/Exploded-views/herdr) as the
   agent runtime on each node.
-- The lead-pane guard hook from Known gaps.
+- The lead-pane guard hook from [Known gaps](SECURITY.md#known-gaps).
 - The remaining landers (merge when green, wait for a quiet release, land when ready) and a
   crew decision log.
 
@@ -352,8 +357,9 @@ What has shipped is under [Pieces](#pieces).
 crewkit, [bitc](https://github.com/Exploded-views/bitc) and
 [claude-utils](https://github.com/Exploded-views/claude-utils) (claude-memsync's home, a fork of
 [MarimerLLC/claude-utils](https://github.com/MarimerLLC/claude-utils)) are part of Exploded
-Views. A fourth project, yo-human, will be how an agent notifies, asks and escalates to its
-human. It is in design and not public yet.
+Views. A fourth project, [yo-human](https://github.com/Exploded-views/yo-human), is how an
+agent notifies, asks and escalates to its human. It is public, with macOS and Linux binaries
+on its [Releases](https://github.com/Exploded-views/yo-human/releases) page (latest v0.3.0).
 
 ## Docs
 

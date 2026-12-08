@@ -30,7 +30,7 @@ A few keys describe your machine rather than a project, and are **user-only**: t
 only from `~/.claude/crewkit.md` (layer 4), never from the environment or a project's
 `.claude/crewkit.md` or `.claude/crewkit.local.md`, so a repository or a lane's worktree can't
 widen, shrink or redirect them. `lib/settings.sh` declares them in a third list,
-`CREW_USER_ONLY` (today `nodes.*`, `registry.*`, `limits.*` and `push_gate.*`); `crew_keys`
+`CREW_USER_ONLY` (today `nodes.*`, `registry.*`, `limits.*`, `push_gate.*` and `owner_api.*`); `crew_keys`
 lists them only from the user file too, and the lint fails unless every entry is also file-only
 and names a documented key.
 
@@ -239,6 +239,20 @@ since a project must not raise what its host allows. None of them gates a merge.
 | `limits.reserve_cpu_pct` | none (computed at init) | crewkit | Headroom that must stay free for the host and its human. |
 | `limits.reserve_mem_mb` | none (computed at init) | crewkit | Headroom that must stay free for the host and its human. |
 | `limits.reserve_disk_gb` | none (computed at init) | crewkit | Headroom that must stay free for the host and its human. |
+
+### Owner API
+
+Every `owner_api.*` key is user-only, like `nodes.*`: it is read only from `~/.claude/crewkit.md`,
+since it decides where a bearer token is sent. None of them gates a merge. With `owner_api.url`
+unset there is no OWNER block, no `owner` key in `crewkit status --json` and no request, and the
+other two keys are not read. With it set, all three are checked once, before any pull: a bad one is
+one line naming the key and exit 78 (the token is never printed).
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `owner_api.url` | none | crewkit | The base URL of the crewkit-app owner API: `http://` or `https://`, a host, an optional port and path, no user, query or fragment. `crewkit status` reads `GET /api/v1/meta` and `GET /api/v1/home` under it and shows the OWNER block after the node rows ([crewkit.md](crewkit.md#status)). |
+| `owner_api.token_file` | none (required with the url) | crewkit | Absolute path (or `~/`) of the file holding the read-only bearer token: a file of yours, not empty, mode `0600` (any group or world permission bit is exit 78). The token goes only in the `Authorization` header to the url's host, never in an argument. |
+| `owner_api.walled` | none | crewkit | Codenames separated by commas (no spaces) of the clients whose effective level for this token is counts: the lower of the server's level for the client and the token's ceiling. They show `unknown` blocked, because the server has no item rows for them and `0` would be a guess. A name that no client has changes nothing. |
 
 ### Heavy lock
 

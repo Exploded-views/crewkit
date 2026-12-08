@@ -1,0 +1,16 @@
+RED for install.sh's closing line (issue 36), 2026-12-07T15:00:59Z, bats v1.14.0 on macOS, bats -f 'closing line' tests/install.bats:
+not ok 1 closing line: a dry run of every step ends with 'dry run: N steps planned (...), nothing changed, exit 0'
+not ok 2 closing line: a dry run of one step names it
+not ok 3 closing line: a real run that finishes ends with done and its steps, on stdout
+not ok 4 closing line: two steps run are named in run order
+not ok 5 closing line: a pause for want of bootstrap flags ends with 'paused: the memsync step, exit 3' on stderr
+not ok 6 closing line: bootstrap's own pause ends with 'paused: the memsync step (its bootstrap), exit 3'
+not ok 7 closing line: a failed step ends with 'failed: the <step> step, exit 1' on stderr, after die's message
+not ok 8 closing line: a step whose own command fails (not a die) ends with failed and exit 1
+not ok 9 closing line: a dry run that fails ends with failed
+not ok 10 closing line: a failure still removes the work directory (at its closing-line assert)
+ok 11 closing line: the work directory is removed after a run that finishes, a dry run and a pause (a pin: true before and after)
+not ok 12 closing line: an interrupt (INT) ends with exit 130 and says so (the status is not 130)
+not ok 13 closing line: a TERM ends with exit 143 and says so (exit 143 already, no closing line)
+ok 14 closing line: usage and --help print none (a pin)
+Found: install.sh ends a finished run and a dry run with the last step's own output, and a pause or a failure with its message only, so a log cannot tell a clean finish from a run that stopped early. On macOS, mktemp -d with no template ignores TMPDIR, so the work-directory tests use a mktemp stub that records the directory it makes.
