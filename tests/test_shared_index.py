@@ -2,8 +2,10 @@
 and file names are untrusted before they reach a session's context."""
 import builtins
 import contextlib
+import gc
 import io
 import json
+import linecache
 import os
 import pathlib
 import runpy
@@ -14,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+import warnings
 
 SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "plugins" / "memory-notices" / "bin" / "shared-index"
 
@@ -136,6 +139,16 @@ class Deadline(Tmp):
             json.loads(r.stdout)
 
 
+class _CycleLeak:
+    """A file left open and kept alive only by a reference cycle, like an earlier test's leaked fixture:
+    only the cycle collector frees it, and freeing it raises a ResourceWarning. It opens a dup of an
+    existing descriptor, so its own open is not a path the counts record."""
+
+    def __init__(self, fd):
+        self.f = open(os.dup(fd), "rb")
+        self.me = self
+
+
 class FlatReads(Tmp):
     """What the hook opens and lists depends on the shared notes only, never on how big some
     unrelated directory ($HOME, $TMPDIR) is."""
@@ -190,27 +203,46 @@ class FlatReads(Tmp):
                 audit(event, args)
 
         sys.addaudithook(hook)
-        old_env = dict(os.environ)
-        old_stdin = sys.stdin
-        old_alarm = signal.getsignal(signal.SIGALRM)
-        builtins.open = io.open = counting_open
+
+        def run_once(record):
+            # One run of the script in this process, with the audit hook recording only when record is True.
+            out.seek(0)
+            out.truncate()
+            old_env = dict(os.environ)
+            old_stdin = sys.stdin
+            old_alarm = signal.getsignal(signal.SIGALRM)
+            builtins.open = io.open = counting_open
+            try:
+                os.environ.update(env)
+                sys.stdin = io.StringIO("{}")
+                recording[0] = record
+                with contextlib.redirect_stdout(out):
+                    try:
+                        runpy.run_path(str(SCRIPT), run_name="__main__")
+                    except SystemExit:
+                        pass
+            finally:
+                recording[0] = False
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, old_alarm)
+                builtins.open, io.open = real_open, real_io_open
+                sys.stdin = old_stdin
+                os.environ.clear()
+                os.environ.update(old_env)
+
+        # Count only the script's own opens: a first unrecorded run does the interpreter's lazy imports,
+        # and the cycle collector runs before the window, never inside it, so an earlier test's leaked
+        # file cannot be finalized (and its ResourceWarning formatted, which opens a source file) mid-count.
+        run_once(False)
+        counter["bytes"] = 0
+        gc_was_enabled = gc.isenabled()
+        gc.collect()
+        gc.disable()
         try:
-            os.environ.update(env)
-            sys.stdin = io.StringIO("{}")
-            recording[0] = True
-            with contextlib.redirect_stdout(out):
-                try:
-                    runpy.run_path(str(SCRIPT), run_name="__main__")
-                except SystemExit:
-                    pass
+            run_once(True)
         finally:
-            recording[0] = False
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, old_alarm)
-            builtins.open, io.open = real_open, real_io_open
-            sys.stdin = old_stdin
-            os.environ.clear()
-            os.environ.update(old_env)
+            if gc_was_enabled:
+                gc.enable()
         self.assertIn("n0", out.getvalue())
         return counter["bytes"], sorted(set(opened) - {str(SCRIPT)}), sorted(set(listed)), str(other)
 
@@ -260,6 +292,58 @@ class FlatReads(Tmp):
             os.environ.clear()
             os.environ.update(old_env)
         self.assertLessEqual(counter["bytes"], 4096)
+
+    def test_the_counts_match_in_a_fresh_interpreter(self):
+        # The first run in a process does the interpreter's lazy imports; they are not the hook's reads.
+        r = subprocess.run([sys.executable, "-m", "unittest",
+                            "test_shared_index.FlatReads.test_reads_do_not_grow_with_an_unrelated_directory"],
+                           cwd=pathlib.Path(__file__).resolve().parent, capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+
+    def _leaky_counting(self, on_read):
+        base = self.Counting
+
+        class Leaky(base):
+            def read(inner, *a):
+                on_read()
+                return base.read(inner, *a)
+        return Leaky
+
+    def test_a_file_leaked_before_the_count_and_collected_during_it_is_not_counted(self):
+        self.measure(10)
+        clean = self.measure(10)[1]
+        src = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, src)
+        self.Counting = self._leaky_counting(gc.collect)
+        with warnings.catch_warnings():
+            warnings.simplefilter("always", ResourceWarning)
+            _CycleLeak(src)
+            linecache.clearcache()
+            got = self.measure(10)[1]
+        self.assertEqual(len(clean), len(got), got)
+
+    def test_a_file_leaked_during_the_count_is_not_collected_inside_it(self):
+        self.measure(10)
+        clean = self.measure(10)[1]
+        src = os.open(__file__, os.O_RDONLY)
+        self.addCleanup(os.close, src)
+
+        def leak():
+            linecache.clearcache()
+            _CycleLeak(src)
+            for _ in range(100):
+                [[] for _ in range(10)]
+        self.Counting = self._leaky_counting(leak)
+        old = gc.get_threshold()
+        with warnings.catch_warnings():
+            warnings.simplefilter("always", ResourceWarning)
+            gc.set_threshold(1)
+            try:
+                got = self.measure(10)[1]
+            finally:
+                gc.set_threshold(*old)
+                gc.collect()
+        self.assertEqual(len(clean), len(got), got)
 
 
 if __name__ == "__main__":
