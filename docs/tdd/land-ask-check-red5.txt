@@ -1,0 +1,2 @@
+every named mutant applies once and the mutated script parses
+1 failing of 284

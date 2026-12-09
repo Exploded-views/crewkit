@@ -1,0 +1,7 @@
+Pin for the reference matchers (issue 62), 2026-12-07T08:05:47Z, python3 -B on macOS, before the GREEN commit.
+The old regexes were taken from the main branch before this change (tests/test_no_bypass_hook.py OLD_GIT_MESSAGE_LINE and
+tests/test_export.py ClassTriggerDoesNotBacktrack.OLD) and compared with old_git_message_line and old_class_trigger in this tree:
+git: the test's own random generator with seed 20260511 and two more seeds, its word list widened with x/git, git/git, -! and -C-,
+and the empty separator: 180000 inputs, 43021 matched by the old regex, 0 mismatches.
+class: the test's 7 shapes over its code points, and 200000 random strings over #, tab, space, the letters of class in both cases,
+=, x, U+00A0, U+2003, U+000B, !, ~, U+017F and K: 205446 inputs, 24779 matched by the old regex, 0 mismatches.

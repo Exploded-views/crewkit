@@ -16,6 +16,8 @@ the codes it can return.
 | 75 | Try again later: a lock stayed busy, or a resource is starved. | Wait, then run the same command again. Never treat it as a failure of the change. |
 | 78 | Config: a required setting is missing or invalid. | Fix the settings ([settings.md](settings.md)). |
 
+A code of 128+N means the script was stopped by signal N (130 for INT, 143 for TERM).
+
 ## Landing
 
 Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
@@ -61,6 +63,16 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 1 | `doctor-watch` | A FAIL (`--doctor` exited 1 with FAIL lines); a failed notify keeps this code. |
 | 2 | `doctor-watch` | The doctor's own error: any `--doctor` exit but 0, or 1 with FAIL lines (2, a crash's 127, a signal's 137 or 143). Never read as ok. |
 | 78 | `schedule` | The gate isn't installed yet (`install --yes` first). |
+
+## Land-ask check
+
+`tools/gate/land-ask-check.sh` ([land-ask-check.md](land-ask-check.md)).
+
+| Code | Meaning |
+|---|---|
+| 0 | Every check passed; the evidence is on stdout. |
+| 1 | A review or a mutation log failed a check; `FAIL:` lines on stderr say which. |
+| 2 | Usage (a bad SHA, a missing argument, options that don't go together, `--mutants-only` not first), or a bash older than 4. |
 
 ## crewkit
 

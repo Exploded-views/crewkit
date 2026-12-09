@@ -443,7 +443,8 @@ def dev_problem(rel, text, prose=None):
             if pair == HOME_REPO and HOME_END.match(view, m.end()):
                 homes.append(m.span())
             elif pair not in PUBLIC_REPOS + OTHER_REPOS + (TEST_FIXTURE_REPOS if tests_path(rel) else ()):
-                return line_of(m, view), "links to a repo that isn't public; move it into an export:drop region"
+                return line_of(m, view), ("links to a repo that isn't public; use a placeholder pair already on OTHER_REPOS (or add one there), "
+                                                   "or move it into an export:drop region")
         for m in SLUG.finditer(view):
             if any(a <= m.start() < b for a, b in homes):
                 continue

@@ -1,0 +1,41 @@
+RED record: tests/test_shared_index.py, FlatReads, the counts of files the memory-notices hook opens.
+
+The flake: under a full `python3 -m unittest discover -s tests -p 'test_*.py'` on a shared host,
+test_reads_do_not_grow_with_an_unrelated_directory sometimes failed with "3 != 4". measure() counts every
+"open" audit event in the whole process while the hook script runs, and two things that are not the
+script's reads can land in that window:
+- lazy imports on the first run in a process (glob and pkgutil .pyc files);
+- the cycle collector finalizing a file an earlier test leaked. Its ResourceWarning imports tracemalloc
+  (and pickle, struct) and reads a source line through linecache, which are all opens.
+Scoping the audit hook to the test's own thread would not help: both happen on that thread.
+
+Three new tests, run before the fix with `python3 -m unittest test_shared_index` from tests/, three times.
+Each run: "Ran 18 tests", "FAILED (failures=3)", the three new tests, the same way every time:
+- test_the_counts_match_in_a_fresh_interpreter runs the existing count test alone in a new interpreter.
+  It failed "5 != 3": the two extra opens were the lazy imports. This is a plain, deterministic repro of
+  the flake, so no diagnostic full discover was run: the existing test alone fails every time before the
+  fix. (The module as a whole passed, because an earlier test in it had already done those imports.)
+- test_a_file_leaked_before_the_count_and_collected_during_it_is_not_counted: "3 != 8" (four .pyc files
+  imported for the warning, and the linecache read of the test file).
+- test_a_file_leaked_during_the_count_is_not_collected_inside_it: "3 != 5".
+
+The fix, in measure() only: one unrecorded warm-up run of the script, then gc.collect() and gc.disable()
+for the recorded run, with gc.enable() in finally. No path filter: every file the hook opens is still
+counted. gc.disable() stops automatic collections of reference cycles only; an object freed by reference
+counting is freed where it is dropped. After the fix the same command gave "Ran 18 tests", OK, three runs
+out of three.
+
+Whole-line mutants of the fix, the same command each:
+- the warm-up run removed: 1 failure, test_the_counts_match_in_a_fresh_interpreter. Killed.
+- gc.disable() removed: 1 failure, test_a_file_leaked_during_the_count_is_not_collected_inside_it. Killed.
+- gc.collect() removed: OK. Kept on purpose, as an equivalent mutant against the real hook: with the
+  collector disabled for the window, no automatic collection can land inside it, and the hook never calls
+  gc itself, so a leftover leak is collected after the window either way. The line drains old leaks'
+  warnings before the count, so they print before it rather than after.
+  Under test_a_file_leaked_before_the_count_and_collected_during_it_is_not_counted, which does call
+  gc.collect() inside the window, the line is redundant with the warm-up run: the warm-up's reads collect
+  the leak first. Removing both the warm-up run and gc.collect() fails that test (and the fresh-interpreter
+  test); removing either one alone does not fail it.
+
+Review follow-up: measure() now restores the collector's earlier state (gc.isenabled()) instead of always
+enabling it.

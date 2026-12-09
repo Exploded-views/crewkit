@@ -1,0 +1,9 @@
+RED for the reference matchers that replace the OLD regexes behind CodeQL's py/redos alerts in the tests (issue 62), 2026-12-07T07:59:33Z, python3 -B -m unittest on macOS:
+ERROR: test_the_known_message_lines_still_match (NameError: name 'old_git_message_line' is not defined)
+ERROR: test_the_new_pattern_matches_exactly_what_the_old_one_did (NameError: name 'old_git_message_line' is not defined)
+ERROR: test_the_old_reference_is_fast_on_an_ambiguous_run (NameError: name 'old_git_message_line' is not defined)
+ERROR: test_the_new_class_matches_exactly_what_the_old_alternation_did (NameError: name 'old_class_trigger' is not defined)
+ERROR: test_the_old_alternation_is_the_new_class_on_every_code_point (NameError: name 'OLD_CHAR' is not defined)
+ERROR: test_the_old_reference_is_fast_on_a_long_run_of_tabs (NameError: name 'old_class_trigger' is not defined)
+Ran 13 tests, FAILED (errors=6)
+Found: tests/test_no_bypass_hook.py keeps OLD_GIT_MESSAGE_LINE, whose run of option words reads a value flag with a value that starts with - in two ways, and tests/test_export.py keeps ClassTriggerDoesNotBacktrack.OLD, whose ([ \t]|[^ -~])* reads a tab in two ways. Both are oracles for "the new pattern matches what the old one did", and both backtrack exponentially. The tests now call reference matchers with no ambiguous quantifier, which do not exist yet.
