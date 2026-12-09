@@ -41,6 +41,16 @@ py_log() {
   printf '%s' "$BATS_TEST_TMPDIR/pybin"
 }
 
+# py_hang: a python3 first on PATH that sleeps 30 s, as the very process it records in $BATS_TEST_TMPDIR/hang.pid, when its
+# script is owner-api.py, and runs the real python3 otherwise; prints the directory.
+py_hang() {
+  mkdir -p "$BATS_TEST_TMPDIR/hangbin"
+  printf '#!/bin/sh\ncase "$*" in\n  *owner-api.py*) printf "%%s" "$$" > "%s"; exec sleep 30 ;;\nesac\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/hang.pid" "$(command -v python3)" > "$BATS_TEST_TMPDIR/hangbin/python3"
+  chmod +x "$BATS_TEST_TMPDIR/hangbin/python3"
+  printf '%s' "$BATS_TEST_TMPDIR/hangbin"
+}
+
 # no_bodies: nothing of a response body, no token and no title, url or id of an item is in the output or stderr.
 no_bodies() {
   local all=$output$'\n'${stderr-}
@@ -508,6 +518,33 @@ unavailable() {
   done
 }
 
+@test "a reader that hangs is stopped by its PID after 12 s: status unavailable, exit 69, the node rows printed, within 20 s, no reader left" {
+  join_homebox
+  client_spoke
+  oa_settings
+  local pb t0 pid
+  pb=$(py_hang)
+  t0=$SECONDS
+  PATH="$pb:$PATH" run --separate-stderr ck status
+  [ $((SECONDS - t0)) -lt 20 ] || { echo "took $((SECONDS - t0)) s"; return 1; }
+  unavailable "hung reader"
+  [ -s "$BATS_TEST_TMPDIR/hang.pid" ]
+  pid=$(cat "$BATS_TEST_TMPDIR/hang.pid")
+  run kill -0 "$pid"
+  [ "$status" -ne 0 ] || { echo "the reader $pid is still running"; kill "$pid"; return 1; }
+  # --json: the same bound, the document printed with owner reachable false
+  rm -f "$BATS_TEST_TMPDIR/hang.pid"
+  t0=$SECONDS
+  PATH="$pb:$PATH" run --separate-stderr ck status --json
+  [ $((SECONDS - t0)) -lt 20 ] || { echo "took $((SECONDS - t0)) s"; return 1; }
+  [ "$status" -eq 69 ]
+  jq -e '.owner == {reachable: false}' <<< "$output"
+  [ -s "$BATS_TEST_TMPDIR/hang.pid" ]
+  pid=$(cat "$BATS_TEST_TMPDIR/hang.pid")
+  run kill -0 "$pid"
+  [ "$status" -ne 0 ] || { echo "the reader $pid is still running"; kill "$pid"; return 1; }
+}
+
 # ---- settings (78) -----------------------------------------------------------------------------------
 
 # bad_setting KEY: the last "ck status" (--separate-stderr) is exit 78, one line on stderr that names KEY, nothing on
@@ -539,6 +576,30 @@ bad_setting() {
   run --separate-stderr ck status
   [ "$status" -eq 69 ]
   [ "$(grep '^OWNER' <<< "$output")" = "OWNER  status unavailable" ]
+}
+
+@test "owner_api.url with a query, a fragment or user info, or http:// to a host that is not loopback, is one line and exit 78; a refused connection and an unknown name are the failure state" {
+  join_homebox
+  client_spoke
+  user_setting "owner_api.token_file: \"$(oa_token_file)\""
+  : > "$PSTUB/ssh.log"
+  local u a
+  a=$(printf '\303\244')
+  for u in 'http://127.0.0.1:1/?a=1' 'http://127.0.0.1:1?a=1' 'http://127.0.0.1:1/#f' 'http://127.0.0.1:1#f' 'http://user@127.0.0.1:1' \
+    'http://user:@127.0.0.1:1' 'https://user:@example.invalid' 'https://user@localhost' 'http://example.invalid:8080' 'http://example.invalid' 'http://host.example.invalid:1' \
+    'http://[::1' 'http://[::1]evil.example' 'http://[::1]:80:90' 'http://127.0.0.1:99999' 'http://127.0.0.1:0' 'http://localhost:abc' 'http://localhost.:1' 'HTTP://127.0.0.1:1' 'Http://localhost:1' 'https://h%41.example' 'https://:443' 'http://127.0.0.1:1?' 'http://127.0.0.1:1#' \
+    'http://[localhost]' 'http://[LOCALHOST]:1' 'http://[127.0.0.1]:1' 'http://[127.0.0.1]' 'https://[localhost]' 'https://[127.0.0.1]:1' "https://ex${a}mple.invalid" "https://example.invalid/p${a}"; do
+    user_setting "owner_api.url: \"$u\""
+    run --separate-stderr ck status
+    bad_setting owner_api.url
+    run --separate-stderr ck status --json
+    bad_setting owner_api.url
+  done
+  for u in 'http://localhost:1' 'http://LOCALHOST:1' 'http://[::1]:1' 'http://[::1]' 'http://127.0.0.1:1' 'https://example.invalid'; do
+    user_setting "owner_api.url: \"$u\""
+    run --separate-stderr ck status
+    unavailable "$u"
+  done
 }
 
 @test "owner_api.token_file: missing, unset with a url, empty, a directory, or readable by group or world is one line and exit 78" {
