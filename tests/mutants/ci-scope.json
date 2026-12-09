@@ -1,0 +1,91 @@
+{
+  "target": "tools/ci-scope.py",
+  "suite": ["python3", "-m", "unittest", "tests.test_ci_scope"],
+  "mutants": [
+    {
+      "name": "the draft check is removed",
+      "old": "    if draft == \"true\":",
+      "new": "    if False:"
+    },
+    {
+      "name": "a pull request is given a docs scope",
+      "old": "    return \"full\", \"true\" if any(needs_install(p) for p in paths) else \"false\"",
+      "new": "    return \"docs\", \"true\" if any(needs_install(p) for p in paths) else \"false\""
+    },
+    {
+      "name": "fail-closed writes draft instead of full",
+      "old": "        scope, install = \"full\", \"true\"\n    print(",
+      "new": "        scope, install = \"draft\", \"false\"\n    print("
+    },
+    {
+      "name": "the install path list is missing install.sh",
+      "old": "MUTATE_READS = (\"install.sh\", ",
+      "new": "MUTATE_READS = ("
+    },
+    {
+      "name": "the files install.bats loads are not install paths",
+      "old": " or path in BATS_LOADS",
+      "new": ""
+    },
+    {
+      "name": "a change to ci.yml does not turn install on",
+      "old": "path == CI_WORKFLOW or ",
+      "new": ""
+    },
+    {
+      "name": "the workflow that defines the install job is another file",
+      "old": "CI_WORKFLOW = \".github/workflows/ci.yml\"",
+      "new": "CI_WORKFLOW = \".github/workflows/ci.yaml\""
+    },
+    {
+      "name": "install is always true on a full scope",
+      "old": "\"true\" if any(needs_install(p) for p in paths) else \"false\"",
+      "new": "\"true\""
+    },
+    {
+      "name": "-z parsing is replaced by line splitting",
+      "old": "    names = r.stdout.split(b\"\\0\")",
+      "new": "    names = r.stdout.split(b\"\\n\")"
+    },
+    {
+      "name": "the -z flag is dropped",
+      "old": "\"--no-renames\", \"-z\", ",
+      "new": "\"--no-renames\", "
+    },
+    {
+      "name": "renames are no longer listed as a delete and an add",
+      "old": "\"--name-only\", \"--no-renames\", ",
+      "new": "\"--name-only\", "
+    },
+    {
+      "name": "an uppercase sha is accepted",
+      "old": "SHA = re.compile(r\"[0-9a-f]{40}|[0-9a-f]{64}\")",
+      "new": "SHA = re.compile(r\"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}\")"
+    },
+    {
+      "name": "a short sha is accepted",
+      "old": "SHA = re.compile(r\"[0-9a-f]{40}|",
+      "new": "SHA = re.compile(r\"[0-9a-f]{4,40}|"
+    },
+    {
+      "name": "the sha check is removed",
+      "old": "        if not SHA.fullmatch(value):",
+      "new": "        if False:"
+    },
+    {
+      "name": "an unknown DRAFT value is accepted",
+      "old": "    if draft != \"false\":",
+      "new": "    if False:"
+    },
+    {
+      "name": "any event is treated as a pull request",
+      "old": "    if env.get(\"EVENT\") != \"pull_request\":",
+      "new": "    if False:"
+    },
+    {
+      "name": "the output file is overwritten, not appended to",
+      "old": "open(out, \"a\"",
+      "new": "open(out, \"w\""
+    }
+  ]
+}

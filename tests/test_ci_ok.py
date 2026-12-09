@@ -2,7 +2,9 @@
 
 main's ruleset requires a check named ci-ok. ci.yml's ci-ok job needs every other job, runs
 always, and passes only if every needed job's result is "success", or "skipped" for a job
-guarded off while the repo is private and only while it is (tools/ci-ok.py). The lint
+guarded off while the repo is private and only while it is, or off by the scope job's output
+(draft fails; full allows its own guarded skips; there is no docs scope, so `docs` is an unknown
+scope and fails) (tools/ci-ok.py). The lint
 fails a workflow whose ci-ok job is missing, isn't run always, or leaves a job out of its needs,
 so a new job can't skip the required check.
 """
@@ -31,9 +33,19 @@ def ci_ok(results, private=None, workflow=None):
     return subprocess.run([sys.executable, str(CI_OK)], env=env, capture_output=True, text=True)
 
 
-# toJSON(needs): each needed job by name, with its result.
+def scope_job(scope="full", install="false", result="success"):
+    """The scope job's entry in toJSON(needs)."""
+    return {"result": result, "outputs": {"scope": scope, "install": install}}
+
+
+# toJSON(needs): each needed job by name, with its result, and the scope job (a successful full
+# scope unless the test passes scope=<an entry from scope_job()>, or scope=None to leave it out).
 def needs(**results):
-    return {job: {"result": r, "outputs": {}} for job, r in results.items()}
+    out = {job: {"result": r, "outputs": {}} for job, r in results.items() if job != "scope"}
+    entry = results["scope"] if "scope" in results else scope_job()
+    if entry is not None:
+        out["scope"] = entry
+    return out
 
 
 GUARDED = """jobs:
@@ -51,11 +63,11 @@ GUARDED = """jobs:
 
 class CiOkScript(unittest.TestCase):
     def test_all_success_passes(self):
-        self.assertEqual(ci_ok(["success", "success"]).returncode, 0)
+        self.assertEqual(ci_ok(needs(lint="success", tests="success")).returncode, 0)
 
     def test_any_failure_skip_or_cancel_fails_and_is_named(self):
         for bad in ("failure", "skipped", "cancelled", ""):
-            out = ci_ok(["success", bad])
+            out = ci_ok(needs(lint="success", tests=bad))
             self.assertEqual(out.returncode, 1, bad)
             self.assertIn(bad or "''", out.stdout + out.stderr)
 
@@ -118,13 +130,14 @@ class CiOkScript(unittest.TestCase):
         self.assertEqual(ci_ok(["success", "skipped"], "true", GUARDED).returncode, 1)
 
     def test_a_needs_entry_without_a_result_fails(self):
-        self.assertEqual(ci_ok({"lint": {"outputs": {}}}, "false", GUARDED).returncode, 1)
+        self.assertEqual(ci_ok(dict(needs(lint="success"), lint={"outputs": {}}), "false", GUARDED).returncode, 1)
 
-    def test_the_real_ci_yml_lets_only_macos_and_mutants_skip_while_private(self):
+    def test_the_real_ci_yml_lets_only_macos_mutants_and_lock_race_macos_skip_while_private(self):
         real = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        jobs = dict.fromkeys(["scrub", "lint", "install-mutants", "shell", "tests", "coverage", "bash32"], "success")
-        self.assertEqual(ci_ok(needs(**jobs, mutants="skipped", macos="skipped"), "true", real).returncode, 0)
-        self.assertEqual(ci_ok(needs(**jobs, mutants="skipped", macos="skipped"), "false", real).returncode, 1)
+        jobs = dict.fromkeys(["scrub", "lint", "install-mutants", "shell", "tests", "lock-race", "coverage", "bash32"], "success")
+        private = {"mutants": "skipped", "macos": "skipped", "lock-race-macos": "skipped"}
+        self.assertEqual(ci_ok(needs(**jobs, **private), "true", real).returncode, 0)
+        self.assertEqual(ci_ok(needs(**jobs, **private), "false", real).returncode, 1)
         out = ci_ok(needs(**dict(jobs, bash32="skipped"), mutants="success", macos="success"), "true", real)
         self.assertEqual(out.returncode, 1)
         self.assertIn("bash32", out.stdout)
@@ -145,6 +158,178 @@ class CiOkScript(unittest.TestCase):
     def test_missing_variable_fails(self):
         env = {k: v for k, v in os.environ.items() if k != "RESULTS"}
         self.assertEqual(subprocess.run([sys.executable, str(CI_OK)], env=env, capture_output=True).returncode, 1)
+
+
+FULL_GUARD = "    if: ${{ needs.scope.outputs.scope == 'full' }}\n"
+INSTALL_GUARD = "    if: ${{ needs.scope.outputs.install == 'true' }}\n"
+PRIVATE_FULL_GUARD = "    if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}\n"
+
+
+def job(name, guard=""):
+    return f"  {name}:\n{guard}    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+
+
+# The shape of the real ci.yml: scrub, lint and shell always run, the rest follow the scope.
+SCOPED = "jobs:\n" + "".join([
+    job("scope"), job("scrub"), job("lint"), job("shell"), job("tests", FULL_GUARD),
+    job("install-mutants", INSTALL_GUARD), job("mutants", PRIVATE_FULL_GUARD),
+])
+# What a docs-only run used to skip; with no docs scope these skips are allowed under no scope.
+FORMER_DOCS_SKIPS = dict(tests="skipped", **{"install-mutants": "skipped"}, mutants="skipped")
+ALWAYS = dict(scrub="success", lint="success")
+
+
+class CiOkScope(unittest.TestCase):
+    """The scope job's output, read from RESULTS: draft fails, docs is unknown and fails, full allows
+    its own guarded skips."""
+
+    def test_a_draft_fails_even_when_everything_ran(self):
+        out = ci_ok(needs(**ALWAYS, tests="success", scope=scope_job("draft")), "false", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("ci-ok: draft: the full CI has not run (mark the PR ready)", out.stdout)
+
+    def test_a_draft_fails_with_the_usual_skips(self):
+        out = ci_ok(needs(**ALWAYS, shell="success", **FORMER_DOCS_SKIPS, scope=scope_job("draft", "false")), "true", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("draft", out.stdout)
+
+    def test_docs_is_an_unknown_scope_and_fails(self):
+        everything = dict(ALWAYS, shell="success", tests="success", mutants="success", **{"install-mutants": "success"})
+        for jobs in (everything, dict(ALWAYS, shell="success", **FORMER_DOCS_SKIPS), dict(ALWAYS, shell="skipped", **FORMER_DOCS_SKIPS)):
+            for private in ("true", "false"):
+                for install in ("false", "true"):
+                    out = ci_ok(needs(**jobs, scope=scope_job("docs", install)), private, SCOPED)
+                    self.assertEqual(out.returncode, 1, (jobs, private, install))
+                    self.assertIn("'docs'", out.stdout)
+
+    def test_docs_is_refused_by_the_real_ci_yml_too(self):
+        real = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+        skipped = ["tests", "kcov-image", "kcov", "coverage-py", "coverage", "bash32", "install-mutants", "mutants", "macos"]
+        base = dict.fromkeys(["scrub", "secrets", "lint", "shell"], "success")
+        for private in ("true", "false"):
+            out = ci_ok(needs(**base, **dict.fromkeys(skipped, "skipped"), scope=scope_job("docs")), private, real)
+            self.assertEqual(out.returncode, 1, out.stdout)
+            self.assertIn("'docs'", out.stdout)
+
+    def test_the_shell_job_has_no_scope_guard_in_the_real_ci_yml_and_runs_on_a_full_scope(self):
+        spec = importlib.util.spec_from_file_location("ci_ok", CI_OK)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        guards = mod.job_guards(ROOT / ".github" / "workflows" / "ci.yml")
+        self.assertNotIn("shell", guards)
+        self.assertNotIn("not-docs", guards.values())
+
+    def test_a_skipped_unguarded_shell_fails_a_full_scope(self):
+        jobs = dict(ALWAYS, shell="skipped", tests="success", mutants="success", **{"install-mutants": "success"})
+        out = ci_ok(needs(**jobs, scope=scope_job("full", "true")), "false", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("shell", out.stdout)
+
+    def test_a_not_docs_guard_is_no_longer_a_guard_that_allows_a_skip(self):
+        old = SCOPED.replace(job("shell"), job("shell", "    if: ${{ needs.scope.outputs.scope != 'docs' }}\n"))
+        jobs = dict(ALWAYS, shell="skipped", tests="success", mutants="success", **{"install-mutants": "success"})
+        out = ci_ok(needs(**jobs, scope=scope_job("full", "true")), "false", old)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("shell", out.stdout)
+
+    def test_full_passes_when_everything_succeeded(self):
+        out = ci_ok(needs(**ALWAYS, tests="success", shell="success", mutants="success",
+                          **{"install-mutants": "success"}, scope=scope_job("full", "true")), "false", SCOPED)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("full", out.stdout)
+
+    def test_full_fails_when_tests_was_skipped(self):
+        jobs = dict(ALWAYS, shell="success", mutants="success", tests="skipped", **{"install-mutants": "success"})
+        out = ci_ok(needs(**jobs, scope=scope_job("full", "true")), "true", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("tests", out.stdout)
+
+    def test_full_fails_when_shell_was_skipped(self):
+        jobs = dict(ALWAYS, shell="skipped", tests="success", mutants="success", **{"install-mutants": "success"})
+        self.assertEqual(ci_ok(needs(**jobs, scope=scope_job("full", "true")), "true", SCOPED).returncode, 1)
+
+    def test_full_passes_with_install_mutants_skipped_when_install_is_false(self):
+        jobs = dict(ALWAYS, shell="success", tests="success", mutants="skipped", **{"install-mutants": "skipped"})
+        out = ci_ok(needs(**jobs, scope=scope_job("full", "false")), "true", SCOPED)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("install-mutants", out.stdout)
+
+    def test_full_fails_with_install_mutants_skipped_when_install_is_true(self):
+        jobs = dict(ALWAYS, shell="success", tests="success", mutants="skipped", **{"install-mutants": "skipped"})
+        out = ci_ok(needs(**jobs, scope=scope_job("full", "true")), "true", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("install-mutants", out.stdout)
+
+    def test_full_fails_with_install_mutants_skipped_when_install_is_not_false(self):
+        jobs = dict(ALWAYS, shell="success", tests="success", mutants="skipped", **{"install-mutants": "skipped"})
+        for install in ("", "yes", "False", None):
+            entry = {"result": "success", "outputs": {"scope": "full"} if install is None
+                     else {"scope": "full", "install": install}}
+            self.assertEqual(ci_ok(needs(**jobs, scope=entry), "true", SCOPED).returncode, 1, install)
+
+    def test_full_lets_the_private_and_full_job_skip_only_while_private(self):
+        jobs = dict(ALWAYS, shell="success", tests="success", mutants="skipped", **{"install-mutants": "success"})
+        self.assertEqual(ci_ok(needs(**jobs, scope=scope_job("full", "true")), "true", SCOPED).returncode, 0)
+        for private in ("false", "", None):
+            out = ci_ok(needs(**jobs, scope=scope_job("full", "true")), private, SCOPED)
+            self.assertEqual(out.returncode, 1, private)
+            self.assertIn("mutants", out.stdout)
+
+    def test_a_missing_scope_fails(self):
+        out = ci_ok(needs(**ALWAYS, tests="success", scope=None), "false", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("scope", out.stdout)
+
+    def test_a_scope_that_did_not_succeed_fails(self):
+        for result in ("failure", "skipped", "cancelled", ""):
+            out = ci_ok(needs(**ALWAYS, tests="success", scope=scope_job("full", "false", result)), "false", SCOPED)
+            self.assertEqual(out.returncode, 1, result)
+            self.assertIn("scope", out.stdout)
+
+    def test_a_failed_scope_fails_whatever_it_claims(self):
+        out = ci_ok(needs(**ALWAYS, shell="success", **FORMER_DOCS_SKIPS, scope=scope_job("full", "false", "failure")),
+                    "true", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+
+    def test_an_unknown_or_empty_scope_output_fails(self):
+        for value in ("everything", "", "Full", "docs", "DOCS", "docs ", None, True, 1):
+            entry = {"result": "success", "outputs": {"scope": value, "install": "false"}}
+            out = ci_ok(needs(**ALWAYS, tests="success", scope=entry), "false", SCOPED)
+            self.assertEqual(out.returncode, 1, repr(value))
+
+    def test_a_scope_without_the_scope_output_fails(self):
+        for entry in ({"result": "success"}, {"result": "success", "outputs": {}},
+                      {"result": "success", "outputs": {"install": "false"}}, {"result": "success", "outputs": None},
+                      {"result": "success", "outputs": ["full"]}):
+            out = ci_ok(needs(**ALWAYS, tests="success", scope=entry), "false", SCOPED)
+            self.assertEqual(out.returncode, 1, entry)
+
+    def test_a_results_object_with_only_the_scope_job_fails(self):
+        self.assertEqual(ci_ok(needs(), "false", SCOPED).returncode, 1)
+
+    def test_a_plain_list_cannot_carry_the_scope_and_fails(self):
+        out = ci_ok(["success", "success", "success"], "false", SCOPED)
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("scope", out.stdout)
+
+    def test_the_pass_line_names_the_scope_and_the_skipped_jobs(self):
+        jobs = dict(ALWAYS, shell="success", tests="success", mutants="skipped", **{"install-mutants": "skipped"})
+        out = ci_ok(needs(**jobs, scope=scope_job("full", "false")), "true", SCOPED)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertRegex(out.stdout, r"scope:? full")
+        self.assertIn("skipped", out.stdout)
+
+    def test_the_real_ci_yml_full_scope_skips_only_install_and_private_jobs(self):
+        real = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+        ran = ["scrub", "secrets", "lint", "tests", "kcov-image", "kcov", "coverage-py", "coverage", "bash32", "shell"]
+        jobs = dict.fromkeys(ran, "success")
+        skips = {"install-mutants": "skipped", "mutants": "skipped", "macos": "skipped"}
+        self.assertEqual(ci_ok(needs(**jobs, **skips, scope=scope_job("full", "false")), "true", real).returncode, 0)
+        self.assertEqual(ci_ok(needs(**jobs, **skips, scope=scope_job("full", "true")), "true", real).returncode, 1)
+        self.assertEqual(ci_ok(needs(**jobs, **skips, scope=scope_job("full", "false")), "false", real).returncode, 1)
+        for name in ran:
+            out = ci_ok(needs(**dict(jobs, **{name: "skipped"}), **skips, scope=scope_job("full", "false")), "true", real)
+            self.assertEqual(out.returncode, 1, name)
 
 
 def load_lint():
