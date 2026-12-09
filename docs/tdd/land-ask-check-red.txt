@@ -1,0 +1,246 @@
+passes: Verdict: APPROVED
+passes: Verdict: APPROVED WITH NITS
+passes: Verdict: SAFE
+passes: Verdict: SAFE-WITH-NITS
+passes: Verdict: MERGE
+passes: **Verdict:** APPROVED
+passes: **Verdict**: MERGE
+passes: __Verdict:__ SAFE
+passes: verdict: approved
+passes: VERDICT: MERGE
+passes: Verdict: APPROVE
+passes: Verdict: APPROVE WITH NITS
+passes: Verdict: APPROVED WITH NITS.
+passes: Verdict: APPROVE-WITH-NITS
+passes: Verdict: MERGE!
+passes: Verdict: SAFE.
+passes: **Verdict:** MERGE
+passes: Verdict : MERGE
+fails: Verdict: CHANGES REQUESTED
+fails: Verdict: FIX: two items
+fails: Verdict: UNSAFE
+fails: Verdict: BLOCK
+fails: Verdict: NOT READY
+fails: Verdict: REJECT
+fails: Verdict: NOT APPROVE
+fails: Verdict: NOT APPROVED
+fails: Verdict: NOT SAFE
+fails: Verdict: DO NOT MERGE
+fails: Verdict: NO-MERGE
+fails: Verdict: NOT-APPROVED
+fails: Verdict: MERGE AFTER FIXES
+fails: Verdict: FIXES REQUIRED, not MERGE
+fails (refusal word after an approving word): Verdict: APPROVED, but CHANGES needed
+fails (refusal word after an approving word): Verdict: MERGE after FIX: x
+fails (refusal word after an approving word): Verdict: SAFE (BLOCKED on CI)
+fails (refusal word after an approving word): Verdict: APPROVED? no: REJECT
+fails (refusal word after an approving word): Verdict: MERGE, NOT READY
+fails (refusal word after an approving word): Verdict: SAFE but UNSAFE under load
+fails (outside the strict tail or a negation term): Verdict: APPROVE? no
+fails (outside the strict tail or a negation term): Verdict: MERGE? No: two blockers
+fails (outside the strict tail or a negation term): Verdict: SAFE? no
+fails (outside the strict tail or a negation term): Verdict: MERGE: NOT-READY
+fails (outside the strict tail or a negation term): Verdict: MERGE ON HOLD
+fails (outside the strict tail or a negation term): Verdict: APPROVED - NOT YET
+fails (outside the strict tail or a negation term): Verdict: APPROVED, no blockers
+fails (outside the strict tail or a negation term): Verdict: APPROVED WITH NITS, NO BLOCKERS
+fails (outside the strict tail or a negation term): Verdict: MERGE (never mind)
+fails (outside the strict tail or a negation term): Verdict: MERGE (DON'T)
+fails (outside the strict tail or a negation term): Verdict: MERGE (dont)
+fails (outside the strict tail or a negation term): Verdict: SAFE-ISH
+fails (outside the strict tail or a negation term): Verdict: APPROVE-ISH
+fails (outside the strict tail or a negation term): Verdict: MERGE after rebase
+fails (outside the strict tail or a negation term): Verdict: MERGE (a) (b)
+fails (outside the strict tail or a negation term): Verdict: MERGE (open
+fails (outside the strict tail or a negation term): Verdict: MERGE (ok) later
+fails (outside the strict tail or a negation term): Verdict: MERGE yet
+fails (a parenthetical is never allowed): APPROVED (nits only)
+fails (a parenthetical is never allowed): MERGE (rebased on the latest main)
+fails (a parenthetical is never allowed): APPROVED (after M1 is fixed)
+fails (a parenthetical is never allowed): MERGE (once S1 lands)
+fails (a parenthetical is never allowed): MERGE (pending the S1 test)
+fails (a parenthetical is never allowed): SAFE (until the race is addressed)
+fails (a parenthetical is never allowed): APPROVED (conditional on re-review)
+fails (a parenthetical is never allowed): MERGE (but M1 must be addressed first)
+fails (a parenthetical is never allowed): APPROVED (if CI is green)
+fails (a parenthetical is never allowed): MERGE (not yet)
+fails (a parenthetical is never allowed): MERGE (no)
+fails (a parenthetical is never allowed): MERGE (on hold)
+fails (a parenthetical is never allowed): MERGE (fix M1)
+fails (a parenthetical is never allowed): MERGE (fixes pending)
+fails (a parenthetical is never allowed): MERGE (ok?)
+fails (a parenthetical is never allowed): MERGE (not ready)
+fails (a parenthetical is never allowed): MERGE (changes needed)
+fails (a parenthetical is never allowed): MERGE (reject)
+fails (a parenthetical is never allowed): SAFE (unsafe on retry)
+fails (mid-line refusal under a quoted approval): Overall Verdict: CHANGES REQUESTED
+fails (mid-line refusal under a fenced approval): Overall Verdict: CHANGES REQUESTED
+fails (mid-line refusal under a quoted approval): Final verdict: FIX: x
+fails (mid-line refusal under a fenced approval): Final verdict: FIX: x
+fails (mid-line refusal under a quoted approval): 1. Verdict: FIX
+fails (mid-line refusal under a fenced approval): 1. Verdict: FIX
+fails (mid-line refusal under a quoted approval): | Verdict: CHANGES |
+fails (mid-line refusal under a fenced approval): | Verdict: CHANGES |
+fails (mid-line refusal under a quoted approval): **Overall** Verdict: CHANGES REQUESTED
+fails (mid-line refusal under a fenced approval): **Overall** Verdict: CHANGES REQUESTED
+fails (mid-line refusal under a quoted approval): Overall Verdict : CHANGES REQUESTED
+fails (mid-line refusal under a fenced approval): Overall Verdict : CHANGES REQUESTED
+fails (mid-line refusal under a quoted approval): Verdict : FIX: x
+fails (mid-line refusal under a fenced approval): Verdict : FIX: x
+fails (mid-line refusal under a quoted approval): Overall Verdict: BLOCK
+fails (mid-line refusal under a fenced approval): Overall Verdict: BLOCK
+a mid-line Verdict: line that differs from the approval fails
+a bold line equals its plain form (one distinct verdict)
+lines differing only in trailing blanks are one verdict
+a quoted approval and the same plain approval are one verdict
+a Verdict heading and prose above an approving line pass
+a Verdict heading above a refusing line fails
+two Verdict lines, the first refusing, fail
+two Verdict lines, the first approving then a refusal, fail (fail closed)
+two different approving Verdict lines fail (more than one distinct line)
+the same approving line twice passes
+a quoted approval above a refusing line fails (blockquote)
+a fenced template approval above a refusing line fails
+a bulleted history approval above a refusing line fails
+a refusal on the last line with no trailing newline, under a quoted approval, fails
+no Verdict: line fails
+a sha the review does not name fails
+a missing file fails (rc 1)
+the evidence line has the file name, sha256 prefix, verdict text and covers sha
+a CRLF review passes and the evidence line has no carriage return
+a CRLF refusal fails
+the evidence text drops a leading quote marker
+LAND_ASK_REVIEWS_DIR set: a bare review name resolves under it
+LAND_ASK_REVIEWS_DIR set: a bare name that is not there is no such review file
+LAND_ASK_REVIEWS_DIR unset: a bare review name is refused and the message names the variable
+LAND_ASK_REVIEWS_DIR empty: a bare review name is refused and the message names the variable
+LAND_ASK_REVIEWS_DIR unset: an existing path still works
+LAND_ASK_REVIEWS_DIR set: an existing file is read as given, not looked up under the directory
+LAND_ASK_REVIEWS_DIR set: a relative name that is a file in the working directory is read as given
+LAND_ASK_REVIEWS_DIR is read for every review: one found, one missing, fails
+bash guard: a bash older than 4 exits 2 with a message naming bash 4, before anything else runs
+bash guard: LAND_ASK_BASH_MAJOR can make the check stricter, never looser
+bash guard: the real stock bash 3.2, when there is one, exits 2 with the message
+mutants: one all log passes and the evidence line has the totals
+mutants: two slices summing to the count pass
+mutants: slices in either order pass
+mutants: a missing log fails
+mutants: a zero count (M = 0) fails
+mutants: a wrong sha fails
+mutants: a log without the header fails
+mutants: a missing slice (2/3) fails
+mutants: only one of two slices fails
+mutants: a duplicate slice fails
+mutants: slices of different N fail
+mutants: an all log beside a slice fails
+mutants: two all logs fail
+mutants: a survivor fails
+mutants: mutate's failure summary line fails
+mutants: mutate's failure summary line with a slice tag fails
+mutants: a TIMEOUT line fails
+mutants: an INVALID line fails
+mutants: a NOT APPLIED line fails
+mutants: killed mutants whose names say reported or survived pass
+mutants: a count mismatch (sum of M != C) fails
+mutants: logs with different counts fail
+mutants: rc != 0 fails
+mutants: a log with no summary and no rc line fails
+mutants: a summary whose slice differs from the header fails
+mutants: a different spec fails
+mutants: no log at all is usage (rc 2)
+mutants: no spec at all is usage (rc 2)
+no-mutants: an empty reason fails
+no-mutants: a reason without a ruling id fails
+no-mutants: a malformed ruling id fails
+no-mutants: a ruling id passes and is echoed
+mutants together with no-mutants is usage (rc 2)
+no-mutants together with mutants is usage (rc 2)
+no mutant option keeps today's output (no mutants text)
+a review failure still fails with the mutant options absent
+mutants: one good log and one missing log still fails
+mutants: a hollow log (summary, no killed lines) fails
+mutants: 2 killed lines under a summary of 3 fails
+mutants: a forged 8-digit N is a malformed header
+mutants: a 5-digit count is a malformed header
+mutants: a 7-digit M is not a summary line
+mutants: a huge N prints one missing-slice line, not one per slice
+mutants: the evidence line names each log's sha256 prefix
+mutants: a bitc trailer after the summary passes
+mutants: a stray line after the summary fails
+mutants: a killed line after the summary fails
+no-mutants: a newline in the reason fails
+no-mutants: a CR in the reason fails
+no-mutants: a tab in the reason fails
+no-mutants: an ESC in the reason fails
+no-mutants: a 300-character reason passes
+no-mutants: a 301-character reason fails
+mutants-only: one all log with no review passes
+mutants-only: two slices with no review pass
+mutants-only: a wrong sha fails
+mutants-only: a missing slice fails
+mutants-only: a SURVIVED line fails
+mutants-only: mutants rc=1 fails
+mutants-only: a different spec fails
+mutants-only: a stray line after the summary fails
+mutants-only: a bitc trailer passes
+mutants-only: SHA and one more argument, no LOG given, is usage (rc 2)
+mutants-only: combined with --mutants is usage (rc 2)
+mutants-only: --mutants among the logs is usage (rc 2)
+mutants-only: combined with --no-mutants is usage (rc 2)
+mutants-only: --no-mutants first is usage (rc 2)
+mutants-only: no LOG is usage (rc 2)
+mutants-only: no spec is usage (rc 2)
+mutants-only: nothing else is usage (rc 2)
+mutants-only: a bad sha is usage (rc 2)
+mutants-only: the output is two lines and the second is exactly the not-an-approval line
+mutants-only: no line starts with review: and none contains Verdict
+mutants-only: its output passed to normal mode as the review fails (rc 1)
+mutants-only: its output as the review beside --mutants fails (rc 1)
+a log path with a newline is refused (--mutants and --mutants-only)
+a log path with a tab is refused (--mutants and --mutants-only)
+a log path with an ESC is refused (--mutants and --mutants-only)
+a spec with a newline is refused (--mutants and --mutants-only)
+a spec with CR is refused (--mutants and --mutants-only)
+a spec with VERDICT is refused (--mutants and --mutants-only)
+a log named Verdict is refused (--mutants and --mutants-only)
+mutants-only: a review file before the spec is read as the spec and fails (rc 1)
+mutants-only output with the head sha prepended is refused by the verdict rule (rc 1)
+the same with --mutants is refused by the verdict rule (rc 1)
+mutants-only: no verdict text in any case
+timing: a log with no start line fails (one FAIL line, --mutants and --mutants-only)
+timing: a start line that is not line 2 fails (one FAIL line, --mutants and --mutants-only)
+timing: two start lines fail (one FAIL line, --mutants and --mutants-only)
+timing: a log with no end line fails (one FAIL line, --mutants and --mutants-only)
+timing: two end lines fail (one FAIL line, --mutants and --mutants-only)
+timing: an end line not immediately before the rc line fails (one FAIL line, --mutants and --mutants-only)
+timing: run_secs that is not end minus start fails (one FAIL line, --mutants and --mutants-only)
+timing: an end before the start fails (one FAIL line, --mutants and --mutants-only)
+timing: a non-digit start value fails (one FAIL line, --mutants and --mutants-only)
+timing: a non-digit end value fails (one FAIL line, --mutants and --mutants-only)
+timing: a non-digit run_secs value fails (one FAIL line, --mutants and --mutants-only)
+timing: an 11-digit start value fails (one FAIL line, --mutants and --mutants-only)
+timing: an old-format log (no start, no end) is refused (one FAIL line, --mutants and --mutants-only)
+timing: old-format slice logs are refused
+timing: a new-format log passes and the evidence line shows run 30s
+timing: each log's own run time is on the evidence line (run 10s)
+timing: each log's own run time is on the evidence line (run 40s)
+timing: a run of 0 seconds passes
+mutants-only: a new-format log passes and the evidence line shows run 30s
+mutants-only: an old-format log is refused
+timing: a bitc trailer between the summary and the end line passes
+timing: one bitc line before the start line passes
+timing: two bitc lines before the start line pass
+mutants-only: two bitc lines before the start line pass
+timing: a non-bitc line before the start line fails (one FAIL line, --mutants and --mutants-only)
+timing: a bitc line then a non-bitc line before the start line fails (one FAIL line, --mutants and --mutants-only)
+timing: a second start line after a bitc line fails (one FAIL line, --mutants and --mutants-only)
+timing: a bitc line, then a start line after the killed lines, fails (one FAIL line, --mutants and --mutants-only)
+the C1 refusal text says it is a control character or a 0x80-0x9f byte (--mutants and --mutants-only)
+a spec with a star inside verdict is refused (--mutants and --mutants-only)
+a spec with stars between every letter of verdict is refused (--mutants and --mutants-only)
+a log with a star inside verdict is refused (--mutants and --mutants-only)
+a spec with a C1 byte (0x85) is refused (--mutants and --mutants-only)
+a spec with a C1 byte (0x9f) is refused (--mutants and --mutants-only)
+a log path with a C1 byte (0x80) is refused (--mutants and --mutants-only)
+a log path with a UTF-8 C1 character (U+0085) is refused (--mutants and --mutants-only)
+245 failing of 250

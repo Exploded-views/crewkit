@@ -786,6 +786,87 @@ def check_conflict_markers():
                 err(path, f"conflict marker at line {n}; resolve the merge")
 
 
+# bin/crewkit's dispatcher: the `a|b|c)` case that sets `script=$script-$2` is the verbs that take a
+# second word (the groups); every other verb is one word, and a hyphen is never part of a typed verb.
+GROUP_LINE = re.compile(r"^[ \t]+([a-z]+(?:\|[a-z]+)*)\)[ \t]*\n(?:[^\n]*\n)?[ \t]*script=\$script-\$2", re.M)
+
+
+def check_verb_docs():
+    """Every libexec/crewkit-* script has an entry in the verb list of docs/crewkit.md (the `## Verbs`
+    section): a bullet starting with `crewkit <words>`, where the words are the script's name after
+    `crewkit-` (a group's second word after a space: crewkit-node-report is `node report`). The groups
+    are read from bin/crewkit; a hyphenated script whose first word is not a group can never be
+    reached. An entry that says "added by a later change" is for a verb with no script yet, so a
+    script with one fails."""
+    libexec, doc = ROOT / "libexec", ROOT / "docs" / "crewkit.md"
+    scripts = sorted(f for f in libexec.glob("crewkit-*") if f.is_file()) if libexec.is_dir() else []
+    if not scripts:
+        return
+    if not doc.exists():
+        err(doc, "libexec has crewkit-* scripts but docs/crewkit.md is missing")
+        return
+    dispatcher = ROOT / "bin" / "crewkit"
+    found = GROUP_LINE.search(dispatcher.read_text(encoding="utf-8")) if dispatcher.is_file() else None
+    if not found:
+        err(dispatcher, "no group line (`a|b)` before `script=$script-$2`) to read the verb groups from")
+        return
+    groups = found.group(1).split("|")
+    section = re.search(r"^## Verbs\n(.*?)(?=^## |\Z)", doc.read_text(encoding="utf-8"), re.S | re.M)
+    if not section:
+        err(doc, "no `## Verbs` list; every libexec/crewkit-* script needs an entry in it")
+        return
+    bullets = [line for line in section.group(1).splitlines() if line.startswith("- `crewkit ")]
+    for script in scripts:
+        name = script.name[len("crewkit-"):]
+        first, _, rest = name.partition("-")
+        if first in groups and rest:
+            words = f"{first} {rest}"
+        elif rest:
+            err(doc, f"libexec/{script.name} is unreachable: bin/crewkit takes a second word only after "
+                     f"{', '.join(groups)}, and a verb has no hyphen")
+            continue
+        else:
+            words = name
+        entry = re.compile(r"^- `crewkit " + re.escape(words) + r"(?:[ `]|$)")
+        lines = [line for line in bullets if entry.match(line)]
+        if not lines:
+            err(doc, f"no entry for `crewkit {words}` (libexec/{script.name}) in the verb list")
+        elif any("added by a later change" in line for line in lines):
+            err(doc, f"the entry for `crewkit {words}` says it is added by a later change, but libexec/{script.name} exists")
+
+
+# README.md and docs/install.md each define the crewkit_install function and the BOOTSTRAP_FLAGS array
+# once, the same way, so a reader who copies the quickstart gets the bootstrap flags (issue 31). Only
+# the stripped lines are compared, and never printed: a flags line can name keys.
+INSTALL_LINES = (("crewkit_install()", "defines", "crewkit_install"),
+                 ("BOOTSTRAP_FLAGS=(", "sets", "BOOTSTRAP_FLAGS"))
+
+
+def check_install_function():
+    """Each of README.md and docs/install.md has exactly one definition line (stripped text starting with
+    `crewkit_install()`) and exactly one BOOTSTRAP_FLAGS assignment (starting with `BOOTSTRAP_FLAGS=(`; an
+    append line is not one). When both files have exactly one of a kind, the two lines must be equal; a
+    difference is reported on README.md, without the lines' text."""
+    found = {}
+    for rel in ("README.md", "docs/install.md"):
+        path = ROOT / rel
+        if not path.is_file():
+            err(path, "is missing; it must define crewkit_install and BOOTSTRAP_FLAGS")
+            continue
+        stripped = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+        for prefix, verb, name in INSTALL_LINES:
+            lines = [line for line in stripped if line.startswith(prefix)]
+            if len(lines) != 1:
+                err(path, f"{verb} no {name} line; it must appear exactly once" if not lines
+                    else f"{verb} {name} {len(lines)} times; it must appear exactly once")
+            else:
+                found[(rel, name)] = "\n".join(lines)
+    for _, _, name in INSTALL_LINES:
+        mine, theirs = found.get(("README.md", name)), found.get(("docs/install.md", name))
+        if mine is not None and theirs is not None and mine != theirs:
+            err(ROOT / "README.md", f"{name} differs from docs/install.md")
+
+
 def main():
     plugin_names = {}
     for pdir in sorted((ROOT / "plugins").iterdir()):
@@ -803,6 +884,8 @@ def main():
     check_ci_ok()
     check_scrub_known_version()
     check_conflict_markers()
+    check_verb_docs()
+    check_install_function()
     check_links()
     for w in warnings:
         print(f"warning: {w}")

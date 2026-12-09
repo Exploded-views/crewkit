@@ -7,8 +7,12 @@ setup_lanes() {
   export HOME="$BATS_TEST_TMPDIR/home"
   mkdir -p "$HOME"
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
-  ORIGIN="$BATS_TEST_TMPDIR/origin.git"
-  MAIN="$BATS_TEST_TMPDIR/main"
+  # the resolved scratch path: on macOS it sits under /var, a link to /private/var, and the lane tools
+  # print resolved paths
+  local tmp
+  tmp=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+  ORIGIN="$tmp/origin.git"
+  MAIN="$tmp/main"
   git init -q --bare -b main "$ORIGIN"
   git init -q -b main "$MAIN"
   echo a > "$MAIN/a.txt"

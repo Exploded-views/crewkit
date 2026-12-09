@@ -1,0 +1,175 @@
+{
+  "target": "plugins/statusline-bridge/bin/statusline-bridge",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/statusline-bridge.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a newline is added to the chain's output",
+      "old": "sys.stdout.buffer.write(done.stdout)",
+      "new": "sys.stdout.buffer.write(done.stdout + b\"\\n\")"
+    },
+    {
+      "name": "NaN is a reading",
+      "old": "    if isinstance(value, float) and not math.isfinite(value):\n        return None",
+      "new": "    if False:\n        return None"
+    },
+    {
+      "name": "an existing directory is made 0700",
+      "old": "    if not os.path.isdir(path):\n        os.makedirs(path, mode=0o700, exist_ok=True)\n        if not os.path.islink(path):\n            os.chmod(path, 0o700)",
+      "new": "    os.makedirs(path, mode=0o700, exist_ok=True)\n    os.chmod(path, 0o700)"
+    },
+    {
+      "name": "the last-reading file is world readable",
+      "old": "os.O_NOFOLLOW, 0o600)\n    with os.fdopen",
+      "new": "os.O_NOFOLLOW, 0o644)\n    with os.fdopen"
+    },
+    {
+      "name": "a log error other than OSError breaks the statusline",
+      "old": "    except Exception:  # noqa: BLE001",
+      "new": "    except OSError:  # noqa: BLE001"
+    },
+    {
+      "name": "a closed stdin breaks the statusline",
+      "old": "    except (OSError, ValueError, AttributeError):\n        data = b\"\"",
+      "new": "    except (OSError, ValueError):\n        data = b\"\""
+    },
+    {
+      "name": "a closed reader breaks the statusline",
+      "old": "    sys.stdout = open(os.devnull, \"w\")",
+      "new": "    pass"
+    },
+    {
+      "name": "the chain's output is not printed",
+      "old": "        sys.stdout.buffer.write(done.stdout)\n",
+      "new": "        pass\n"
+    },
+    {
+      "name": "the chain gets no stdin",
+      "old": "input=data, stdout",
+      "new": "input=b\"\", stdout"
+    },
+    {
+      "name": "the chain is not run through sh",
+      "old": "[\"sh\", \"-c\", command]",
+      "new": "command.split()"
+    },
+    {
+      "name": "the chain's failure is not survived",
+      "old": "    except (OSError, ValueError, subprocess.SubprocessError):\n        pass\n\n\ndef main",
+      "new": "    except (OSError, ValueError):\n        pass\n\n\ndef main"
+    },
+    {
+      "name": "the chain timeout is ignored",
+      "old": "timeout=chain_timeout())",
+      "new": "timeout=None)"
+    },
+    {
+      "name": "a zero timeout stops every chain",
+      "old": "return value if value > 0 else 10",
+      "new": "return value"
+    },
+    {
+      "name": "a bool is a number",
+      "old": "if isinstance(value, bool) or not isinstance(value, (int, float)):",
+      "new": "if not isinstance(value, (int, float)):"
+    },
+    {
+      "name": "a window without a percentage is kept",
+      "old": "    if used is None:\n        return None\n",
+      "new": ""
+    },
+    {
+      "name": "a log line when neither window is there",
+      "old": "return found if any(found.values()) else None",
+      "new": "return found"
+    },
+    {
+      "name": "the window's reset time is dropped",
+      "old": "\"resets_at\": number(raw.get(\"resets_at\"))}",
+      "new": "\"resets_at\": None}"
+    },
+    {
+      "name": "a hand keeps odd characters",
+      "old": "cleaned = re.sub(r\"[^A-Za-z0-9._-]\", \"_\", text or \"\")",
+      "new": "cleaned = text or \"\""
+    },
+    {
+      "name": "an empty hand is not unknown",
+      "old": "return cleaned or default",
+      "new": "return cleaned"
+    },
+    {
+      "name": "the last reading is not compared",
+      "old": "            if json.load(f) == found:\n                return\n",
+      "new": "            json.load(f)\n"
+    },
+    {
+      "name": "the last reading is shared by all hands",
+      "old": "last_path = os.path.join(last_dir, f\"{hand}__{account}.json\")",
+      "new": "last_path = os.path.join(last_dir, \"last.json\")"
+    },
+    {
+      "name": "the last reading is never saved",
+      "old": "    os.replace(tmp, last_path)",
+      "new": "    os.unlink(tmp)"
+    },
+    {
+      "name": "the log is written through a link",
+      "old": "os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW",
+      "new": "os.O_WRONLY | os.O_APPEND | os.O_CREAT"
+    },
+    {
+      "name": "the log is not appended to",
+      "old": "os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW",
+      "new": "os.O_WRONLY | os.O_TRUNC | os.O_CREAT | os.O_NOFOLLOW"
+    },
+    {
+      "name": "the log is world readable",
+      "old": "os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)",
+      "new": "os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)"
+    },
+    {
+      "name": "the state directory is not private",
+      "old": "os.makedirs(path, mode=0o700, exist_ok=True)\n        if not os.path.islink(path):\n            os.chmod(path, 0o700)",
+      "new": "os.makedirs(path, mode=0o755, exist_ok=True)"
+    },
+    {
+      "name": "the timestamp override is ignored",
+      "old": "now = os.environ.get(\"CREWKIT_STATUSLINE_NOW\") or time.strftime",
+      "new": "now = time.strftime"
+    },
+    {
+      "name": "a write error breaks the statusline",
+      "old": "    except Exception:  # noqa: BLE001 - a statusline must not break, whatever went wrong with the log\n        pass",
+      "new": "    except Exception:  # noqa: BLE001\n        raise"
+    },
+    {
+      "name": "the log path override is ignored",
+      "old": "log = os.environ.get(\"CREWKIT_STATUSLINE_LOG\") or os.path.join(state, \"rate-limits.jsonl\")",
+      "new": "log = os.path.join(state, \"rate-limits.jsonl\")"
+    },
+    {
+      "name": "--print-install does not name the bridge",
+      "old": "\"command\": shlex.quote(me)}}",
+      "new": "\"command\": \"statusline-bridge\"}}"
+    },
+    {
+      "name": "an unknown option is ignored",
+      "old": "    if len(argv) > 1:\n        print(\"statusline-bridge: usage",
+      "new": "    if False:\n        print(\"statusline-bridge: usage"
+    },
+    {
+      "name": "an unknown option exits 0",
+      "old": "[--print-install]\", file=sys.stderr)\n        return 64",
+      "new": "[--print-install]\", file=sys.stderr)\n        return 0"
+    },
+    {
+      "name": "--print-install does not quote the path",
+      "old": "shlex.quote(me)}}",
+      "new": "me}}"
+    }
+  ]
+}

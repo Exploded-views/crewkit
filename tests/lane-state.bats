@@ -104,9 +104,9 @@ setup() {
 
 @test "a write goes through a temp file and a rename, never in place" {
   cp "$FIXTURE" "$STATE"
-  ino=$(stat -c %i "$STATE")
+  ino=$(stat -c %i "$STATE" 2>/dev/null || stat -f %i "$STATE")
   "$BIN/lane-state" set mergePaused true
-  [ "$(stat -c %i "$STATE")" != "$ino" ]
+  [ "$(stat -c %i "$STATE" 2>/dev/null || stat -f %i "$STATE")" != "$ino" ]
   none -q . <(ls "$CREWKIT_CAMPAIGN_DIR" | grep -v -e '^state.json$' -e '^state.lock$' -e '^lanes$')
 }
 

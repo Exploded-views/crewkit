@@ -89,6 +89,7 @@ mutants=(
   'rtk jq presence unchecked@@  command -v jq >/dev/null || die@@  true || die'
   'crew-nodes not installed@@  for p in crew-nodes agent-practice memory-notices; do@@  for p in agent-practice memory-notices; do'
   'plugins step fails without claude@@    echo "  skipped: claude (Claude Code) is not on PATH; install it, then re-run with --only plugins"
+    outcome=skipped
     return 0@@    die "claude is not on PATH"'
   'memsync pause skipped (bootstrap runs anyway)@@  if ((${#bootstrap_args[@]} == 0)); then
     echo "  $(pause_note paused)"@@  if false; then
@@ -99,7 +100,9 @@ fi'
   'dry-run pause note missing@@    ((yes)) || echo "  $(pause_note "would pause")"@@    :'
   'bare script name left unrunnable@@[[ $self == */* ]] || self=./$self@@:'
   'later steps not run after a pause@@    paused+=(memsync)
+    outcome=paused
     return 0@@    paused+=(memsync)
+    outcome=paused
     echo "install.sh: paused" >&2; exit 3'
   'pin file sourced@@  done < "$file"@@  done < "$file"; source "$file"'
   'existing crewkit overwritten@@  if [[ -e $dest || -L $dest ]]; then

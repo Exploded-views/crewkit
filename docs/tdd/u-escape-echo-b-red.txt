@@ -1,0 +1,6 @@
+RED for the u-escape lint in printf %b arguments and echo -e (issue 65), 2026-12-07T12:01:00Z, bats v1.14.0 on macOS, tests/docs.bats:
+not ok 12 the u-escape lint reports a u or U escape in a printf %b argument or an echo -e argument
+Passing before and after, as must-pass samples: ok 13 the u-escape lint passes hex bytes in %b and echo -e, %%b, echo without -e, a later -E and a literal backslash
+Found: the lint reads dollar-quoted strings and printf formats only. printf's %b expands a u or U escape in its argument, and echo -e in its arguments, by the locale the same way, so neither is seen.
+Second RED, after review, 2026-12-07T12:58:56Z: the same test with two arguments continued onto the next line by a backslash-newline (printf '%b' and echo -e, escapes on sample lines 10 and 12):
+not ok 1 the u-escape lint reports a u or U escape in a printf %b argument or an echo -e argument (lines 10 and 12 not reported: the argument reading stopped at the backslash-newline)

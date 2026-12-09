@@ -1,0 +1,5 @@
+a review argument with an ESC in its directory part is refused and not echoed
+a review argument with a newline in its directory part is refused and not echoed
+a review argument with a C1 character (U+0085) in its directory part is refused and not echoed
+a review argument with a tab in its directory part is refused and not echoed
+4 failing of 283

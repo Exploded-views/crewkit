@@ -89,7 +89,9 @@ jobs:
         spec:
           - check-watcher-settings.json
           - checks.json
+          - check-brief.json
           - bats-shards.json
+          - ci-cost-ratchet.json
           - ci-ok.json
           - coverage-py-sh.json
           - crewkit-acceptance-cli.json
@@ -135,8 +137,13 @@ jobs:
           - heavy-lock.json@1of2
           - heavy-lock.json@2of2
           - install-bitc-record.json
+          - install-closing-line.json
+          - install-closing-split.json
           - install-hooks.json
           - kcov-dockerfile.json
+          - land-ask-check.json@1of3
+          - land-ask-check.json@2of3
+          - land-ask-check.json@3of3
           - land-batch-merge.json
           - land-batch.json
           - landing-lib-ci.json
@@ -159,6 +166,8 @@ jobs:
           - lint-ci-ok.json
           - lint-conflicts.json
           - lint-mutant-matrix.json
+          - lint-install-function.json
+          - lint-verb-docs.json
           - memory-notices.json
           - memory-notices-shared-index.json
           - memory-notices-time-scale.json
@@ -179,7 +188,8 @@ jobs:
           - mutate.json@2of2
           - no-bypass-hook.json
           - pane-ask-settings.json
-          - pane-ask.json
+          - pane-ask.json@1of2
+          - pane-ask.json@2of2
           - public-watch.json
           - push-gate-2.json
           - push-gate-3.json
@@ -200,6 +210,7 @@ jobs:
           - status-brief.json@1of2
           - status-brief.json@2of2
           - status-brief-api.json
+          - statusline-bridge.json
           - stub-jq-loud.json
           - stub-jq-loud-gh.json
           - stub-jq-loud-stub-gh.json
