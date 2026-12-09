@@ -434,11 +434,10 @@ totals 4` shows each shard's seconds.
 
 Shard 1 also does work that is not a bats file: in the `tests` job the Python unit tests and
 `tools/perf.py`, in the coverage.py run the Python unit tests under coverage. `tests/shard-extra.json` holds
-that time, in seconds, for each job (`{"tests": {"1": 150}, "coverage-py": {"1": 650}}`), and
+that time, in seconds, for each job (`{"tests": {"1": 150}, "coverage-py": {"1": 350}}`), and
 `tests/run.sh --shard` and `tools/coverage-py.sh --shard` start that shard with it (`--extra K=SECONDS` of
 `tools/bats-shards.py`), so the bats files go to the other shards until the totals are even. When the extra is
-longer than an even share, the shard gets no bats files and only does its extra work (the coverage.py
-shard 1 today: its 650 is above an even share, so `tools/coverage-py.sh --shard 1/4` runs no bats files). For
+longer than an even share, the shard gets no bats files and only does its extra work. For
 `tests/run.sh --shard`, an empty shard passes, runs nothing and says so only when that shard has a row in the
 table; any other empty shard is exit 64. A shard that other jobs use without extra work (the kcov shards)
 passes none.
@@ -446,7 +445,7 @@ passes none.
 After its suites pass, `tools/coverage-py.sh` prints each bats file's seconds under coverage, slowest first,
 and their total (from the junit report bats writes into a `junit/` directory under `.cache/coverage-py/`).
 Coverage slows some files much more than others, so these are the numbers to use when balancing the
-coverage.py shards; the split still goes by `tests/bats-times.json`. A shard with no bats files prints none,
+coverage.py shards; the split goes by `tests/bats-times-coverage-py.json`, which holds them. A shard with no bats files prints none,
 and a report that can't be read is said in one line and fails nothing.
 
 To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
@@ -472,15 +471,20 @@ overhead = mean(420 - 377, 426 - 377, 414 - 377) = 43 and extra = (240 - 43 - 0)
 150 was chosen. (With r left at 1 the formula would have given 240 - 141 = 99, the wrong way.) Refresh it again
 from the next run with the formula above.
 
-The `coverage-py` value is in seconds of the coverage run, but the planner adds it to the table's plain bats
-seconds, and under coverage the bats files run slower (about 1.7 times in the first run: the other three shards
-took a mean of 7.0 minutes, of which about a minute was setup, for 209 table seconds each). To use the formula
-for coverage.py, take the bats part of D1 to be `ratio * bats1`, and divide the result by that ratio to get table
-seconds. This does not matter while the value, in table seconds (650 / 1.7 is about 380), is above the even
-share (the table's total plus the extra, over 4: about 300): shard 1 then gets no bats files whichever way it is
-counted, and the extra only needs to stay above that. Convert it before refreshing if the unit tests become
-fast enough that this stops being true. `python3 tools/bats-shards.py check` validates the file, and `totals 4
---extra 1=SECONDS` shows the split.
+The coverage.py shards are split by their own table, `tests/bats-times-coverage-py.json`: each bats file's
+seconds under coverage.py as measured on CI (the per-file lines `tools/coverage-py.sh` prints), which are far
+from the plain seconds (coverage slows some files by 0.7 to 29 times). `tests/run.sh --shard` and the hosted
+tests job keep using `tests/bats-times.json`. `python3 tools/bats-shards.py check` checks every
+`tests/bats-times*.json` against `tests/*.bats`, so a new bats file needs an entry in both, and
+`--times FILE` of `tools/bats-shards.py` reads one of them. The `coverage-py` row of `tests/shard-extra.json` is in
+the same seconds as its table, so the formula above needs no conversion for it: it is 350, the unit tests' time
+in the coverage.py shard 1 step (248 to 349 s measured). `python3 tools/bats-shards.py check` validates the
+file, and `totals 4 --times tests/bats-times-coverage-py.json --extra 1=SECONDS` shows the split.
+
+A coverage.py shard's step stops at 27 minutes (`timeout-minutes: 27`; the job keeps 30). A job cancelled at its
+own limit keeps no log, so the step stops first and an `if: always()` step uploads the shard's `bats.log` as
+`coverage-py-log-K` (one line per test, with each test's duration because `tools/coverage-py.sh` passes
+`--timing` to bats), even when the shard fails or times out.
 
 The kcov shards need the derived image (git, jq, procps, openssh-client), built from a dated Debian
 snapshot, which has timed out and stalled. So the recipe gives apt retries and timeouts, the hosted job
@@ -492,7 +496,7 @@ stale shard, or shards whose suites together are not `tests/*.bats` minus `docs.
 
 The Python coverage run can be split across machines when one job would outrun a slot's time cap.
 Run `tools/coverage-py.sh --shard K/N` for each K in 1..N (N at most 16), each with
-`COVERAGE_VENV` set; shard K runs its share of `tests/*.bats`, split by measured file time (`tools/bats-shards.py` and the table `tests/bats-times.json`, the same split that `tests/run.sh --shard K/N` and the hosted bats job use),
+`COVERAGE_VENV` set; shard K runs its share of `tests/*.bats`, split by measured file time (`tools/bats-shards.py` and the table `tests/bats-times-coverage-py.json`, seconds under coverage.py; `tests/run.sh --shard K/N` and the hosted bats job split by `tests/bats-times.json`),
 and shard 1 also runs the Python unit tests. Each writes `.cache/coverage-py/shard-K/` (data, logs,
 and a `done` marker on success) and no report. Gather all N directories into one checkout, then run
 `tools/coverage-py.sh --combine N`: it refuses (exit 1) a missing or unfinished shard, a shard from

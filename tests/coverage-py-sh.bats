@@ -83,6 +83,7 @@ shard_repo() { # shard_repo [NAMES...]: a repo with the script's files and these
   done
   # equal weights: the planner then deals the sorted files out in turn
   printf '%s}\n' "$json" > "$R/tests/bats-times.json"
+  cp "$R/tests/bats-times.json" "$R/tests/bats-times-coverage-py.json"
   # the pinned-bats fetcher, replaced by a stub that records its arguments in the shard's directory
   cat > "$R/tools/get-bats.sh" <<'SH'
 #!/usr/bin/env bash
@@ -96,6 +97,7 @@ d=$(dirname "$COVERAGE_PROCESS_START")
 # The report flags go to bats.flags; everything else, files included, to bats.args.
 while (($#)); do
   case $1 in
+    --timing) printf '%s\n' "$1" >> "$d/bats.flags"; shift ;;
     --report-formatter) printf '%s %s\n' "$1" "$2" >> "$d/bats.flags"; shift 2 ;;
     --output)
       printf '%s %s\n' "$1" "$2" >> "$d/bats.flags"
@@ -184,9 +186,22 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
   [ "$(sed -n 3p <<<"$all")" = "c.bats f.bats " ]
 }
 
-@test "the shards come from tools/bats-shards.py: a heavy file in tests/bats-times.json has a shard to itself" {
+@test "a shard splits by tests/bats-times-coverage-py.json, not the plain table" {
   setup_shards a b c d
   printf '{"a.bats": 100, "b.bats": 1, "c.bats": 1, "d.bats": 1}\n' > "$R/tests/bats-times.json"
+  printf '{"a.bats": 1, "b.bats": 1, "c.bats": 1, "d.bats": 100}\n' > "$R/tests/bats-times-coverage-py.json"
+  commit_all "times"
+  shard --shard 1/2
+  [ "$status" -eq 0 ]
+  [ "$(cat "$R/.cache/coverage-py/shard-1/bats.args")" = "d.bats" ]
+  shard --shard 2/2
+  [ "$status" -eq 0 ]
+  [ "$(tr '\n' ' ' < "$R/.cache/coverage-py/shard-2/bats.args")" = "a.bats b.bats c.bats " ]
+}
+
+@test "the shards come from tools/bats-shards.py: a heavy file in tests/bats-times-coverage-py.json has a shard to itself" {
+  setup_shards a b c d
+  printf '{"a.bats": 100, "b.bats": 1, "c.bats": 1, "d.bats": 1}\n' > "$R/tests/bats-times-coverage-py.json"
   commit_all "times"
   shard --shard 1/2
   [ "$status" -eq 0 ]
@@ -221,6 +236,7 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
 @test "a shard counts the table's coverage.py extra (the unit tests in shard 1), and not the tests job's" {
   setup_shards a b c d e
   printf '{"a.bats": 60, "b.bats": 50, "c.bats": 40, "d.bats": 30, "e.bats": 20}\n' > "$R/tests/bats-times.json"
+  cp "$R/tests/bats-times.json" "$R/tests/bats-times-coverage-py.json"
   printf '{"tests": {"2": 500}, "coverage-py": {"1": 60}}\n' > "$R/tests/shard-extra.json"
   commit_all "times and extra"
   shard --shard 1/2
@@ -234,6 +250,7 @@ setup_shards() { shard_repo "$@"; fake_coverage_python; }
 @test "a shard with no extra table splits by the bats times alone" {
   setup_shards a b c d e
   printf '{"a.bats": 60, "b.bats": 50, "c.bats": 40, "d.bats": 30, "e.bats": 20}\n' > "$R/tests/bats-times.json"
+  cp "$R/tests/bats-times.json" "$R/tests/bats-times-coverage-py.json"
   commit_all "times"
   shard --shard 1/2
   [ "$status" -eq 0 ]
@@ -560,11 +577,12 @@ junit() {
   export FAKE_JUNIT="$BATS_TEST_TMPDIR/junit.xml"
 }
 
-@test "a shard asks bats for a junit report in its own directory" {
+@test "a shard asks bats for test timings and a junit report in its own directory" {
   setup_shards a b
   shard --shard 2/2
   [ "$status" -eq 0 ]
-  [ "$(cat "$R/.cache/coverage-py/shard-2/bats.flags")" = "--report-formatter junit
+  [ "$(cat "$R/.cache/coverage-py/shard-2/bats.flags")" = "--timing
+--report-formatter junit
 --output $R/.cache/coverage-py/shard-2/junit" ]
 }
 

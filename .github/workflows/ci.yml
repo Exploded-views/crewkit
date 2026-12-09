@@ -446,7 +446,10 @@ jobs:
 
   coverage-py:
     # coverage.py over the plugins' Python tools in 4 groups: `tools/coverage-py.sh --shard K/4`
-    # runs the bats files tools/bats-shards.py gives it (and the Python unit tests, in shard 1).
+    # runs the bats files tools/bats-shards.py gives it (and the Python unit tests, in shard 1), split by
+    # tests/bats-times-coverage-py.json (seconds under coverage.py). A job cancelled at its own limit keeps
+    # no log, so the "this shard" step stops at 27 minutes, and its bats.log (one line per test, with
+    # each test's duration from --timing) is uploaded by the always() step after the shard's data.
     name: coverage.py shard ${{ matrix.shard }}/4
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -467,6 +470,7 @@ jobs:
           "$RUNNER_TEMP/coverage-venv/bin/pip" install --quiet --require-hashes --only-binary :all: \
             -r tools/requirements-coverage.txt
       - name: this shard
+        timeout-minutes: 27
         env:
           COVERAGE_VENV: ${{ runner.temp }}/coverage-venv
         run: tools/coverage-py.sh --shard "${{ matrix.shard }}/4"
@@ -476,6 +480,14 @@ jobs:
           path: .cache/coverage-py/shard-${{ matrix.shard }}
           include-hidden-files: true
           if-no-files-found: error
+          retention-days: 3
+      - name: this shard's bats log, kept even when the shard fails or hits its time limit
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage-py-log-${{ matrix.shard }}
+          path: .cache/coverage-py/shard-${{ matrix.shard }}/bats.log
+          if-no-files-found: ignore
           retention-days: 3
 
   coverage:

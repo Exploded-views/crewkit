@@ -25,6 +25,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Fixed
 
+- The coverage.py shards are split by their own measured table, `tests/bats-times-coverage-py.json` (seconds under coverage, read with the new `--times FILE` of `tools/bats-shards.py`, which `check` now applies to every `tests/bats-times*.json`), and the coverage-py extra in `tests/shard-extra.json` is 350 s. A coverage.py shard step stops at 27 minutes, so its per-test `bats.log` (bats now runs with `--timing`) is uploaded as `coverage-py-log-K` even when the shard times out. The old split put about 860-880 s of bats on shards 3 and 4 against 343 planned, which does not by itself account for a cancellation at 30 minutes; what else held shard 4 is not confirmed, and the kept log is there to show it (issue 59).
 - The README quickstart now defines the same `crewkit_install` as `docs/install.md`, passing the bootstrap flags, and says what to do when the claude-memsync bootstrap pauses; `docs/install.md` says which ref to install; a lint keeps the two definitions the same (issue 31).
 - The u-escape lint in `tests/docs.bats` also reads the arguments of a `printf` whose format has `%b`, and of `echo -e`, which expand a `\u` or `\U` escape by the locale too (issue 65).
 - The u-escape lint in `tests/docs.bats` also reads `tests/*.bash` and `tools/*.sh`, and a `printf` format, where a `\u` or `\U` escape depends on the locale the same way as in a `$'…'` string (issue 3).
