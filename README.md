@@ -371,6 +371,7 @@ on its [Releases](https://github.com/Exploded-views/yo-human/releases) page (lat
 | [docs/settings.md](docs/settings.md) | Every setting every crewkit script reads, and where it may be set. |
 | [docs/exit-codes.md](docs/exit-codes.md) | One exit-code table for every crewkit script. |
 | [docs/review-verdicts.md](docs/review-verdicts.md) | What counts as an independent verdict, and the rules a lander applies. |
+| [docs/land-ask-check.md](docs/land-ask-check.md) | The check to run before a land ask: strict review verdicts for a head SHA, and optional mutation-run evidence. |
 | [docs/campaign-state.md](docs/campaign-state.md) | The lanes' shared state file and its schema. |
 | [docs/slips.md](docs/slips.md) | Why a repeated mistake gets an enforced check, not a note. |
 | [docs/testing.md](docs/testing.md) | The test suites, mutation checks, coverage floors and performance budgets. |

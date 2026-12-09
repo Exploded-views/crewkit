@@ -25,6 +25,8 @@
   "herdr-stub.bats": 1,
   "install-hooks.bats": 1,
   "install.bats": 18,
+  "land-ask-check-spec.bats": 2,
+  "land-ask-check.bats": 40,
   "land-batch.bats": 78,
   "landing-lib.bats": 1,
   "lane-hygiene.bats": 2,

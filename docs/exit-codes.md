@@ -64,6 +64,16 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 2 | `doctor-watch` | The doctor's own error: any `--doctor` exit but 0, or 1 with FAIL lines (2, a crash's 127, a signal's 137 or 143). Never read as ok. |
 | 78 | `schedule` | The gate isn't installed yet (`install --yes` first). |
 
+## Land-ask check
+
+`tools/gate/land-ask-check.sh` ([land-ask-check.md](land-ask-check.md)).
+
+| Code | Meaning |
+|---|---|
+| 0 | Every check passed; the evidence is on stdout. |
+| 1 | A review or a mutation log failed a check; `FAIL:` lines on stderr say which. |
+| 2 | Usage (a bad SHA, a missing argument, options that don't go together, `--mutants-only` not first), or a bash older than 4. |
+
 ## crewkit
 
 The `crewkit` command and its verbs ([crewkit.md](crewkit.md)). A verb that changes state is a dry
