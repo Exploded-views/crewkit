@@ -1420,13 +1420,13 @@ all_releases() {
   [ "$status" -eq 0 ]
   local re='^dry run: [0-9]+ steps planned \(.*\), nothing changed, exit 0$'
   [[ ${lines[${#lines[@]}-1]} =~ $re ]]
-  [[ ${lines[${#lines[@]}-1]} == *"(bitc, gitleaks, memsync, herdr, rtk, plugins, cli)"* ]]
+  [ "${lines[${#lines[@]}-1]}" = "dry run: 7 steps planned (3 to install: memsync, plugins, cli; 4 skipped: bitc, gitleaks, herdr, rtk), nothing changed, exit 0" ]
 }
 
 @test "closing line: a dry run of one step names it" {
   run_install --only cli
   [ "$status" -eq 0 ]
-  [ "${lines[${#lines[@]}-1]}" = "dry run: 1 steps planned (cli), nothing changed, exit 0" ]
+  [ "${lines[${#lines[@]}-1]}" = "dry run: 1 steps planned (1 to install: cli), nothing changed, exit 0" ]
 }
 
 @test "closing line: a real run that finishes ends with done and its steps, on stdout" {
@@ -1434,14 +1434,14 @@ all_releases() {
   memsync_release v0.1.0
   run --separate-stderr "$TREE/install.sh" --yes --only memsync -- --host h1
   [ "$status" -eq 0 ]
-  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (memsync), exit 0" ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 installed: memsync), exit 0" ]
 }
 
 # install.sh accepts --only more than once, and runs the steps in the order given.
 @test "closing line: two steps run are named in run order" {
   run_install --yes --only plugins --only cli
   [ "$status" -eq 0 ]
-  [ "${lines[${#lines[@]}-1]}" = "done: 2 steps run (plugins, cli), exit 0" ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 2 steps run (2 installed: plugins, cli), exit 0" ]
 }
 
 @test "closing line: a pause for want of bootstrap flags ends with 'paused: the memsync step, exit 3' on stderr" {
@@ -1576,4 +1576,129 @@ signal_bootstrap() {
   for l in "${lines[@]}"; do
     case $l in done:*|"dry run:"*|paused:*|failed:*|interrupted:*) return 1 ;; esac
   done
+}
+
+# The closing line's outcome groups (issue 67)
+
+# link_cli: put our own link in place, so the cli step finds it already current.
+link_cli() {
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$TREE/bin/crewkit" "$HOME/.local/bin/crewkit"
+}
+
+# everything_present: claude reports the marketplace and all three plugins, and the rules
+# fragment is in place, so the plugins step finds nothing to do.
+everything_present() {
+  export CLAUDE_MARKETS_JSON='[{"name": "crewkit", "source": "directory"}]'
+  export CLAUDE_PLUGINS_JSON='[{"id": "crew-nodes@crewkit"}, {"id": "agent-practice@crewkit"}, {"id": "memory-notices@crewkit"}]'
+  mkdir -p "$HOME/.claude/rules"
+  cp "$TREE/plugins/agent-practice/rules/CLAUDE-fragment.md" "$HOME/.claude/rules/agent-practice.md"
+}
+
+@test "closing groups: one step installs and one is already current" {
+  link_cli
+  run_install --yes --only plugins --only cli
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 2 steps run (1 installed: plugins; 1 already current: cli), exit 0" ]
+}
+
+@test "closing groups: an unpinned step counts as skipped" {
+  run_install --yes --only memsync
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 skipped: memsync), exit 0" ]
+}
+
+@test "closing groups: every step already current leaves no installed group" {
+  link_cli
+  everything_present
+  run_install --yes --only plugins --only cli
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 2 steps run (2 already current: plugins, cli), exit 0" ]
+}
+
+@test "closing groups: plugins without claude on PATH counts as skipped" {
+  rm "$BATS_TEST_TMPDIR/stubs/claude"
+  PATH="$BATS_TEST_TMPDIR/stubs:/usr/bin:/bin"
+  if command -v claude >/dev/null; then skip "claude is installed system-wide"; fi
+  run_install --yes --only plugins
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 skipped: plugins), exit 0" ]
+}
+
+@test "closing groups: plugins with everything already present counts as already current" {
+  everything_present
+  run_install --yes --only plugins
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 already current: plugins), exit 0" ]
+}
+
+@test "closing groups: plugins that adds only the missing rules fragment counts as installed" {
+  everything_present
+  rm "$HOME/.claude/rules/agent-practice.md"
+  run_install --yes --only plugins
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 installed: plugins), exit 0" ]
+}
+
+@test "closing groups: cli with its link already in place counts as already current" {
+  link_cli
+  run_install --yes --only cli
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 already current: cli), exit 0" ]
+}
+
+@test "closing groups: a dry run shows to install and already current groups" {
+  link_cli
+  run_install --only plugins --only cli
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "dry run: 2 steps planned (1 to install: plugins; 1 already current: cli), nothing changed, exit 0" ]
+}
+
+@test "closing groups: the group order is fixed and names keep run order within a group" {
+  bitc_release v0.2.0
+  link_cli
+  run_install --yes --only cli --only plugins --only memsync --only bitc
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]}-1]}" = "done: 4 steps run (2 installed: plugins, bitc; 1 already current: cli; 1 skipped: memsync), exit 0" ]
+}
+
+@test "closing groups: a step that reports no outcome dies and the closing line says failed" {
+  bats_require_minimum_version 1.5.0
+  link_cli
+  # Make the tree's install.sh a real copy, then delete the cli step's outcome line on its
+  # already-linked path (inside step_cli only: other steps have the same line).
+  local src
+  src=$(readlink "$TREE/install.sh")
+  rm "$TREE/install.sh"
+  cp "$src" "$TREE/install.sh"
+  cp "$TREE/install.sh" "$BATS_TEST_TMPDIR/install.before"
+  sed -e '/^step_cli() {/,/^}/{' -e '/^    outcome=current$/d' -e '}' "$BATS_TEST_TMPDIR/install.before" > "$TREE/install.sh"
+  chmod +x "$TREE/install.sh"
+  if cmp -s "$BATS_TEST_TMPDIR/install.before" "$TREE/install.sh"; then
+    echo "the sed matched no line: install.sh has no '    outcome=current' line in step_cli" >&2
+    return 1
+  fi
+  [ "$(( $(wc -l < "$BATS_TEST_TMPDIR/install.before") - $(wc -l < "$TREE/install.sh") ))" -eq 1 ]
+  run --separate-stderr "$TREE/install.sh" --yes --only cli
+  [ "$status" -eq 1 ]
+  [[ ${stderr_lines[*]} == *"install.sh: the cli step reported no outcome"* ]]
+  [ "${stderr_lines[${#stderr_lines[@]}-1]}" = "failed: the cli step, exit 1" ]
+}
+
+@test "closing groups: plugins that adds only a missing marketplace counts as installed" {
+  everything_present
+  export CLAUDE_MARKETS_JSON='[]'
+  run_install --yes --only plugins
+  [ "$status" -eq 0 ]
+  grep -q '^claude plugin marketplace add' "$CALLS"
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 installed: plugins), exit 0" ]
+}
+
+@test "closing groups: plugins that adds only a missing plugin counts as installed" {
+  everything_present
+  export CLAUDE_PLUGINS_JSON='[{"id": "crew-nodes@crewkit"}, {"id": "agent-practice@crewkit"}]'
+  run_install --yes --only plugins
+  [ "$status" -eq 0 ]
+  grep -qx 'claude plugin install memory-notices@crewkit' "$CALLS"
+  [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 installed: plugins), exit 0" ]
 }

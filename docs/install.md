@@ -218,11 +218,26 @@ between.
 | 130 | Interrupted (SIGINT). The work directory is removed first. |
 | 143 | Stopped (SIGTERM). The work directory is removed first. |
 
-Every run that gets past its options ends with one closing line: `done: N steps run (...), exit 0`,
-`dry run: N steps planned (...), nothing changed, exit 0`, `paused: the S step, exit 3`,
+Every run that gets past its options ends with one closing line: `done: N steps run (GROUPS), exit 0`,
+`dry run: N steps planned (GROUPS), nothing changed, exit 0`, `paused: the S step, exit 3`,
 `paused: the S step (its bootstrap), exit 3` (bootstrap.sh's own pause), `failed: the S step, exit 1`,
 `failed: before any step, exit 1` or `interrupted: the S step (SIGINT|SIGTERM), exit 130|143`. Done
 and dry run go to stdout, the others to stderr. Usage errors (64) and `--help` print none.
+
+GROUPS sorts the steps by outcome, in this order, each as `K label: name, name` (names in run
+order), joined by a semicolon and a space, with empty groups left out:
+
+- `K installed` (`K to install` in a dry run): the step installed or changed something, or would.
+- `K already current`: the step checked and found nothing to do.
+- `K skipped`: the step did nothing and said why (an unpinned tool, or no `claude` on PATH for plugins).
+
+For example, `done: 3 steps run (1 installed: plugins; 1 already current: cli; 1 skipped: memsync), exit 0`.
+A step that paused (memsync without bootstrap flags) is in no group; the run exits 3 with its
+`paused` line instead. The binary steps (bitc, gitleaks, memsync, herdr, rtk) have no "already
+current" check: each reports installed on every run that installs it, even when the same release
+is already in place. Only plugins (the marketplace, the three plugins and the rules fragment all
+already present) and cli (the link already in place) can be already current. A dry run never
+reports already current for plugins, since it makes no Claude Code calls.
 
 A TERM sent to install.sh's process alone takes effect when the command it is running ends (a
 download can take minutes); Ctrl-C, or a TERM to its process group (as timeout(1) sends), stops the

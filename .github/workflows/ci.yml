@@ -137,6 +137,7 @@ jobs:
           - heavy-lock.json@2of2
           - install-bitc-record.json
           - install-closing-line.json
+          - install-closing-split.json
           - install-hooks.json
           - kcov-dockerfile.json
           - land-ask-check.json@1of3
