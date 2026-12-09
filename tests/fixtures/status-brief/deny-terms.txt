@@ -1,0 +1,2 @@
+# fictional deny terms for the status-brief tests
+zephyrcorp #class=G

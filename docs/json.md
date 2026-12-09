@@ -53,6 +53,13 @@ codename), `state` (`joining|ready|paused|draining|gone|bridge-only`), `contact`
 `report_at`, `agents[]` (`name`, `kind`, `role`, `access`, `status`, `since`), `outbox[]` (`id`,
 `owner`, `at`: never a line of text) and, only on the hub, `reach` (`herdr_machine`).
 
+The optional top-level `owner` is there only when `owner_api.url` is set ([settings.md](settings.md#owner-api)). It
+holds counts, never a title, a url or an id. Read: `reachable` (true), `needs` (the sum of the clients' open
+counts), `oldest_waiting_since` (a `YYYY-MM-DDTHH:MM:SSZ` stamp, or null when no row waits), `clients[]` (`codename`,
+`open`, `blocked`: an integer, or null for a client in `owner_api.walled`, the clients whose effective level for the token is counts) and `stale_sources[]` (source names).
+Not read: `{"reachable": false}` alone, and the run exits 69 (the one `--json` run that prints a document on a
+non-zero exit).
+
 ## `crewkit.doctor/v1`
 
 `schema`, `generated_at`, `node` and `checks[]`: `id`, `piece`, `result`

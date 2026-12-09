@@ -13,6 +13,7 @@ tools/coverage.sh                                     # coverage under kcov, in 
 tools/coverage-floors.py --report .cache/coverage/bats.*/coverage.json
 python3 tools/lint-skills.py                          # skills, manifests, hooks, evals, pins, setup pages
 python3 tools/check-workflows.py                      # GitHub-hosted runners, no pull_request_target, SHA pins
+python3 tools/status-brief.py CONFIG.json [NOW]       # render the redacted status page (tests/status-brief.bats; fails closed, exit 2)
 python3 -I tools/token-prefix-scan.py DIR             # provider token prefixes in a tree (the export checklist runs it; exempt list: .github/secret_scanning.yml)
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate-check-workflows.py   # the workflow lint's mutants
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate.py tests/mutants/*.json   # mutation checks (heavy: under the lock)
@@ -36,9 +37,10 @@ Use the `none` helper from `tests/helpers.bash` to assert that something did **n
 (`none -q '^curl' "$CALLS"`). A bare `! grep …` only counts on a test's last line: bats
 ignores a negated command anywhere else, so it would assert nothing.
 
-In a `$'…'` string, spell non-ASCII bytes as hex escapes, for example `$'\xe2\x80\xae'`, never as
-`\u` or `\U` escapes, which can stay literal backslash text in a Linux container with no UTF-8
-locale (`tests/docs.bats` fails on them).
+In a `$'…'` string, a `printf` format or a `%b` argument, or an `echo -e` argument, spell non-ASCII bytes
+as hex escapes, for example `$'\xe2\x80\xae'`, never as `\u` or `\U` escapes, which can stay literal
+backslash text in a Linux container with no UTF-8 locale (`tests/docs.bats` fails on them in
+`tests/*.bats`, `tests/*.bash` and `tools/*.sh`).
 
 ## How the install.sh tests work
 
@@ -392,6 +394,22 @@ digest), and on a job that can run on `macos-*` without the job-level guard
 expression or runner group rather than guess. It is stdlib Python in one file, so another repo
 can vendor it and pin it by sha256.
 
+Runner images are pinned, not floating: `runs-on` names an image (`ubuntu-26.04`, `macos-26`),
+never `ubuntu-latest` or `macos-latest`, because a floating image once changed `jq` under a
+green tree. The pin moves deliberately, in a PR, and the lint refuses any `*-latest` label (the
+larger-runner forms such as `macos-latest-xlarge`, and any capitalisation, too). The "Available
+Images" table in GitHub's runner-images README says `macos-latest` points to the macOS 26 Arm64
+image (`macos-26`) and `ubuntu-latest` to Ubuntu 26.04, so those are the two pins. The Ubuntu
+26.04 image ships ShellCheck 0.11.0, `jq` 1.8.1 and Python 3.14.4 (per that README); Ubuntu
+24.04 shipped ShellCheck 0.9.0, whose false SC2317 findings failed the lint job, which is why CI
+is not on 24.04.
+
+The local Linux gate (`tools/linux-gate.sh`, `docker/crewkit-ubuntu.Dockerfile`) stays on Ubuntu
+24.04 and so differs from CI, as it did before the pin; bumping it to match is a follow-up.
+On `macos-26`, the `macos` job runs `install.sh` alone and `lock-race-macos` runs only the two
+ck_lock tests (no `jq`), so the bats suites and the shipped scripts run under the `jq` of the
+Ubuntu image: moving the pin is what moves that `jq`.
+
 ## Waiter lint
 
 `tools/lint-waiters.py` refuses a wait written as a `while` or `until` loop over `pgrep` with `-f`
@@ -480,6 +498,12 @@ shard 1 today: its 650 is above an even share, so `tools/coverage-py.sh --shard 
 table; any other empty shard is exit 64. A shard that other jobs use without extra work (the kcov shards)
 passes none.
 
+After its suites pass, `tools/coverage-py.sh` prints each bats file's seconds under coverage, slowest first,
+and their total (from the junit report bats writes into a `junit/` directory under `.cache/coverage-py/`).
+Coverage slows some files much more than others, so these are the numbers to use when balancing the
+coverage.py shards; the split still goes by `tests/bats-times.json`. A shard with no bats files prints none,
+and a report that can't be read is said in one line and fails nothing.
+
 To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
 bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
 whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The table's seconds are not
@@ -551,6 +575,8 @@ network.
 | `crewkit-node-report.bats` | `crewkit node report`: the read-only report a node prints. |
 | `crewkit-reach.bats` | `ck_reach_report`: the hub's pull of a node's report over the node's own key, with the stub `ssh`. |
 | `crewkit-status.bats` | `crewkit status`: the table and the `crewkit.status/v1` document, on a hub and on a spoke. `join_homebox` and `as_spoke` (tests/crewkit-helpers.bash) build the joined state directly; the stub `ssh` has a `stall` toggle (a pull that never answers) and the per-session stub `herdr` answers `agent get` and `--machine`. |
+| `crewkit-status-owner.bats`, `owner-api-stub.bats` | The owner section of `crewkit status` (the counts of the crewkit-app owner API, exit 69 when it is unavailable) against `tests/stubs/owner-api`, a 127.0.0.1 server (random port) that serves the vendored golden bodies of `tests/fixtures/owner-api/` and has a toggle for each failure (status, stall, drip, endless stream, override body) and a request log; the second suite checks the stub and that the vendored files match their `MANIFEST` pins. |
+| `status-brief-api.bats` | `tools/status-brief.py` with the `api` config key: the needs and projects rows come from the owner API (docs/clients.md of crewkit-app) read from `tests/stubs/owner-api` on 127.0.0.1 (its `page` toggle serves the needs-owner pages by cursor): the config rules, the mapping, paging, the redaction of API strings, stale sources, the one `status unavailable` state for every failure, and no cache. Its mutation specs are `status-brief-api.json` (the tool) and `owner-api-brief.json` (the shared reader's new paths). |
 | `crewkit-doctor.bats` | `crewkit doctor`: one line per check, with stub tools at the versions the pins name. |
 | `crewkit-holder.bats`, `crewkit-pointer.bats`, `crewkit-spend.bats` | The registry holder, the outbox pointers and the spend cap. |
 | `crewkit-json.bats` | The `--json` layer: the schemas are pinned, `libexec/ck/json.sh` and the step catalog are driven through a stand-in verb (`tests/fixtures/json-verb`), and every plan and result it prints is validated against `schemas/`. |
@@ -593,7 +619,20 @@ there): `crewkit-ubuntu` (ubuntu 24.04 by digest, with an en_US.UTF-8 locale, wh
 checks as the container's first step), `crewkit-ubuntu-amd64` for coverage.py, and `crewkit-kcov` (the file
 CI's coverage job builds too). The gate runs only those local builds: its containers run with
 `--pull never`, there is no image override, and it checks that `crewkit-kcov` exists before
-`tools/coverage.sh` (which would otherwise pull a missing image by that name). The ubuntu
+`tools/coverage.sh` (which would otherwise pull a missing image by that name). The `bash32` step,
+in every mode (after the native checks and kcov, before the container; required in a mutants-only
+base, so it is in the base's steps and in the end check), runs the four checks of ci.yml's `bash32`
+job: install.sh's full dry run (exit 1, the cli refusal, a plan for each other step), every step
+but cli (exit 0), `bin/crewkit --version` (exit 78) and the memsync-pinned dry run (exit 0, on a
+copy of the clone's tracked files, taken with `git ls-files` so `.gitattributes` can't drop any, with
+ci.yml's pins). The copy keeps symlinks as links and the gate refuses a branch whose `pins` or
+`pins/memsync.env` is one (by path, as a failing bash32 line), then writes the pins file with
+noclobber, so a branch can't steer that write out of the tree. After a timeout the step does no more
+host work. It uses the image pinned in the gate's own
+`.github/workflows/ci.yml` (the `BASH32` line of that job, the one place the digest is written; it
+must be `bash:3.2` at a sha256 digest), mounts the clone read-only with no network, and never pulls:
+without the image locally the step line says so (`no local bash:3.2 image`) and the gate fails.
+`tools/linux-gate.sh --build-images` pulls that exact reference. The ubuntu
 images' apt packages aren't from a dated snapshot yet (the kcov image's are), and nothing
 checks that a local image was built from the current recipe: rebuild after any change to
 `docker/`. `FULL=1` adds install.sh's mutants, kcov, coverage.py and the

@@ -1,0 +1,3 @@
+the spec's suite reads no mutant spec
+1 failing of 1 (tests/land-ask-check-spec.bats)
+tests/land-ask-check.bats:1038 reads a mutant spec

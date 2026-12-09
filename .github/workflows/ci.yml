@@ -27,7 +27,7 @@ jobs:
     # skips from these outputs (tools/ci-ok.py), so each guarded job's `if:` is exactly one of the forms
     # tools/check-workflows.py knows, and that lint refuses a scope job that runs the checkout's copy.
     name: scope (what this change needs)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
@@ -74,7 +74,7 @@ jobs:
 
   scrub:
     name: scrub (secret rules)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +87,7 @@ jobs:
 
   secrets:
     name: secrets (gitleaks over every commit, the pinned build)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +101,7 @@ jobs:
 
   lint:
     name: skills and markdown lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,7 +139,7 @@ jobs:
     # tools/lint-skills.py checks that every spec is listed whole or as every slice of one N.
     needs: scope
     if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -150,7 +150,9 @@ jobs:
         spec:
           - check-watcher-settings.json
           - checks.json
+          - check-brief.json
           - bats-shards.json
+          - ci-cost-ratchet.json
           - ci-ok.json
           - ci-scope.json
           - ci-scope-step.json
@@ -175,12 +177,15 @@ jobs:
           - crewkit-outbox.json
           - crewkit-owner-send.json@1of2
           - crewkit-owner-send.json@2of2
+          - owner-api.json
+          - owner-api-brief.json
           - crewkit-pointer.json
           - crewkit-node-report.json
           - crewkit-reach.json
           - crewkit-registry.json
           - crewkit-status.json@1of2
           - crewkit-status.json@2of2
+          - crewkit-status-owner.json
           - crewkit-usersettings.json
           - crewkit-watchline.json
           - crewkit-watchline-cli.json
@@ -194,8 +199,13 @@ jobs:
           - heavy-lock.json@1of2
           - heavy-lock.json@2of2
           - install-bitc-record.json
+          - install-closing-line.json
+          - install-closing-split.json
           - install-hooks.json
           - kcov-dockerfile.json
+          - land-ask-check.json@1of3
+          - land-ask-check.json@2of3
+          - land-ask-check.json@3of3
           - land-batch-merge.json
           - land-batch.json
           - landing-lib-ci.json
@@ -218,6 +228,8 @@ jobs:
           - lint-ci-ok.json
           - lint-conflicts.json
           - lint-mutant-matrix.json
+          - lint-install-function.json
+          - lint-verb-docs.json
           - memory-notices.json
           - memory-notices-shared-index.json
           - memory-notices-time-scale.json
@@ -226,8 +238,10 @@ jobs:
           - run-time-scale.json
           - lint-markdown.json
           - lint-waiters.json
-          - linux-gate.json@1of2
-          - linux-gate.json@2of2
+          - linux-gate.json@1of4
+          - linux-gate.json@2of4
+          - linux-gate.json@3of4
+          - linux-gate.json@4of4
           - linux-gate-holds.json
           - linux-gate-holds-run.json
           - mutate-check-workflows-lock.json
@@ -236,7 +250,8 @@ jobs:
           - mutate.json@2of2
           - no-bypass-hook.json
           - pane-ask-settings.json
-          - pane-ask.json
+          - pane-ask.json@1of2
+          - pane-ask.json@2of2
           - public-watch.json
           - push-gate-2.json
           - push-gate-3.json
@@ -254,6 +269,13 @@ jobs:
           - scrub-rules.json
           - secrets-scan.json
           - settings.json
+          - status-brief.json@1of2
+          - status-brief.json@2of2
+          - status-brief-api.json
+          - statusline-bridge.json
+          - stub-jq-loud.json
+          - stub-jq-loud-gh.json
+          - stub-jq-loud-stub-gh.json
           - stub-reaper.json
           - token-prefix-scan.json
           - verdict.json
@@ -280,7 +302,7 @@ jobs:
     name: mutation check on install.sh's key lines
     needs: scope
     if: ${{ needs.scope.outputs.install == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -293,7 +315,7 @@ jobs:
     # Runs on every pull request, draft or not, and on a push: no scope guard.
     name: shellcheck and install dry run
     needs: scope
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -322,7 +344,7 @@ jobs:
     name: bats suites and performance budgets (shard ${{ matrix.shard }}/4)
     needs: scope
     if: ${{ needs.scope.outputs.scope == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # Shard 1 also runs the ck_lock race loop (up to 11 minutes).
     timeout-minutes: ${{ matrix.shard == 1 && 25 || 15 }}
     strategy:
@@ -369,7 +391,7 @@ jobs:
     # Runs on the full scope only (skipped on a draft).
     needs: scope
     if: ${{ needs.scope.outputs.scope == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -388,7 +410,7 @@ jobs:
     # Also off unless the scope is full (a draft).
     needs: scope
     if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -413,7 +435,7 @@ jobs:
     name: kcov image (built once, kept in the cache)
     needs: scope
     if: ${{ needs.scope.outputs.scope == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -449,7 +471,7 @@ jobs:
     # kcov over the bash scripts in 4 shards: `tools/coverage.sh --shard K/4` runs the bats files
     # tools/bats-shards.py gives it, in the image kcov-image built or found in the cache.
     name: coverage under kcov (bash), shard ${{ matrix.shard }}/4
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [scope, kcov-image]
     if: ${{ needs.scope.outputs.scope == 'full' }}
     timeout-minutes: 40
@@ -507,7 +529,7 @@ jobs:
     name: coverage.py shard ${{ matrix.shard }}/4
     needs: scope
     if: ${{ needs.scope.outputs.scope == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -542,7 +564,7 @@ jobs:
     name: coverage (kcov for bash, coverage.py for Python), and the ratchet
     needs: [scope, kcov, coverage-py]
     if: ${{ needs.scope.outputs.scope == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -619,7 +641,7 @@ jobs:
     name: install.sh under bash 3.2 (Linux)
     needs: scope
     if: ${{ needs.scope.outputs.scope == 'full' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
       BASH32: bash:3.2@sha256:b6252c62fc86114f93f02104a486c71e6569371d95950ea7479a2ffd6b47f16a # scrub:pinned-hash
@@ -664,7 +686,7 @@ jobs:
     # Also off unless the scope is full (a draft).
     needs: scope
     if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -702,7 +724,7 @@ jobs:
     name: ci-ok
     if: always()
     needs: [scope, scrub, secrets, lint, mutants, install-mutants, shell, tests, lock-race, lock-race-macos, kcov-image, kcov, coverage-py, coverage, bash32, macos]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

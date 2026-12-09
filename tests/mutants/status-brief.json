@@ -1,0 +1,495 @@
+{
+  "target": "tools/status-brief.py",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/status-brief.bats"
+  ],
+  "mutants": [
+    {
+      "name": "title skips the denylist",
+      "old": "    title = esc(cfg[\"title\"])",
+      "new": "    title = html.escape(cfg[\"title\"], quote=True)"
+    },
+    {
+      "name": "list items are not escaped",
+      "old": "\"<li>%s</li>\" % esc(x)",
+      "new": "\"<li>%s</li>\" % rd(x)"
+    },
+    {
+      "name": "the how code is not escaped",
+      "old": "\"<code>%s</code>\" % esc(how)",
+      "new": "\"<code>%s</code>\" % rd(how)"
+    },
+    {
+      "name": "the project status cell is not escaped",
+      "old": "esc(p.get(\"status\", \"\")), esc(p.get(\"now\", \"\"))",
+      "new": "rd(p.get(\"status\", \"\")), esc(p.get(\"now\", \"\"))"
+    },
+    {
+      "name": "an empty denylist passes",
+      "old": "    if not denies:",
+      "new": "    if False:"
+    },
+    {
+      "name": "output written before the denylist is loaded",
+      "old": "        denies, terms, tree = load_patterns(base, cfg)\n",
+      "new": "        write_all([os.path.join(base, o) for o in cfg[\"outputs\"]], render(cfg, base, now, [], [], grep, [\"C\"])[0])\n        denies, terms, tree = load_patterns(base, cfg)\n"
+    },
+    {
+      "name": "hidden terms are matched case-sensitively",
+      "old": "regexes = [re.compile(re.escape(t), re.I) for t in hide if t]",
+      "new": "regexes = [re.compile(re.escape(t)) for t in hide if t]"
+    },
+    {
+      "name": "the class suffix stays in the pattern",
+      "old": "line = re.sub(r\"\\s#class=\\S+$\", \"\", line.rstrip()).strip()",
+      "new": "line = line.strip()"
+    },
+    {
+      "name": "comment lines are patterns",
+      "old": "if not line or line.startswith(\"#\"):",
+      "new": "if not line:"
+    },
+    {
+      "name": "containment deny lines are ignored",
+      "old": "m = re.fullmatch(r\"deny (\\S.*)\", line)",
+      "new": "m = re.fullmatch(r\"dany (\\S.*)\", line)"
+    },
+    {
+      "name": "wrong timezone sign",
+      "old": "zone = dt.timezone(dt.timedelta(hours=cfg[\"tz_offset_hours\"]))",
+      "new": "zone = dt.timezone(dt.timedelta(hours=-cfg[\"tz_offset_hours\"]))"
+    },
+    {
+      "name": "next update minute fixed at 35",
+      "old": "        minute=cfg[\"next_update_minute\"])",
+      "new": "        minute=35)"
+    },
+    {
+      "name": "midnight hour shown as 0",
+      "old": "h = t.hour % 12 or 12",
+      "new": "h = t.hour % 12"
+    },
+    {
+      "name": "off by one in the activity lines",
+      "old": "lines[-n:] if n else []",
+      "new": "lines[-n - 1:] if n else []"
+    },
+    {
+      "name": "urgent prefix not stripped",
+      "old": "urgent = [q[len(tag):] for q in queue if q.startswith(tag)]",
+      "new": "urgent = [q for q in queue if q.startswith(tag)]"
+    },
+    {
+      "name": "urgent lines also wait on the owner",
+      "old": "rest = [q for q in queue if not q.startswith(tag)]",
+      "new": "rest = list(queue)"
+    },
+    {
+      "name": "items of every status are listed",
+      "old": "needs = [i for i in items if i.get(\"status\") == \"needs you\"]",
+      "new": "needs = list(items)"
+    },
+    {
+      "name": "next update minute above 59 accepted",
+      "old": "if not 0 <= cfg[\"next_update_minute\"] <= 59:",
+      "new": "if not 0 <= cfg[\"next_update_minute\"] <= 60:"
+    },
+    {
+      "name": "overlapping spans are not merged",
+      "old": "if merged and a <= merged[-1][1]:",
+      "new": "if False:"
+    },
+    {
+      "name": "spans are merged out of order",
+      "old": "spans.sort()",
+      "new": "spans.sort(reverse=True)"
+    },
+    {
+      "name": "symlinked containment directories are not followed",
+      "old": "followlinks=True",
+      "new": "followlinks=False"
+    },
+    {
+      "name": "containment walk errors are ignored",
+      "old": "onerror=walk_error",
+      "new": "onerror=None"
+    },
+    {
+      "name": "an output may be an input or inside containment_dir",
+      "old": "if real in inputs or any(real == t or real.startswith(t + os.sep) for t in tree) or ids & input_ids:",
+      "new": "if False:"
+    },
+    {
+      "name": "an activity file is not counted as an input",
+      "old": "inputs.add(os.path.realpath(os.path.join(base, name)))",
+      "new": "pass"
+    },
+    {
+      "name": "the zone label in the header is not redacted",
+      "old": "element(esc(header))",
+      "new": "element(html.escape(header))"
+    },
+    {
+      "name": "the item id in the JSON copy is not redacted",
+      "old": "{\"id\": rd(i.get(\"item\", \"\")),",
+      "new": "{\"id\": i.get(\"item\", \"\"),"
+    },
+    {
+      "name": "noon is shown as AM",
+      "old": "\"AM\" if t.hour < 12 else \"PM\"",
+      "new": "\"AM\" if t.hour < 13 else \"PM\""
+    },
+    {
+      "name": "the weekday is the UTC one",
+      "old": "DAYS[loc.weekday()]",
+      "new": "DAYS[now.weekday()]"
+    },
+    {
+      "name": "the month is the UTC one",
+      "old": "MONTHS[loc.month - 1]",
+      "new": "MONTHS[now.month - 1]"
+    },
+    {
+      "name": "the day of the month is the UTC one",
+      "old": "loc.day, clock(loc)",
+      "new": "now.day, clock(loc)"
+    },
+    {
+      "name": "the queue key type is not checked",
+      "old": "(\"queue\", lambda v: isinstance(v, str), \"a string\"),",
+      "new": "(\"queue\", lambda v: True, \"a string\"),"
+    },
+    {
+      "name": "the items key type is not checked",
+      "old": "(\"items\", lambda v: isinstance(v, str), \"a string\"),",
+      "new": "(\"items\", lambda v: True, \"a string\"),"
+    },
+    {
+      "name": "the projects key type is not checked",
+      "old": "(\"projects\", lambda v: isinstance(v, str), \"a string\"),",
+      "new": "(\"projects\", lambda v: True, \"a string\"),"
+    },
+    {
+      "name": "outputs are not compared to inputs by file identity",
+      "old": "for t in tree) or ids & input_ids:",
+      "new": "for t in tree):"
+    },
+    {
+      "name": "an output directory is not checked against containment_dir by identity",
+      "old": "if ident(d) in input_ids:",
+      "new": "if False:"
+    },
+    {
+      "name": "case variants of an existing name are not resolved to it",
+      "old": "if fold(e) == want:",
+      "new": "if False:"
+    },
+    {
+      "name": "outputs that are one file by identity or folded name are not refused",
+      "old": "if real in seen or ids & seen_ids or key in seen_keys:",
+      "new": "if real in seen:"
+    },
+    {
+      "name": "only the first occurrence of a term in a string is redacted",
+      "old": "                i = m.start() + 1",
+      "new": "                break"
+    },
+    {
+      "name": "the search restarts after the match instead of one past its start",
+      "old": "                i = m.start() + 1",
+      "new": "                i = max(m.end(), m.start() + 1)"
+    },
+    {
+      "name": "a merged span takes the later end even when shorter",
+      "old": "merged[-1][1] = max(merged[-1][1], b)",
+      "new": "merged[-1][1] = b"
+    },
+    {
+      "name": "a near-miss deny line is not refused",
+      "old": "if attempt is not None:",
+      "new": "if False:"
+    },
+    {
+      "name": "the near-miss word is compared case-sensitively",
+      "old": "re.search(r\"deny(?![^\\W\\d_])\", line, re.I)",
+      "new": "re.search(r\"deny(?![^\\W\\d_])\", line)"
+    },
+    {
+      "name": "only bullets are stripped before the near-miss check, not quotes, numbers or backquotes",
+      "old": "(c.isspace() or unicodedata.category(c)[0] in \"PSNMC\")",
+      "new": "(c.isspace() or c in \"-*+\")"
+    },
+    {
+      "name": "a task box before deny hides a near miss",
+      "old": "re.sub(r\"\\[[ xX]\\]\", \" \", line[:m.start()])",
+      "new": "line[:m.start()]"
+    },
+    {
+      "name": "an underscore or a digit after deny hides a near miss",
+      "old": "r\"deny(?![^\\W\\d_])\"",
+      "new": "r\"deny\\b\""
+    },
+    {
+      "name": "an invisible character before deny hides a near miss",
+      "old": "in \"PSNMC\"",
+      "new": "in \"PSNM\""
+    },
+    {
+      "name": "prose before the word deny is refused too",
+      "old": "if all(c != BOM and (c.isspace() or unicodedata.category(c)[0] in \"PSNMC\") for c in before):",
+      "new": "if True:"
+    },
+    {
+      "name": "a byte-order mark in the middle of a file is read as markup",
+      "old": "c != BOM and ",
+      "new": ""
+    },
+    {
+      "name": "a containment file name is printed even when it should be withheld",
+      "old": "if name_is_safe(name, denies, terms, [a for _number, _at, _name, a in near]):",
+      "new": "if True:"
+    },
+    {
+      "name": "the denylist is not asked about a containment file name",
+      "old": "for n, pat in denies)",
+      "new": "for n, pat in [])"
+    },
+    {
+      "name": "a containment file name is matched against the denylist case-sensitively",
+      "old": "run_grep(grep, n, pat, \"-aEiq\", name_data, loc)",
+      "new": "run_grep(grep, n, pat, \"-aEq\", name_data, loc)"
+    },
+    {
+      "name": "other separators in a containment file name are not read as spaces",
+      "old": "(name + \"\\n\" + re.sub(r\"[\\W_]+\", \" \", name) + \"\\n\")",
+      "new": "(name + \"\\n\")"
+    },
+    {
+      "name": "containment terms are not looked for in a containment file name",
+      "old": "    for term in terms:\n        want = squash(term)\n",
+      "new": "    for term in []:\n        want = squash(term)\n"
+    },
+    {
+      "name": "a containment term with no letters or digits is not looked for in a file name",
+      "old": "else (term.casefold() in name.casefold()):",
+      "new": "else False:"
+    },
+    {
+      "name": "what a near-miss line tried to deny is not looked for in a file name",
+      "old": "map(squash, attempts)",
+      "new": "map(squash, [])"
+    },
+    {
+      "name": "containment terms get no final pass",
+      "old": "for term, where in terms.items():",
+      "new": "for term, where in {}.items():"
+    },
+    {
+      "name": "the final pass compares containment terms case-sensitively",
+      "old": "    folded = [t.casefold() for t in strings + readings]\n    for term, where in terms.items():\n        want = term.casefold()\n",
+      "new": "    folded = strings + readings\n    for term, where in terms.items():\n        want = term\n"
+    },
+    {
+      "name": "containment terms are not checked in the joined visible text",
+      "old": "t.casefold() for t in strings + readings",
+      "new": "t.casefold() for t in strings"
+    },
+    {
+      "name": "containment terms are checked only in the joined visible text",
+      "old": "t.casefold() for t in strings + readings",
+      "new": "t.casefold() for t in readings"
+    },
+    {
+      "name": "the final pass matches the denylist case-sensitively",
+      "old": "run_grep(grep, n, pat, \"-aEiq\", data, loc)",
+      "new": "run_grep(grep, n, pat, \"-aEq\", data, loc)"
+    },
+    {
+      "name": "the final pass runs the denylist only in the C locale",
+      "old": "        for loc in locales:\n            for data in (each, joined):",
+      "new": "        for loc in locales[:1]:\n            for data in (each, joined):"
+    },
+    {
+      "name": "no UTF-8 locale is ever found",
+      "old": "found.append(loc)",
+      "new": "pass"
+    },
+    {
+      "name": "a deny line with a class suffix is taken as a term",
+      "old": "if m and not re.search(r\"\\s#class=\\S*$\", line):",
+      "new": "if m:"
+    },
+    {
+      "name": "containment file extensions are matched case-sensitively",
+      "old": "if not name.lower().endswith((\".md\", \".markdown\")):",
+      "new": "if not name.endswith((\".md\", \".markdown\")):"
+    },
+    {
+      "name": "the .markdown extension is not read",
+      "old": "if not name.lower().endswith((\".md\", \".markdown\")):",
+      "new": "if not name.lower().endswith(\".md\"):"
+    },
+    {
+      "name": "a non-UTF-8 denylist is read with replacement characters",
+      "old": "errors=\"strict\" if strict else \"replace\"",
+      "new": "errors=\"replace\""
+    },
+    {
+      "name": "a non-UTF-8 containment file is read with replacement characters",
+      "old": "with open(os.path.join(d, name), encoding=\"utf-8\") as f:",
+      "new": "with open(os.path.join(d, name), encoding=\"utf-8\", errors=\"replace\") as f:"
+    },
+    {
+      "name": "an offset that breaks the datetime zone is accepted by the config check",
+      "old": "raise Refusal(\"config key tz_offset_hours is not a usable UTC offset\")",
+      "new": "pass"
+    },
+    {
+      "name": "a grep exit 2 is not refused as a bad pattern",
+      "old": "if r.returncode == 2:",
+      "new": "if False:"
+    },
+    {
+      "name": "a grep exit other than 0 or 1 is not refused",
+      "old": "if r.returncode not in (0, 1):",
+      "new": "if False:"
+    },
+    {
+      "name": "a grep that is not on PATH falls back to a fixed path",
+      "old": "path = shutil.which(\"grep\")",
+      "new": "path = shutil.which(\"grep\") or \"/usr/bin/grep\""
+    },
+    {
+      "name": "a NUL in a rendered string is not refused",
+      "old": "if \"\\0\" in s:",
+      "new": "if False:"
+    },
+    {
+      "name": "a newline in a string is flattened instead of split",
+      "old": "lines.extend(s.split(\"\\n\"))",
+      "new": "lines.append(s.replace(\"\\n\", \" \"))"
+    },
+    {
+      "name": "grep matches are not used to redact other occurrences",
+      "old": "hide = sorted(grep_matches(grep, denies, lines, locales) | set(terms), key=lambda t: (-len(t), t))",
+      "new": "grep_matches(grep, denies, lines, locales)\n    hide = sorted(set(terms), key=lambda t: (-len(t), t))"
+    },
+    {
+      "name": "grep is run case-sensitively",
+      "old": "run_grep(grep, n, pat, \"-aEio\", data, loc)",
+      "new": "run_grep(grep, n, pat, \"-aEo\", data, loc)"
+    },
+    {
+      "name": "a bad denylist line is named by the wrong line number",
+      "old": "enumerate(text.split(\"\\n\"), 1)",
+      "new": "enumerate(text.split(\"\\n\"), 0)"
+    },
+    {
+      "name": "a byte-order mark at the start of the denylist is kept",
+      "old": "    if text.startswith(BOM):",
+      "new": "    if False:"
+    },
+    {
+      "name": "a byte-order mark at the start of a containment file is kept",
+      "old": "if content.startswith(BOM):",
+      "new": "if False:"
+    },
+    {
+      "name": "the final pass does not check the joined visible text",
+      "old": "for data in (each, joined):",
+      "new": "for data in (each,):"
+    },
+    {
+      "name": "the final pass does not check each input-derived string",
+      "old": "for data in (each, joined):",
+      "new": "for data in (joined,):"
+    },
+    {
+      "name": "there is no final pass",
+      "old": "        final_pass(grep, denies, checked, elements, locales, terms)\n",
+      "new": "        pass\n"
+    },
+    {
+      "name": "the joined visible text is read only with nothing between parts",
+      "old": "for gap in (\"\", \" \"):",
+      "new": "for gap in (\"\",):"
+    },
+    {
+      "name": "the joined visible text is read only with a space between parts",
+      "old": "for gap in (\"\", \" \"):",
+      "new": "for gap in (\" \",):"
+    },
+    {
+      "name": "a line break stays a line break in the joined visible text",
+      "old": "re.sub(r\"[ \\t\\r\\n\\f]+\", \" \", text)",
+      "new": "re.sub(r\"[ \\t]+\", \" \", text)"
+    },
+    {
+      "name": "the written form of input data is not checked",
+      "old": "checked.extend((plain, written))",
+      "new": "checked.append(plain)"
+    },
+    {
+      "name": "the status class attribute is not checked",
+      "old": "keep(cls, html.escape(cls, quote=True))",
+      "new": "html.escape(cls, quote=True)"
+    },
+    {
+      "name": "the strings of the JSON copy are not checked",
+      "old": "        keep(value, encode_json(value)[1:-1])\n",
+      "new": "        pass\n"
+    },
+    {
+      "name": "the time in the stale script is not checked",
+      "old": "parts[\"nxt\"] = keep(stale_after, stale_after)",
+      "new": "parts[\"nxt\"] = stale_after"
+    },
+    {
+      "name": "overlap: suffix feed dropped",
+      "old": "data = (\"\\n\".join(scratch + rest) + \"\\n\").encode(\"utf-8\")",
+      "new": "data = (\"\\n\".join(scratch) + \"\\n\").encode(\"utf-8\")"
+    },
+    {
+      "name": "overlap: suffix taken one character before the position",
+      "old": "rest = [lines[i][t:] for i, t in sorted(pending)]",
+      "new": "rest = [lines[i][t - 1:] for i, t in sorted(pending)]"
+    },
+    {
+      "name": "overlap: suffix taken one character past the position",
+      "old": "rest = [lines[i][t:] for i, t in sorted(pending)]",
+      "new": "rest = [lines[i][t + 1:] for i, t in sorted(pending)]"
+    },
+    {
+      "name": "overlap: only the position after a match start is fed",
+      "old": "at.update(range(hit.start() + 1, hit.end()))",
+      "new": "at.update(range(hit.start() + 1, hit.start() + 2))"
+    },
+    {
+      "name": "overlap: suffix positions stop one before the match end",
+      "old": "at.update(range(hit.start() + 1, hit.end()))",
+      "new": "at.update(range(hit.start() + 1, hit.end() - 1))"
+    },
+    {
+      "name": "grep_env keeps GREP_OPTIONS",
+      "old": "(\"GREP_OPTIONS\", \"GREP_COLOR\", \"GREP_COLORS\")",
+      "new": "(\"GREP_COLOR\", \"GREP_COLORS\")"
+    },
+    {
+      "name": "grep_env keeps GREP_COLOR",
+      "old": "(\"GREP_OPTIONS\", \"GREP_COLOR\", \"GREP_COLORS\")",
+      "new": "(\"GREP_OPTIONS\", \"GREP_COLORS\")"
+    },
+    {
+      "name": "grep_env keeps GREP_COLORS",
+      "old": "(\"GREP_OPTIONS\", \"GREP_COLOR\", \"GREP_COLORS\")",
+      "new": "(\"GREP_OPTIONS\", \"GREP_COLOR\")"
+    },
+    {
+      "name": "grep_env drops LC_ALL",
+      "old": "env[\"LC_ALL\"] = loc",
+      "new": "pass"
+    }
+  ]
+}

@@ -18,6 +18,9 @@ MUTANTS = [
     ("docker tag allowed", "                if not DIGEST.match(ref):", "                if False:"),
     ("runner group allowed", '            if v.startswith("{"):\n                report(',
      '            if v.startswith("{"):\n                (lambda *a: None)('),
+    ("floating -latest label allowed", "    elif FLOATING.search(label):", "    elif False:"),
+    ("floating label matched with case", 'r"-latest(-|$)", re.IGNORECASE)', 'r"-latest(-|$)")'),
+    ("floating larger-runner label allowed", 'r"-latest(-|$)"', 'r"-latest$"'),
     ("macOS guard check removed", '    elif label.startswith("macos-") and not guarded:', "    elif False:"),
     ("every job counts as guarded", "            ok = job_at.get(i) in guarded", "            ok = True"),
     ("a guard anywhere in the file counts", "            ok = job_at.get(i) in guarded", "            ok = bool(guarded)"),
@@ -67,19 +70,25 @@ def suite(tree):
                           cwd=tree, capture_output=True, text=True).returncode
 
 
+def build_tree():
+    """A temp tree the suite runs in: tests/, the lint, and the real workflows (the suite lints
+    them, so a tree without them fails before any mutant is tried). Returns (tree, lint path)."""
+    tree = pathlib.Path(tempfile.mkdtemp())
+    shutil.copytree(ROOT / "tests", tree / "tests")
+    shutil.copytree(ROOT / ".github" / "workflows", tree / ".github" / "workflows")
+    (tree / "tools").mkdir()
+    target = tree / "tools" / "check-workflows.py"
+    target.write_text(SRC)
+    return tree, target
+
+
 def main():
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import heavy_lock
     if not heavy_lock.proof():
         print(heavy_lock.refusal("mutate-check-workflows.py", "python3 tools/mutate-check-workflows.py"), file=sys.stderr)
         return 1
-    tree = pathlib.Path(tempfile.mkdtemp())
-    shutil.copytree(ROOT / "tests", tree / "tests")
-    # The suite checks the real ci.yml too.
-    shutil.copytree(ROOT / ".github" / "workflows", tree / ".github" / "workflows")
-    (tree / "tools").mkdir()
-    target = tree / "tools" / "check-workflows.py"
-    target.write_text(SRC)
+    tree, target = build_tree()
     if suite(tree) != 0:
         print("mutate-check-workflows: the unmutated tests fail; fix them first")
         return 1

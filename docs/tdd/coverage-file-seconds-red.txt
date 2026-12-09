@@ -1,0 +1,10 @@
+RED record: tools/coverage-py.sh printing each bats file's seconds under coverage. 5 tests were added to
+tests/coverage-py-sh.bats and run before the script changed: 4 of the 43 tests failed (the junit report
+flags, the per-file lines of a shard, the same for the unsharded run, and the one line when no report can
+be read). The fifth (a shard with no bats files prints nothing about seconds) passed at once, as the script
+then printed no such line at all. After the change all 43 pass.
+
+The tests' stub bats was changed with them: it now puts the report flags in their own file and writes a
+given report into the --output directory, so the earlier tests still see only the other arguments.
+
+The flags and the parser were also checked once against the pinned bats on two real bats files.

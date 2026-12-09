@@ -16,6 +16,8 @@ the codes it can return.
 | 75 | Try again later: a lock stayed busy, or a resource is starved. | Wait, then run the same command again. Never treat it as a failure of the change. |
 | 78 | Config: a required setting is missing or invalid. | Fix the settings ([settings.md](settings.md)). |
 
+A code of 128+N means the script was stopped by signal N (130 for INT, 143 for TERM).
+
 ## Landing
 
 Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
@@ -62,6 +64,16 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 2 | `doctor-watch` | The doctor's own error: any `--doctor` exit but 0, or 1 with FAIL lines (2, a crash's 127, a signal's 137 or 143). Never read as ok. |
 | 78 | `schedule` | The gate isn't installed yet (`install --yes` first). |
 
+## Land-ask check
+
+`tools/gate/land-ask-check.sh` ([land-ask-check.md](land-ask-check.md)).
+
+| Code | Meaning |
+|---|---|
+| 0 | Every check passed; the evidence is on stdout. |
+| 1 | A review or a mutation log failed a check; `FAIL:` lines on stderr say which. |
+| 2 | Usage (a bad SHA, a missing argument, options that don't go together, `--mutants-only` not first), or a bash older than 4. |
+
 ## crewkit
 
 The `crewkit` command and its verbs ([crewkit.md](crewkit.md)). A verb that changes state is a dry
@@ -75,6 +87,7 @@ run without `--yes`.
 | 44 | TOKEN-REFUSED | A join token was refused: unknown, already used, expired, or issued for another node. |
 | 45 | NOT-A-BRIDGE | A herdr pane prompt that the transport rule doesn't allow (`pane-ask` is the sender; `crewkit ask` hands its message to the local hub-bridge, which runs `pane-ask`): the caller isn't this host's bridge, the target isn't the other node's configured bridge, or the target is on this host. Across hosts only bridge prompts bridge; on one host sessions use `SendMessage`. A guard rail, not enforcement. |
 | 64 | USAGE | A missing or malformed argument, or no such verb. |
+| 69 | UNAVAILABLE | `crewkit status` could not read the owner API (`owner_api.url`): unreachable, a timeout, a non-200 answer, a body over 64 KiB, or one that is not the v1 shape. The node rows and the line `OWNER  status unavailable` are printed. The one exception to "with `--json` stdout is empty on every exit but 0": the document is printed, with `owner` set to `{"reachable": false}`. Nothing of the answer is printed. Check the API and the token, then run `crewkit status` again. |
 | 75 | BUSY | A lock stayed held for `lock_wait_seconds`, or a host limit (`limits.*`) refused the work. Wait, then run the same command again. |
 | 78 | CONFIG | A required setting is missing or invalid, or the machine isn't set up for the verb. One case: bash older than 4.4 (on macOS: `brew install bash`, and put it first on `PATH`). |
 | 129, 130, 143 | SIGNAL | A verb that uses the result library ([json.md](json.md)) was stopped by HUP, INT or TERM (128 plus the signal number). The cleanup ran first, and with `--json`, once the first step has started, the result was printed as `failed`. |

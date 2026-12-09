@@ -1,0 +1,72 @@
+{
+  "target": "install.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "--filter",
+    "closing line",
+    "tests/install.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the work directory is kept",
+      "old": "  [[ -z ${tmp:-} ]] || rm -rf \"$tmp\" || true",
+      "new": "  true"
+    },
+    {
+      "name": "no closing line for any run",
+      "old": "((${started:-0})) || return \"$rc\"",
+      "new": "return \"$rc\""
+    },
+    {
+      "name": "a dry run says done",
+      "old": "if ((yes)); then\n        echo \"done:",
+      "new": "if true; then\n        echo \"done:"
+    },
+    {
+      "name": "the steps are not separated",
+      "old": "names+=\"${names:+, }$s\"",
+      "new": "names+=\"$s\""
+    },
+    {
+      "name": "bootstrap's own pause reads as a flags pause",
+      "old": "if ((${bootstrap_paused:-0})); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "bootstrap's own pause is not marked",
+      "old": "    bootstrap_paused=1",
+      "new": "    :"
+    },
+    {
+      "name": "an interrupt reads as a failure",
+      "old": "if [[ -n ${sig:-} ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "INT exits 1",
+      "old": "trap 'sig=SIGINT; exit 130' INT",
+      "new": "trap 'sig=SIGINT; exit 1' INT"
+    },
+    {
+      "name": "TERM is not trapped",
+      "old": "trap 'sig=SIGTERM; exit 143' TERM",
+      "new": ":"
+    },
+    {
+      "name": "the running step is not named",
+      "old": "  current=$s\n",
+      "new": "  current=''\n"
+    },
+    {
+      "name": "the pause line goes to stdout",
+      "old": "step, exit 3\" >&2",
+      "new": "step, exit 3\""
+    },
+    {
+      "name": "the done line goes to stderr",
+      "old": "echo \"done: ${#steps[@]} steps run ($list), exit 0\"",
+      "new": "echo \"done: ${#steps[@]} steps run ($list), exit 0\" >&2"
+    }
+  ]
+}

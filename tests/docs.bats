@@ -82,7 +82,12 @@ bare_waits() {
 # dollar-quote opening outside a comment is read on its own up to its closing quote (over later
 # lines too), so a stray one, as at the end of a quoted regex, can't hide the next. Escapes are
 # read in pairs, so two backslashes before a u are a literal backslash. A trailing comment counts
-# as one only when the quoting before it on its line reads cleanly; otherwise it is reported.
+# as one only when the quoting before it on its line reads cleanly; otherwise it is reported. The
+# format argument of printf (single- or double-quoted, after -v NAME and --) is read the same way,
+# since printf expands a u or U escape by the locale too. So are the arguments of a printf whose
+# format has a %b, and of an echo whose leading options turn on escapes (-e; the last of -e/-E
+# wins), since those expand a u or U escape by the locale too. Those arguments may run on over a
+# backslash-newline. The tree test reads the files u_escape_files names.
 u_escapes() {
   python3 - "$@" <<'PY'
 import re, sys
@@ -105,13 +110,101 @@ for path in sys.argv[1:]:
         for e in re.finditer(r"\\(.)", string.match(text, at).group()[2:], re.S):
             if e.group(1) in ("u", "U"):
                 found.add(text.count("\n", 0, at + 2 + e.start()) + 1)
+    pf = re.compile(r"[ \t]+(?:-v[ \t]+[^ \t;&|)]+[ \t]+)?(?:--[ \t]+)?")
+    dq = re.compile(r'(?:\\.|[^"\\])*', re.S)
+    ws = re.compile(r"(?:[ \t]|\\\n)*")
+    run = re.compile(r"[^ \t;&|)\n'\"]+")
+    opt = re.compile(r"[ \t]+(-[neE]+)(?=[ \t;&|)\n]|$)")
+    def in_comment(at):
+        start = text.rfind("\n", 0, at) + 1
+        c = comment.match(text[start:].split("\n", 1)[0])
+        return bool(c and c.end() <= at - start)
+    def quoted_word(p):
+        quote = text[p:p + 1]
+        if quote == "'":
+            end = text.find("'", p + 1)
+            if end < 0:
+                return None
+            seen = text[p + 1:end]
+            return seen, [p + 1 + i for i in range(len(seen))], end + 1
+        if quote == '"':
+            end = dq.match(text, p + 1).end()
+            if text[end:end + 1] != '"':
+                return None
+            chars, offs = [], []
+            for t in re.finditer(r'\\([\\"$\x60])|.', text[p + 1:end], re.S):
+                chars.append(t.group(1) or t.group())
+                offs.append(p + 1 + t.start())
+            return "".join(chars), offs, end + 1
+        return None
+    def args(p):
+        while True:
+            p = ws.match(text, p).end()
+            if p >= len(text) or text[p] in ";&|)\n#":
+                return
+            if text[p] in "'\"":
+                w = quoted_word(p)
+                if w is None:
+                    return
+                yield w
+                p = w[2]
+            else:
+                m = run.match(text, p)
+                if m.end() == p:
+                    return
+                p = m.end()
+    def hits(seen, offs):
+        for e in re.finditer(r"\\(.)", seen, re.S):
+            if e.group(1) in ("u", "U"):
+                found.add(text.count("\n", 0, offs[e.start()]) + 1)
+    for word in re.finditer(r"(?:^|(?<=[\s;&|(\x60]))printf(?=[ \t])", text, re.M):
+        if in_comment(word.start()):
+            continue
+        p = pf.match(text, word.end()).end()
+        w = quoted_word(p)
+        if w is None:
+            continue
+        seen, offs, end = w
+        hits(seen, offs)
+        if re.search(r"%[-+ #0]*(?:[1-9][0-9]*)?(?:\.[0-9]*)?b", seen.replace("%%", "")):
+            for seen2, offs2, _ in args(end):
+                hits(seen2, offs2)
+    for word in re.finditer(r"(?:^|(?<=[\s;&|(\x60]))echo(?=[ \t])", text, re.M):
+        if in_comment(word.start()):
+            continue
+        p, escapes = word.end(), False
+        while True:
+            m = opt.match(text, p)
+            if not m:
+                break
+            letters = re.findall(r"[eE]", m.group(1))
+            if letters:
+                escapes = letters[-1] == "e"
+            p = m.end(1)
+        if escapes:
+            for seen2, offs2, _ in args(p):
+                hits(seen2, offs2)
     for line in sorted(found):
-        print(f"{path}:{line}: a u or U escape in a dollar-quoted string; use hex bytes (docs/testing.md)")
+        print(f"{path}:{line}: a u or U escape in a dollar-quoted string, a printf format, or a printf %b or echo -e argument; use hex bytes (docs/testing.md)")
 PY
 }
 
-@test "no bats file has a u or U escape in a dollar-single-quoted string (spell the bytes in hex)" {
-  run u_escapes "$REPO"/tests/*.bats
+# u_escape_files ROOT: the files the u-escape lint reads, the bats files, the bash helpers and the tools' shell scripts.
+u_escape_files() {
+  local f
+  for f in "$1"/tests/*.bats "$1"/tests/*.bash "$1"/tools/*.sh; do
+    if [[ -e $f ]]; then printf '%s\n' "$f"; fi
+  done
+}
+
+@test "no bats file, bash helper or tools script has a u or U escape in a dollar-quoted string or a printf format (spell the bytes in hex)" {
+  local files
+  files=$(u_escape_files "$REPO")
+  # the list is the real one, so an empty or short list can't pass this test by linting nothing
+  [[ $'\n'$files$'\n' == *$'\n'"$REPO/tests/docs.bats"$'\n'* ]]
+  [[ $'\n'$files$'\n' == *$'\n'"$REPO/tests/helpers.bash"$'\n'* ]]
+  [[ $'\n'$files$'\n' == *$'\n'"$REPO/tools/coverage-py.sh"$'\n'* ]]
+  run u_escapes $files
   printf '%s\n' "$output"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -156,8 +249,105 @@ PY
     "x=${s}${b}${b}${b}${b}U0001F600$q" \
     "x=${s}a${b}xe2${b}x80${b}xaeb$q" \
     "x=${q}${b}u202e$q y=\"${b}u202e\"" \
-    "x=${s}a${b}n$q; printf ${q}${b}u202e$q" \
+    "x=${s}a${b}n$q; printf %s ${q}${b}u202e$q" \
     "grep ${q}^$d$q f" > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "u_escape_files lists the bats files, the bash helpers and the tools' shell scripts, and nothing else" {
+  local root="$BATS_TEST_TMPDIR/r"
+  mkdir -p "$root/tests" "$root/tools" "$root/docs"
+  : > "$root/tests/a.bats"; : > "$root/tests/h.bash"; : > "$root/tests/x.py"; : > "$root/tests/notes.md"
+  : > "$root/tools/t.sh"; : > "$root/tools/y.py"; : > "$root/docs/z.sh"
+  run u_escape_files "$root"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$root/tests/a.bats"$'\n'"$root/tests/h.bash"$'\n'"$root/tools/t.sh" ]
+}
+
+@test "the u-escape lint catches the escape in a bash helper and a tools script" {
+  local d='$' q="'" b='\' root="$BATS_TEST_TMPDIR/r2" s
+  s=$d$q
+  mkdir -p "$root/tests" "$root/tools"
+  printf '%s\n' "x=${s}${b}u202e$q" > "$root/tests/h.bash"
+  printf '%s\n' "y=${s}a${b}U0001F600$q" > "$root/tools/t.sh"
+  run u_escapes $(u_escape_files "$root")
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -d: -f1,2)" = "$root/tests/h.bash:1"$'\n'"$root/tools/t.sh:1" ]
+}
+
+@test "the u-escape lint reports a u or U escape in a printf format" {
+  local d='$' q="'" dq='"' b='\' f="$BATS_TEST_TMPDIR/bad.sh" n want=""
+  printf '%s\n' \
+    "printf ${q}${b}u202e$q" \
+    "printf ${dq}a${b}U0001F600b$dq" \
+    "printf -v x ${q}%s${b}u00e9$q y" \
+    "printf -- ${q}${b}u00e9${b}n$q" \
+    "printf -v x -- ${dq}${b}u00e9$dq" \
+    "out=$d(printf ${q}${b}u200b$q)" \
+    "true && printf ${q}%s${b}u00e9$q a" \
+    "if x; then printf ${q}${b}${b}${b}u00e9$q; fi" > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  for n in 1 2 3 4 5 6 7 8; do want+="$f:$n"$'\n'; done
+  [ "$(printf '%s\n' "$output" | cut -d: -f1,2)" = "${want%$'\n'}" ]
+}
+
+@test "the u-escape lint passes jq, JSON, Python and plain single-quoted text, and printf arguments" {
+  local q="'" dq='"' b='\' f="$BATS_TEST_TMPDIR/good.sh"
+  printf '%s\n' \
+    "jq -n ${q}${dq}${b}u00e9$dq$q" \
+    "jq -c ${q}.a=${dq}x${b}u0001y$dq$q f" \
+    "printf ${q}%s${b}n$q ${q}{${dq}a${dq}: ${dq}${b}u00e9$dq}$q" \
+    "python3 -c ${q}print(${dq}${b}u00e9$dq)$q" \
+    "x=${q}${b}u00e9$q" \
+    "echo ${q}${b}u202e$q ${dq}${b}u202e$dq" \
+    "printf ${q}%s$q ${q}${b}u00e9$q" \
+    "printf ${q}${b}${b}u00e9$q" \
+    "# printf ${q}${b}u202e$q" \
+    "true # printf ${q}${b}u202e$q" > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "the u-escape lint reports a u or U escape in a printf %b argument or an echo -e argument" {
+  local d='$' q="'" dq='"' b='\' f="$BATS_TEST_TMPDIR/bad.sh" n want=""
+  printf '%s\n' \
+    "printf ${q}%b$q ${q}${b}u00e9$q" \
+    "printf ${q}%s%b${b}n$q x ${dq}${b}u00e9$dq" \
+    "printf -v v ${q}%-3b$q ${q}${b}U0001F600$q" \
+    "echo -e ${q}${b}u00e9$q" \
+    "echo -ne ${dq}a${b}u202e$dq" \
+    "echo -n -e ${q}x$q ${q}${b}u00e9$q" \
+    "out=$d(echo -e ${q}${b}u200b$q)" \
+    "true && echo -E -e ${q}${b}u00e9$q" \
+    "printf ${q}%b${b}n$q ${b}" \
+    "  ${q}${b}u00e9$q" \
+    "echo -e ${b}" \
+    "  ${dq}a${b}U0001F600$dq" > "$f"
+  run u_escapes "$f"
+  [ "$status" -eq 0 ]
+  for n in 1 2 3 4 5 6 7 8 10 12; do want+="$f:$n"$'\n'; done
+  [ "$(printf '%s\n' "$output" | cut -d: -f1,2)" = "${want%$'\n'}" ]
+}
+
+@test "the u-escape lint passes hex bytes in %b and echo -e, %%b, echo without -e, a later -E and a literal backslash" {
+  local q="'" b='\' f="$BATS_TEST_TMPDIR/good.sh"
+  printf '%s\n' \
+    "printf ${q}%b$q ${q}${b}xe2${b}x80${b}xae$q" \
+    "printf ${q}%s${b}n$q ${q}${b}u00e9$q" \
+    "printf ${q}%%b$q ${q}${b}u00e9$q" \
+    "printf ${q}%b$q ${q}${b}${b}u00e9$q" \
+    "echo ${q}${b}u00e9$q" \
+    "echo -n ${q}${b}u00e9$q" \
+    "echo -e -E ${q}${b}u00e9$q" \
+    "echo -ex ${q}${b}u00e9$q" \
+    "echo -e ${q}${b}${b}u00e9$q" \
+    "echo -e ${q}a$q; echo ${q}${b}u00e9$q" \
+    "# echo -e ${q}${b}u00e9$q" \
+    "true # printf ${q}%b$q ${q}${b}u00e9$q" > "$f"
   run u_escapes "$f"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
