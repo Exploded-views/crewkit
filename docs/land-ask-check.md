@@ -31,15 +31,16 @@ For each review file:
 **Use the word `verdict` only on your verdict line.** The check is an allow-list, so it fails
 closed. The file is read with its line endings normalised (a carriage return before a line feed is
 dropped, and any other carriage return is read as a line break, as a renderer shows it), one
-leading byte-order mark dropped, a leading `* ` list bullet turned into `- `, and then `*`, `_` and
-backticks removed. An HTML comment that holds the word `verdict` (any case) or a head line,
+leading byte-order mark dropped, a leading star list bullet (`*` and a space) turned into a hyphen
+bullet (`-` and a space), and then `*`, `_` and backticks removed. An HTML comment that holds
+the word `verdict` (any case) or a head line,
 or that is never closed, fails the review (`<!-->` and `<!--->` are empty comments, as in HTML; a
 comment opener quoted in code still counts as one). Then every comment is removed, across lines.
 After that, every line that holds the word (any case, any suffix, such as `Verdicts`) must read
 exactly as below, so it holds no `<` at all and `>` only among its leading markers:
 
 - optional leading spaces or `>` (no list marker, number or heading mark), and an optional
-  `Overall ` or `Final `;
+  `Overall` or `Final` followed by a space;
 - the word, then a separator: a colon, `=`, an em or en dash, or a hyphen and a space (spaces
   before it are fine);
 - `APPROVE`, `APPROVED`, `SAFE` or `MERGE`, in any case, optionally followed by `WITH NITS` (a
