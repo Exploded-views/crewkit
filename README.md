@@ -49,8 +49,9 @@ working:
   commands on a shared slot pool, claude-memsync keeps Claude Code's memory in step across
   machines, [herdr](https://github.com/Exploded-views/herdr) (our fork of upstream
   [herdrdev/herdr](https://github.com/herdrdev/herdr)) keeps agent sessions running in panes,
-  and [rtk](https://github.com/rtk-ai/rtk) shortens command output. The installer fetches
-  pinned releases of all four and verifies them before use.
+  [rtk](https://github.com/rtk-ai/rtk) shortens command output, and gitleaks scans pushes for
+  secrets (the push gate runs it). The installer fetches pinned releases of all five and
+  verifies them before use.
 
 crewkit itself is a plugin marketplace, an installer and the docs that tie the pieces together.
 
@@ -143,8 +144,8 @@ Every flag, step and exit code is in [docs/install.md](docs/install.md).
 
 ### The installer
 
-Each pinned tool (bitc, claude-memsync, herdr, then rtk) must pass every check before it is
-installed. `--only` picks which steps run.
+Each pinned tool (bitc, gitleaks, claude-memsync, herdr, then rtk) must pass every check before
+it is installed. `--only` picks which steps run.
 
 ```mermaid
 flowchart TD
@@ -315,7 +316,7 @@ How they connect:
 | **crew-lanes** | Claude Code plugin: a worktree and branch per lane, campaign state, review verdicts, paced GitHub writes and a gated lander (`lane-land`). | [plugins/crew-lanes](plugins/crew-lanes/) | Preview, in development; not installed by `install.sh` |
 | **crew-orchestrator** | Claude Code plugin: the coordinating session's batch lander (`land-batch`) and the `landing-queue` skill for running it. | [plugins/crew-orchestrator](plugins/crew-orchestrator/) | Preview, in development; not installed by `install.sh` |
 | **crew-nodes** | Claude Code plugin: cross-node tooling over herdr; `pane-ask` sends one message from a machine's bridge to the bridge on another machine and waits for its reply (bridge to bridge only; on one machine, sessions use `SendMessage`). | [plugins/crew-nodes](plugins/crew-nodes/) | Preview, in development; installed (first) by `install.sh` |
-| **crewkit** (the command) | The front door for a crew across machines: `crewkit doctor` checks a node's install, `crewkit outbox add` and `crewkit holder tokens` feed the registry holder, `crewkit watchline` writes the content-free watcher's lines. The multi-node verbs (`init`, `join`, `status`, `open`, `ask`) are in development. | [docs/crewkit.md](docs/crewkit.md) | Preview, in development; `./install.sh --only cli` links it into `~/.local/bin` |
+| **crewkit** (the command) | The front door for a crew across machines: `crewkit doctor` checks a node's install, `crewkit outbox add` and `crewkit holder tokens` feed the registry holder, `crewkit watchline` writes the content-free watcher's lines. `crewkit status` shows every node; the other multi-node verbs (`init`, `join`, `open`, `ask`) are in development. | [docs/crewkit.md](docs/crewkit.md) | Preview, in development; `./install.sh --only cli` links it into `~/.local/bin` |
 | **herdr** | Terminal runtime for coding agents: keeps panes and agent sessions running, scriptable by `herdr agent` and `herdr pane`. | Fork [Exploded-views/herdr](https://github.com/Exploded-views/herdr) (of upstream [herdrdev/herdr](https://github.com/herdrdev/herdr)) | v0.9.5-ev.3, pinned; `install.sh` also runs `herdr integration install` for each agent CLI it finds |
 | **rtk** | CLI proxy that shortens command output before it reaches the model. | Upstream [rtk-ai/rtk](https://github.com/rtk-ai/rtk); notes in [docs/rtk.md](docs/rtk.md) | v1.1.0, pinned; `install.sh` runs `rtk init -g --auto-patch` |
 
@@ -338,9 +339,9 @@ What has shipped is under [Pieces](#pieces).
 
 **Next** (planned, not built):
 
-- A `crewkit` command line for crews that span machines: `crewkit init` makes this machine the
-  first node, `crewkit join` adds another, and `crewkit status` shows every node, its agents
-  and what is waiting on you. It builds on [herdr](https://github.com/Exploded-views/herdr) as the
+- The rest of the `crewkit` command line for crews that span machines: `crewkit init` makes this
+  machine the first node and `crewkit join` adds another (`crewkit status` has shipped; see
+  [Pieces](#pieces)). It builds on [herdr](https://github.com/Exploded-views/herdr) as the
   agent runtime on each node.
 - The lead-pane guard hook from [Known gaps](SECURITY.md#known-gaps).
 - The remaining landers (merge when green, wait for a quiet release, land when ready) and a
@@ -350,7 +351,8 @@ What has shipped is under [Pieces](#pieces).
 
 - **`crewkit up --provider <p>`**: one command creates a host through a provider (through
   bitc's provider layer where possible) and adds it to the crew.
-- **Asking the human.** Owner approvals and alerts through yo-human (below).
+- **Asking the human.** More owner approvals and alerts through yo-human (below).
+  `crewkit owner send` already pushes owner-notify items through `yo-human notify`.
 
 ## The Exploded Views family
 
@@ -360,6 +362,9 @@ crewkit, [bitc](https://github.com/Exploded-views/bitc) and
 Views. A fourth project, [yo-human](https://github.com/Exploded-views/yo-human), is how an
 agent notifies, asks and escalates to its human. It is public, with macOS and Linux binaries
 on its [Releases](https://github.com/Exploded-views/yo-human/releases) page (latest v0.3.0).
+The [herdr fork](https://github.com/Exploded-views/herdr) and
+[crewkit-app](https://github.com/Exploded-views/crewkit-app) (an API-first web app for crewkit
+crews, in early development) are part of the family too.
 
 ## Docs
 
