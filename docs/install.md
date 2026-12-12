@@ -113,9 +113,9 @@ when a step failed, and 3 when it paused for a human (see [exit-codes.md](exit-c
    of `herdr --version` must be exactly `herdr <version>`, where `<version>` is the pin's
    optional `HERDR_VERSION` and otherwise the tag without its `v`. The fork's binary still
    reports its base version (`herdr 0.9.5`), not the tag, so the pin sets `HERDR_VERSION=0.9.5`.
-   Upstream prints the same line, so until fork issue 20 is fixed the pinned tarball sha256 is
-   the real identity check, not the version line; drop `HERDR_VERSION` with the first pin after
-   that fix.
+   Upstream prints the same line, so the pinned tarball sha256 is the real identity check, not
+   the version line. The fork defers a tagged version line (fork issue 20 is closed); drop
+   `HERDR_VERSION` with the first pin whose binary reports its tag.
    Then, for each agent CLI on PATH (`claude`, `codex`, `opencode`, `copilot`, `cursor-agent`,
    `droid`, `qwen`, `kimi`, `pi`), it runs `herdr integration install <agent>` (`cursor` for
    `cursor-agent`). With none of them on PATH it installs herdr only; that is not a failure. An
