@@ -1317,7 +1317,8 @@ chk_fail() {
 @test "checks: the CodeQL exception does not apply to another author" {
   local login
   for login in someone dependabot dependabotb dependabott 'dependabot[bot]x' 'xdependabot[bot]' \
-    app/dependabot-preview 'dependabot-preview[bot]' evil/app/dependabot app/dependabotx App/Dependabot ""; do
+    app/dependabot-preview 'dependabot-preview[bot]' evil/app/dependabot app/dependabotx App/Dependabot "" \
+    'app/dependabot\nx' 'x\ndependabot[bot]'; do
     exc_files "2 configurations not found" "$login" 0
     chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "login case: '$login'" >&2; return 1; }
   done
@@ -1337,7 +1338,7 @@ chk_fail() {
 
 @test "checks: the CodeQL exception needs the exact run name and a neutral completed run" {
   local n
-  for n in codeql "CodeQL " CodeQL-extra "Analyze (CodeQL)"; do
+  for n in codeql "CodeQL " CodeQL-extra "Analyze (CodeQL)" 'CodeQL\nx' 'x\nCodeQL'; do
     exc_run "$n" neutral completed "2 configurations not found"
     chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "name case: '$n'" >&2; return 1; }
   done
@@ -1349,6 +1350,10 @@ chk_fail() {
   chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "in_progress null" >&2; return 1; }
   exc_run CodeQL neutral queued "2 configurations not found"
   chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "queued neutral" >&2; return 1; }
+  exc_run CodeQL NEUTRAL completed "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "conclusion NEUTRAL" >&2; return 1; }
+  exc_run CodeQL neutral COMPLETED "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "status COMPLETED, neutral" >&2; return 1; }
 }
 
 @test "checks: the CodeQL exception needs zero open alerts" {
@@ -1388,6 +1393,10 @@ chk_fail() {
   chk_fail --checks "$C" || { echo "queued success" >&2; return 1; }
   checks_file "$C" "$(run_json Build success in_progress)"
   chk_fail --checks "$C" || { echo "in_progress success" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success COMPLETED)"
+  chk_fail --checks "$C" || { echo "status COMPLETED, success" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success Completed)"
+  chk_fail --checks "$C" || { echo "status Completed, success" >&2; return 1; }
 }
 
 @test "checks: a run for another head blocks" {
@@ -1403,6 +1412,8 @@ chk_fail() {
   chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "codeql run on another head" >&2; return 1; }
   checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json Lint success completed ok "$OTHER")"
   chk_fail --checks "$C" || { echo "third run on another head" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success completed ok "${SHA^^}")"
+  chk_fail --checks "$C" || { echo "head_sha in upper case" >&2; return 1; }
 }
 
 @test "checks: a missing page, zero runs or a bad file blocks" {
@@ -1430,6 +1441,11 @@ chk_fail() {
   chk_fail --checks "$C" || { echo "run without head_sha" >&2; return 1; }
   printf '{"total_count": 1, "check_runs": [{"name": "Build", "head_sha": "%s", "conclusion": "success"}]}\n' "$SHA" > "$C"
   chk_fail --checks "$C" || { echo "run without status" >&2; return 1; }
+  printf '{"total_count": 1, "check_runs": ["x"]}\n' > "$C"
+  chk_fail --checks "$C" || { echo "run is a string" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success)"
+  printf '{"total_count": 1, "check_runs": [%s]}\n' "$(run_json Test success)" >> "$C"
+  chk_fail --checks "$C" || { echo "two objects back to back" >&2; return 1; }
 }
 
 @test "checks: two CodeQL neutral runs are not excused" {
@@ -1476,6 +1492,23 @@ chk_fail() {
     printf '%s\n' "$body" > "$A"
     chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "alerts body: $body" >&2; return 1; }
   done
+  # R10: the files are validated even when every run is completed success and no exception is needed
+  for body in '[{"state":"open"}]' '{}'; do
+    exc_files "2 configurations not found" app/dependabot 0
+    checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+    printf '%s\n' "$body" > "$A"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, alerts body: $body" >&2; return 1; }
+  done
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+  : > "$A"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, alerts empty file" >&2; return 1; }
+  for body in '{}' 'not json'; do
+    exc_files "2 configurations not found" app/dependabot 0
+    checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+    printf '%s\n' "$body" > "$P"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, pr body: $body" >&2; return 1; }
+  done
 }
 
 @test "checks: usage" {
@@ -1505,6 +1538,8 @@ chk_fail() {
   chk_usage "$SHA" "$MREV" --checks "$C" --alerts || { echo "--alerts last, no operand" >&2; return 1; }
   chk_usage "$SHA" "$MREV" --pr "$P" --alerts "$A" || { echo "--pr and --alerts, no --checks" >&2; return 1; }
   chk_usage "$SHA" "$MREV" --checks --pr "$P" || { echo "--checks operand is a flag" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --pr --alerts "$A" || { echo "--pr operand is a flag" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --alerts --pr "$P" || { echo "--alerts operand is a flag" >&2; return 1; }
   chk_usage "$SHA" "$MREV" --checks "$C" --pr "$P" --pr "$P" || { echo "--pr twice, no --alerts" >&2; return 1; }
   chk_usage "$SHA" "$MREV" --checks "$C" --alerts "$A" --alerts "$A" || { echo "--alerts twice, no --pr" >&2; return 1; }
   chk_usage "$SHA" "$MREV" --mutants "$spec" "$la" --checks "$C" || { echo "--checks after --mutants" >&2; return 1; }
@@ -1527,13 +1562,18 @@ chk_fail() {
   [[ $output != *zzjsonmark* ]]
   # the review line's own evidence names the verdict; only the other lines are checked for the run name
   [[ $(grep -v '^review:' <<< "$output") != *"Verdict: MERGE"* ]]
-  # second: only the excusable CodeQL run fails the exception; the login and an alert field carry the marker
+  # second: only the excusable CodeQL run fails the exception; the marker is only in a non-dependabot login
   checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" \
     "$(run_json CodeQL neutral completed "2 configurations not found")"
   pr_file "$P" zzjsonmark
+  alerts_file "$A" 0
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "marker in login only" >&2; return 1; }
+  [[ $output != *zzjsonmark* ]] || { echo "marker printed (login only): $output" >&2; return 1; }
+  # second b: the marker is only in an alert; the login is dependabot
+  pr_file "$P" app/dependabot
   printf '[{"number": 1, "state": "open", "rule": "zzjsonmark"}]\n' > "$A"
-  chk_fail --checks "$C" --pr "$P" --alerts "$A"
-  [[ $output != *zzjsonmark* ]]
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "marker in alert only" >&2; return 1; }
+  [[ $output != *zzjsonmark* ]] || { echo "marker printed (alert only): $output" >&2; return 1; }
   # third: a valid dependabot PR and a marker in the CodeQL title
   exc_files "zzjsonmark configurations not found" app/dependabot 0
   chk_fail --checks "$C" --pr "$P" --alerts "$A"
@@ -1545,7 +1585,9 @@ chk_fail() {
   [ "$status" -eq 0 ] || { echo "rc $status: $output" >&2; return 1; }
   [ "${#lines[@]}" -eq 1 ]
   [[ ${lines[0]} == review:* ]]
-  local re="^review: mrev\.md \(sha256 [0-9a-f]{12}\) \"Verdict: MERGE\" covers $SHA\$"
+  local sum
+  sum=$(sha256sum "$MREV" | cut -c1-12)
+  local re="^review: mrev\.md \(sha256 $sum\) \"Verdict: MERGE\" covers $SHA\$"
   [[ $output =~ $re ]] || { echo "review line differs: $output" >&2; return 1; }
   ! grep -q '^checks:' <<< "$output" || false
 }
