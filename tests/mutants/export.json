@@ -925,8 +925,13 @@
     },
     {
       "name": "the herdr fork is not on the public list",
-      "old": "                (\"exploded-views\", \"herdr\"))",
-      "new": "                )"
+      "old": "                (\"exploded-views\", \"herdr\"), (\"exploded-views\", \"crewkit-app\"))",
+      "new": "                (\"exploded-views\", \"crewkit-app\"))"
+    },
+    {
+      "name": "crewkit-app is not on the public list",
+      "old": "                (\"exploded-views\", \"herdr\"), (\"exploded-views\", \"crewkit-app\"))",
+      "new": "                (\"exploded-views\", \"herdr\"))"
     },
     {
       "name": "the refusal hint lists a fixed set of names",

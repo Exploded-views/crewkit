@@ -151,7 +151,7 @@ CLONE_PATH = re.compile(r"<home>/projects/[^/\s]+")
 # history) the dev repo's old name, and a number or link into it is refused.
 PUBLIC_REPOS = (("exploded-views", "bitc"), ("exploded-views", "yo-human"), ("exploded-views", "claude-utils"),
                 ("marimerllc", "claude-utils"), ("owner", "bitc"), ("owner", "yo-human"), ("owner", "claude-utils"),
-                ("exploded-views", "herdr"))
+                ("exploded-views", "herdr"), ("exploded-views", "crewkit-app"))
 # The names on PUBLIC_REPOS, once each, for the refusal hint (so a repo added above is named there too).
 PUBLIC_NAMES = ", ".join(dict.fromkeys(r for _, r in PUBLIC_REPOS))
 # Other people's public repos, linked as they are (the pinned releases, the test runner's tarball),
