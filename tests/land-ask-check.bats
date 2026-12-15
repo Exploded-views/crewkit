@@ -1414,6 +1414,10 @@ chk_fail() {
   chk_fail --checks "$C" || { echo "third run on another head" >&2; return 1; }
   checks_file "$C" "$(run_json Build success completed ok "${SHA^^}")"
   chk_fail --checks "$C" || { echo "head_sha in upper case" >&2; return 1; }
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found" "${SHA^^}")"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "codeql run head_sha in upper case" >&2; return 1; }
 }
 
 @test "checks: a missing page, zero runs or a bad file blocks" {
@@ -1493,6 +1497,13 @@ chk_fail() {
     chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "alerts body: $body" >&2; return 1; }
   done
   # R10: the files are validated even when every run is completed success and no exception is needed
+  # control: valid files with every run success pass, with no exception used
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+  run lac "$SHA" "$MREV" --checks "$C" --pr "$P" --alerts "$A"
+  [ "$status" -eq 0 ] || { echo "all success, valid files: rc $status: $output" >&2; return 1; }
+  [ "${#lines[@]}" -eq 2 ] || { echo "all success, valid files: $output" >&2; return 1; }
+  [[ ${lines[1]} == "checks: 2 check runs, 2 success" ]] || { echo "all success, valid files: $output" >&2; return 1; }
   for body in '[{"state":"open"}]' '{}'; do
     exc_files "2 configurations not found" app/dependabot 0
     checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
