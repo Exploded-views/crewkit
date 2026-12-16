@@ -72,7 +72,7 @@ never echo the name.
 ## Usage
 
 ```bash
-tools/gate/land-ask-check.sh SHA REVIEW... [--mutants SPEC LOG... | --no-mutants REASON]
+tools/gate/land-ask-check.sh SHA REVIEW... [--checks FILE [--pr FILE --alerts FILE]] [--mutants SPEC LOG... | --no-mutants REASON]
 tools/gate/land-ask-check.sh --mutants-only SHA SPEC LOG...
 ```
 
@@ -131,6 +131,44 @@ form `WORD-N@M` (`WORD` is 1 to 16 letters, `N` and `M` are digits; for example 
 most 300 characters and hold no control character and no byte in 0x80 to 0x9f.
 Only the form of the id is checked; it is not looked up. The evidence line is
 `mutants: skipped (REASON)`.
+
+## CI check runs
+
+`--checks FILE` adds proof that the head's CI is green. `--pr FILE` and `--alerts FILE` only
+widen it by the one exception below. Each takes exactly one operand (which may not start with
+`--`), at most once, among the review files and before `--mutants` or `--no-mutants`. `--pr` or
+`--alerts` without `--checks`, an option twice or without an operand, one placed after
+`--mutants` or `--no-mutants`, and any of the three in `--mutants-only` mode are usage (exit 2).
+
+- `FILE` for `--checks` is the head's check runs as saved from the check-runs API: one strict JSON
+  object (no second document, no `NaN` or `Infinity`) with an integer `total_count` equal to the
+  number of runs listed, and at least one run. Every run has a string `name`, `head_sha` and
+  `status`, and a `conclusion` that is a string or null.
+- Every run must have `head_sha` equal to the SHA, status `completed` and conclusion `success`.
+  All matches are exact and case-sensitive. A missing or unparsable file, a missing page, zero
+  runs, or any other run fails with exit 1 and `FAIL: checks:` lines.
+- `--pr` is the PR as saved by the PR view command (a string `author.login` and a string
+  `headRefOid`); `--alerts` is the open code-scanning alerts as saved from the API (a JSON array).
+  When given, each file is checked even if no run needs the exception: a bad `--pr` file, or an
+  `--alerts` file that is not an array or holds any element, fails.
+
+**The CodeQL exception.** A run named exactly `CodeQL`, completed with conclusion `neutral`,
+whose `output.title` is exactly `N configurations not found` (`N` is 1 to 6 ASCII digits, nothing
+before or after) does not block, only when all of these hold: `--pr` and `--alerts` are both
+given and valid; the PR author login is exactly `app/dependabot` or `dependabot[bot]`; the PR's
+`headRefOid` is the SHA; the alerts array is empty; exactly one run is named `CodeQL`; and every
+other run is completed success on the SHA. Any other neutral run is not excused.
+
+No `FAIL:` line or evidence line prints a run name, title, login or other text from the JSON, only
+fixed words and counts. On a pass one line follows the `review:` line and comes before any
+`mutants:` line:
+
+```text
+checks: R check runs, S success
+checks: R check runs, S success; CodeQL neutral excused: dependabot PR, 0 open alerts
+```
+
+The JSON is read with `python3`, so it is needed with `--checks`.
 
 ## Mutants-only mode
 

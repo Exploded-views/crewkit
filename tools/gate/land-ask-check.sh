@@ -57,6 +57,27 @@
 #       have at most 300 characters and no control character (newline, CR, tab, ESC...). The check is on the id's form
 #       only: it does not look the ruling up. The evidence line is "mutants: skipped (REASON)".
 #
+# CI check runs (normal mode only; each option takes exactly one operand that may not start with "--", at most once, and
+# goes among the review files, before --mutants or --no-mutants; --pr or --alerts without --checks, any option twice or
+# without an operand, one after --mutants or --no-mutants, or one in --mutants-only mode is usage, exit 2):
+#   --checks FILE   the head's check runs as saved from the check-runs API: one strict JSON object (no second document,
+#       NaN or Infinity) {"total_count": N, "check_runs": [...]} with N an integer equal to the runs listed, and at least
+#       one run. Every run is an object with string name, head_sha and status and a conclusion that is a string or null.
+#       Every run must have head_sha equal to SHA, status "completed" and conclusion "success" (exact, case-sensitive).
+#       A missing or unparsable file, a missing page, zero runs or any other run fails: exit 1, "FAIL: checks: ..." lines.
+#   --pr FILE       the PR as saved by the PR view command: an object with a string author.login and a string headRefOid.
+#   --alerts FILE   the open code-scanning alerts as saved from the API: a JSON array.
+#   If --pr or --alerts is given its file is checked even when no run needs the exception: a bad --pr file, or an --alerts
+#   file that is not an array or holds any element, fails.
+#   The one exception: a run named exactly "CodeQL", status "completed", conclusion "neutral", whose output.title matches
+#   the whole of [0-9]{1,6} configurations not found, on the head, does not block, ONLY when --pr and --alerts are both
+#   given and valid, the PR author login is exactly "app/dependabot" or "dependabot[bot]", headRefOid is SHA, the alerts
+#   array is empty, exactly one run is named "CodeQL", and every other run passes the rule above.
+#   The FAIL and evidence lines hold fixed words and counts only, never a name, title, login or other JSON text. On a pass
+#   one line follows the "review:" line and comes before any "mutants:" line:
+#     checks: R check runs, S success[; CodeQL neutral excused: dependabot PR, 0 open alerts]
+#   The JSON is read with python3 -I.
+#
 # Mutants-only mode: land-ask-check.sh --mutants-only SHA SPEC LOG...
 #   --mutants-only must be the FIRST argument. Usage (exit 2): it is not first at top level (any position after the SHA
 #   outside a --mutants or --no-mutants operand); SHA is not 40 hex; SHA, SPEC and at least one LOG are not all given;
@@ -90,7 +111,7 @@ fi
 unset lac_major lac_re
 set -uo pipefail
 usage() {
-  echo "usage: land-ask-check.sh <40-hex sha> <review file>... [--mutants <spec> <log>... | --no-mutants <reason>]" >&2
+  echo "usage: land-ask-check.sh <40-hex sha> <review file>... [--checks <file> [--pr <file> --alerts <file>]] [--mutants <spec> <log>... | --no-mutants <reason>]" >&2
   echo "       land-ask-check.sh --mutants-only <40-hex sha> <spec> <log>..." >&2
   exit 2
 }
@@ -109,11 +130,12 @@ sha=${1-}; shift || true
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || usage
 (($#)) || usage
 reviews=() mspec="" mlogs=() nomut=0 nomut_reason="" havemut=0
+havechk=0 havepr=0 haveal=0 chkfile="" prfile="" alfile=""
 if ((monly)); then
   # --mutants-only SHA SPEC LOG...: no review, no other option; the mutant checks below are the --mutants ones.
   (($# >= 2)) || usage
   havemut=1
-  for a in "$@"; do [[ $a == --no-mutants || $a == --mutants || $a == --mutants-only ]] && usage; done
+  for a in "$@"; do [[ $a == --no-mutants || $a == --mutants || $a == --mutants-only || $a == --checks || $a == --pr || $a == --alerts ]] && usage; done
   mspec=$1; shift; mlogs=("$@"); set --
 fi
 while (($#)); do
@@ -124,7 +146,17 @@ while (($#)); do
       havemut=1; shift
       (($# >= 2)) || usage
       mspec=$1; shift
-      while (($#)); do [[ $1 == --no-mutants || $1 == --mutants ]] && usage; mlogs+=("$1"); shift; done ;;
+      while (($#)); do [[ $1 == --no-mutants || $1 == --mutants || $1 == --checks || $1 == --pr || $1 == --alerts ]] && usage; mlogs+=("$1"); shift; done ;;
+    --checks | --pr | --alerts)
+      # one operand each, at most once, and the operand may not start with "--"
+      (($# >= 2)) || usage
+      [[ $2 == --* ]] && usage
+      case $1 in
+        --checks) ((havechk)) && usage; havechk=1; chkfile=$2 ;;
+        --pr) ((havepr)) && usage; havepr=1; prfile=$2 ;;
+        --alerts) ((haveal)) && usage; haveal=1; alfile=$2 ;;
+      esac
+      shift 2 ;;
     --no-mutants)
       ((nomut || havemut)) && usage
       nomut=1; shift
@@ -134,7 +166,8 @@ while (($#)); do
   esac
 done
 ((monly || ${#reviews[@]})) || usage
-fail=0 ev=() mev=""
+((havepr || haveal) && !havechk) && usage
+fail=0 ev=() mev="" cev=""
 if ((nomut)); then
   if [[ $nomut_reason == *[[:cntrl:]]* ]] || hasc1 "$nomut_reason"; then echo "FAIL: mutants: reason has a control character or a byte in 0x80-0x9f" >&2; fail=1
   elif ((${#nomut_reason} > 300)); then echo "FAIL: mutants: reason is longer than 300 characters" >&2; fail=1
@@ -364,7 +397,134 @@ if ((monly)); then
   printf '%s\n' "mutants-only:${mev#mutants:}" "not a land-ask approval: no review was checked"
   exit 0
 fi
+if ((havechk)); then
+  # CI check runs. One python3 -I call reads the three files with strict JSON and prints only fixed words and integers:
+  # "FAIL: checks: ..." lines, or one "OK R S X" line (R runs, S success, X 1 when the CodeQL exception was used).
+  chk_py=$(cat <<'PY'
+import json, re, sys
+
+sha, cf, haspr, pf, hasal, af = sys.argv[1:7]
+
+
+def bad_const(c):
+    raise ValueError("constant")
+
+
+def load(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    return json.loads(raw.decode("utf-8"), parse_constant=bad_const)
+
+
+def fail(msg):
+    print("FAIL: checks: " + msg)
+
+
+try:
+    doc = load(cf)
+except Exception:
+    fail("the check-runs file is missing or is not one strict JSON document")
+    sys.exit(1)
+
+runs = None
+if isinstance(doc, dict):
+    tc = doc.get("total_count")
+    cr = doc.get("check_runs")
+    if isinstance(tc, int) and not isinstance(tc, bool) and isinstance(cr, list) and tc == len(cr) and len(cr) > 0:
+        good = True
+        for r in cr:
+            if not isinstance(r, dict):
+                good = False
+                break
+            for k in ("name", "head_sha", "status"):
+                if not isinstance(r.get(k), str):
+                    good = False
+            if "conclusion" not in r or not (r["conclusion"] is None or isinstance(r["conclusion"], str)):
+                good = False
+        if good:
+            runs = cr
+if runs is None:
+    fail("the check-runs file is not a complete check-runs object (total_count equal to the runs listed, at least one run, every run with its fields)")
+    sys.exit(1)
+
+title_re = re.compile(r"[0-9]{1,6} configurations not found")
+total = len(runs)
+success = 0
+cand = 0
+codeql = 0
+other_head = 0
+blocked = 0
+for r in runs:
+    if r["name"] == "CodeQL":
+        codeql += 1
+    if r["head_sha"] != sha:
+        other_head += 1
+        blocked += 1
+        continue
+    if r["status"] == "completed" and r["conclusion"] == "success":
+        success += 1
+        continue
+    out = r.get("output")
+    title = out.get("title") if isinstance(out, dict) else None
+    if (r["name"] == "CodeQL" and r["status"] == "completed" and r["conclusion"] == "neutral"
+            and isinstance(title, str) and title_re.fullmatch(title)):
+        cand += 1
+    else:
+        blocked += 1
+
+pr_ok = False
+login = oid = None
+if haspr == "1":
+    try:
+        p = load(pf)
+        a = p["author"]
+        login, oid = a["login"], p["headRefOid"]
+        pr_ok = isinstance(login, str) and isinstance(oid, str)
+    except Exception:
+        pr_ok = False
+    if not pr_ok:
+        fail("the --pr file is missing or is not a PR object with author login and headRefOid")
+al_ok = False
+al_n = 0
+if hasal == "1":
+    try:
+        al = load(af)
+        al_ok = isinstance(al, list)
+        al_n = len(al) if al_ok else 0
+    except Exception:
+        al_ok = False
+    if not al_ok:
+        fail("the --alerts file is missing or is not a JSON array")
+    elif al_n > 0:
+        fail("%d open code-scanning alerts" % al_n)
+
+use = (cand == 1 and codeql == 1 and haspr == "1" and hasal == "1" and pr_ok and al_ok and al_n == 0
+       and login in ("app/dependabot", "dependabot[bot]") and oid == sha)
+if cand and not use:
+    blocked += cand
+if blocked:
+    fail("%d of %d check runs are not completed success on the head (%d for another head)" % (blocked, total, other_head))
+bad = blocked or (haspr == "1" and not pr_ok) or (hasal == "1" and (not al_ok or al_n > 0))
+if bad:
+    sys.exit(1)
+print("OK %d %d %d" % (total, success, 1 if use else 0))
+PY
+)
+  chk_out=$(python3 -I -c "$chk_py" "$sha" "$chkfile" "$havepr" "$prfile" "$haveal" "$alfile" 2>/dev/null) || true
+  chk_ok=0
+  while IFS= read -r cl; do
+    if [[ $cl =~ ^OK\ ([0-9]+)\ ([0-9]+)\ ([01])$ ]]; then
+      chk_ok=1
+      cev="checks: ${BASH_REMATCH[1]} check runs, ${BASH_REMATCH[2]} success"
+      [[ ${BASH_REMATCH[3]} == 1 ]] && cev+="; CodeQL neutral excused: dependabot PR, 0 open alerts"
+    elif [[ $cl == "FAIL: checks: "* ]]; then
+      echo "$cl" >&2; chk_ok=0; fail=1
+    fi
+  done <<< "$chk_out"
+  if ((!chk_ok && !fail)); then echo "FAIL: checks: the check-runs check could not run (python3 missing or failed)" >&2; fail=1; fi
+fi
 ((fail)) && exit 1
 printf 'review: %s\n' "$(IFS=';'; echo "${ev[*]}")"
+[[ -n $cev ]] && printf '%s\n' "$cev"
 [[ -n $mev ]] && printf '%s\n' "$mev"
 exit 0
