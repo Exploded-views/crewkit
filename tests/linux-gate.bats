@@ -226,7 +226,7 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
     gate topic "$OUT"
   [ "$status" -eq 0 ]
   [ "$(grep -c '^head ' "$OUT/summary.txt")" -eq 1 ]
-  ! grep -q forged "$OUT/summary.txt"
+  ! grep -q forged "$OUT/summary.txt" || false
   [ ! -e "$OUT/steps.txt" ]
   gate topic "$OUT"
   grep -qx 'python log' "$OUT/python.log"   # the container's logs are copied out
@@ -612,7 +612,7 @@ kills() { grep -cx "docker kill $1" "$CALLS" || true; }
   [ "$(awk '{ print $1 }' "$OUT/summary.txt" | head -4 | paste -sd' ' -)" = "head mode shellcheck scrub" ]
   # the mode line marks it as not a full run, and binds the base by its hash
   [ "$(sed -n 2p "$OUT/summary.txt")" = "$(printf '%-28s %s' mode "mutants-only base-sha256=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$BASE/summary.txt")")" ]
-  ! grep -q '^mode ' "$BASE/summary.txt"
+  ! grep -q '^mode ' "$BASE/summary.txt" || false
   grep -q '^gitleaks git ' "$CALLS"
   for s in mutants-a mutants-b; do grep -qE "^$s +rc=0 " "$OUT/summary.txt"; done
   for s in python lint-skills bats perf-strict image-locale; do ! grep -q "^$s " "$OUT/summary.txt"; done
@@ -629,7 +629,7 @@ kills() { grep -cx "docker kill $1" "$CALLS" || true; }
   LINUX_GATE_BASE=-b.txt mo_gate topic "$OUT" a.json
   [ "$status" -eq 0 ]
   grep -qE '^cp -- \./-b\.txt /' "$CALLS"
-  ! grep -qE '^cp -- -b\.txt ' "$CALLS"
+  ! grep -qE '^cp -- -b\.txt ' "$CALLS" || false
   # an absolute path is left as it is
   : > "$CALLS"
   LINUX_GATE_BASE=$BATS_TEST_TMPDIR/-b.txt mo_gate topic "$OUT" a.json
@@ -939,14 +939,14 @@ token() { printf 'ghp_%s' "q7Rk2Lm9Xw4Tz8Bn3Vc6Hj1Pd5Fs0Ga7Ye2U"; }
 @test "the secrets step runs the gate's own secrets-scan.sh with the pinned gitleaks and the hardened flags" {
   GITLEAKS_CONFIG_TOML=/branch/evil.toml GITLEAKS_CONFIG=/branch/evil.toml GITLEAKS_ANYTHING=1 gate topic "$OUT"
   [ "$status" -eq 0 ]
-  ! grep -q '^UNPINNED' "$CALLS"                       # never a gitleaks from PATH
+  ! grep -q '^UNPINNED' "$CALLS" || false                       # never a gitleaks from PATH
   line=$(grep '^gitleaks git ' "$CALLS")
   [[ $line == *"--ignore-gitleaks-allow"* ]]
   [[ $line == *"--log-opts=--all -m --text --no-textconv --no-ext-diff"* ]]
   [[ $line == *"--gitleaks-ignore-path"* ]]
   cfg=$(sed -n 's/^gitleaks-config //p' "$CALLS")
   [[ -n $cfg && $cfg != "$LINUX_GATE_WORK"/* ]]        # the gate's config, not the clone's
-  ! grep -q '^gitleaks-env' "$CALLS"                   # no GITLEAKS_* reached it
+  ! grep -q '^gitleaks-env' "$CALLS" || false                   # no GITLEAKS_* reached it
   grep -q '^gitleaks  *rc=0' "$OUT/summary.txt"
 }
 
@@ -986,8 +986,8 @@ token() { printf 'ghp_%s' "q7Rk2Lm9Xw4Tz8Bn3Vc6Hj1Pd5Fs0Ga7Ye2U"; }
 @test "the clone's own scrub.sh is never run: its 'clean' doesn't stand in for the gate's scrub" {
   run env -u LINUX_GATE_TOOLS flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$OUT"
   [ "$status" -eq 1 ]
-  ! grep -q '^clone-scrub' "$CALLS"
-  ! grep -q 'the clone says so' "$OUT/summary.txt"
+  ! grep -q '^clone-scrub' "$CALLS" || false
+  ! grep -q 'the clone says so' "$OUT/summary.txt" || false
   [[ ${lines[-1]} == *"failed: "*scrub* ]]
 }
 
@@ -1025,7 +1025,7 @@ STUB
   [ "$status" -eq 1 ]
   grep -qE '^tools +rc=1' "$OUT/summary.txt"
   [[ ${lines[-1]} == "linux-gate: failed: "*tools* ]]
-  ! grep -q '^clone-scrub' "$CALLS"
+  ! grep -q '^clone-scrub' "$CALLS" || false
   ! grep -q '^docker run' "$CALLS"
 }
 
@@ -1099,7 +1099,7 @@ STUB
   grep -qE '^timeout +gitleaks ' "$OUT/summary.txt"
   [[ ${lines[-1]} == "linux-gate: failed: timeout(gitleaks) "* ]]
   for s in gitleaks kcov python install-mutants coverage-py floors bash32; do [[ ${lines[-1]} == *" $s(missing)"* ]]; done
-  ! grep -q '^docker run' "$CALLS"
+  ! grep -q '^docker run' "$CALLS" || false
   ! grep -q '^coverage.sh' "$CALLS"
 }
 
