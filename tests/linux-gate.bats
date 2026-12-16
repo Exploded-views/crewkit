@@ -615,7 +615,7 @@ kills() { grep -cx "docker kill $1" "$CALLS" || true; }
   ! grep -q '^mode ' "$BASE/summary.txt" || false
   grep -q '^gitleaks git ' "$CALLS"
   for s in mutants-a mutants-b; do grep -qE "^$s +rc=0 " "$OUT/summary.txt"; done
-  for s in python lint-skills bats perf-strict image-locale; do ! grep -q "^$s " "$OUT/summary.txt"; done
+  for s in python lint-skills bats perf-strict image-locale; do ! grep -q "^$s " "$OUT/summary.txt" || false; done
   [[ ${lines[-1]} == "linux-gate: every step passed (topic "* ]]
 }
 
