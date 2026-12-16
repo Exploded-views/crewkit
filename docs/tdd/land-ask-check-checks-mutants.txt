@@ -1,0 +1,65 @@
+land-ask-check --checks reader: mutation run of 68630ce
+
+The 43 new or changed mutants of 68630ce (the --checks, --pr and --alerts reader) ran on Linux.
+13 survived. Survivors are listed below by name, copied from the log. 12 are killed by tests and 1
+is removed from the spec by ruling R11b.
+
+SURVIVED, and what covers each now
+
+--pr accepted among the mutants logs
+  killed by "checks: usage" (--mutants "$spec" "$la" --pr)
+--alerts accepted among the mutants logs
+  killed by "checks: usage" (--mutants "$spec" "$la" --alerts)
+  The --no-mutants cases of "checks: usage" are kept as extra usage pins and kill no mutant:
+  --no-mutants takes exactly one operand, so they are usage errors anyway.
+the CodeQL title count may use any digits
+  killed by "checks: the CodeQL exception needs the exact title" (Arabic-Indic and fullwidth digit titles)
+the CodeQL run name matched without case when counting
+  killed by "checks: a success run named codeql is not a second CodeQL run" (passes, ruling R11a)
+the CodeQL run name matched without case for the exception
+  killed by "checks: the CodeQL exception needs the exact run name and a neutral completed run"
+  (a neutral run named codeql next to an exact CodeQL success run)
+open alerts do not stop the exception
+  killed by "checks: the CodeQL exception needs zero open alerts" (the whole two-line output, 1 and 2 alerts)
+open alerts are not reported as a failure
+  killed by "checks: the CodeQL exception needs zero open alerts" (the "N open code-scanning alerts" line)
+open alerts do not fail the run
+  removed from the spec, ruling R11b
+a bool accepted as total_count
+  killed by "checks: a missing page, zero runs or a bad file blocks" (total_count true)
+NaN and Infinity accepted in the JSON files
+  killed by "checks: NaN, Infinity and duplicate keys in the JSON files block" (NaN, Infinity, -Infinity in the checks and PR files)
+duplicate keys accepted in the JSON files
+  killed by "checks: NaN, Infinity and duplicate keys in the JSON files block" (duplicate total_count, conclusion, author)
+a FAIL line from the check-runs reader does not set fail
+  killed by chk_fail, which now also requires that the output does not contain "could not run"
+the exit status of the check-runs reader ignored
+  killed by "checks: an OK line from a reader that exits non-zero is not trusted" (a stub python3
+  that prints an OK line and exits 1 must give the "could not run" FAIL; the same stub exiting 0 passes)
+
+Rulings
+
+R11a: the CodeQL run name is matched exactly, with case, both when counting CodeQL runs and when
+choosing the run to excuse. A run named codeql is another check run. It is judged like any other
+run: it is not counted as a CodeQL run and it is never excused. Why: the exception names one exact
+run, and treating other names as CodeQL is not in the spec. If wrong: a lower-case codeql success
+run lets the exception through next to an exact CodeQL neutral run. That run must still be
+completed success on the head, so nothing failing is excused.
+
+R11b: the mutant "open alerts do not fail the run" is equivalent and is removed from the spec. With
+open alerts the reader always prints "FAIL: checks: N open code-scanning alerts", and the bash loop
+sets fail on any "FAIL: checks:" line, whatever the reader's exit status. Removing "al_n > 0" from
+the reader's exit condition only changes its exit status from 1 to 0, and the checker's output and
+exit code stay the same. The other two open-alert guards are pinned by the zero-open-alerts test. If
+wrong: a reader bug that dropped the FAIL line AND the exit status would pass open alerts. That test
+checks that the line is printed.
+
+After the delta review of f80f888
+
+Two mutants were added for the LOWs of that review: "the could-not-run guard never fires" (LOW 1)
+and "a non-string PR login or headRefOid accepted" (LOW 2). LOW 1's mutant is expected to die by
+"checks: an OK line from a reader that exits non-zero is not trusted". LOW 2's is expected to die by
+the new non-string PR bodies (login 1, login null, headRefOid 1, headRefOid null) in "checks: a bad
+--pr or --alerts file blocks the exception".
+
+spec: 160 -> 159 -> 161 mutants

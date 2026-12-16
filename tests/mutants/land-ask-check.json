@@ -223,7 +223,7 @@
     },
     {
       "name": "mutants-only accepts option words as SPEC or LOG",
-      "old": "for a in \"$@\"; do [[ $a == --no-mutants || $a == --mutants || $a == --mutants-only ]] && usage; done",
+      "old": "for a in \"$@\"; do [[ $a == --no-mutants || $a == --mutants || $a == --mutants-only || $a == --checks || $a == --pr || $a == --alerts ]] && usage; done",
       "new": "for a in \"$@\"; do :; done"
     },
     {
@@ -313,7 +313,7 @@
     },
     {
       "name": "an option word among the mutants logs is taken as a log",
-      "old": "while (($#)); do [[ $1 == --no-mutants || $1 == --mutants ]] && usage;",
+      "old": "while (($#)); do [[ $1 == --no-mutants || $1 == --mutants || $1 == --checks || $1 == --pr || $1 == --alerts ]] && usage;",
       "new": "while (($#)); do :;"
     },
     {
@@ -600,6 +600,216 @@
       "name": "the bullet rewrite runs before the BOM is dropped",
       "old": "-e $'1s/^\\xef\\xbb\\xbf//' -e 's/^([[:space:]>]*)[*]([[:space:]]|$)/\\1-\\2/'",
       "new": "-e 's/^([[:space:]>]*)[*]([[:space:]]|$)/\\1-\\2/' -e $'1s/^\\xef\\xbb\\xbf//'"
+    },
+    {
+      "name": "a CI-checks operand starting with -- accepted",
+      "old": "[[ $2 == --* ]] && usage",
+      "new": ":"
+    },
+    {
+      "name": "--checks allowed twice",
+      "old": "--checks) ((havechk)) && usage; havechk=1;",
+      "new": "--checks) havechk=1;"
+    },
+    {
+      "name": "--pr allowed twice",
+      "old": "--pr) ((havepr)) && usage; havepr=1;",
+      "new": "--pr) havepr=1;"
+    },
+    {
+      "name": "--alerts allowed twice",
+      "old": "--alerts) ((haveal)) && usage; haveal=1;",
+      "new": "--alerts) haveal=1;"
+    },
+    {
+      "name": "--pr or --alerts allowed without --checks",
+      "old": "if ((!havechk)) && ((havepr || haveal)); then usage; fi",
+      "new": "if false; then usage; fi"
+    },
+    {
+      "name": "--checks accepted among the mutants logs",
+      "old": "$1 == --mutants || $1 == --checks ||",
+      "new": "$1 == --mutants ||"
+    },
+    {
+      "name": "--pr accepted among the mutants logs",
+      "old": "$1 == --checks || $1 == --pr ||",
+      "new": "$1 == --checks ||"
+    },
+    {
+      "name": "--alerts accepted among the mutants logs",
+      "old": "$1 == --pr || $1 == --alerts ]] && usage; mlogs",
+      "new": "$1 == --pr ]] && usage; mlogs"
+    },
+    {
+      "name": "a check run for another head counted as on the head",
+      "old": "if r[\"head_sha\"] != sha:",
+      "new": "if False:"
+    },
+    {
+      "name": "the head sha of a check run compared without case",
+      "old": "if r[\"head_sha\"] != sha:",
+      "new": "if r[\"head_sha\"].lower() != sha:"
+    },
+    {
+      "name": "a check run status of COMPLETED counts as completed",
+      "old": "if r[\"status\"] == \"completed\" and r[\"conclusion\"] == \"success\":",
+      "new": "if r[\"status\"].lower() == \"completed\" and r[\"conclusion\"] == \"success\":"
+    },
+    {
+      "name": "a check run conclusion of SUCCESS counts as success",
+      "old": "if r[\"status\"] == \"completed\" and r[\"conclusion\"] == \"success\":",
+      "new": "if r[\"status\"] == \"completed\" and r[\"conclusion\"].lower() == \"success\":"
+    },
+    {
+      "name": "a neutral check run counts as success",
+      "old": "if r[\"status\"] == \"completed\" and r[\"conclusion\"] == \"success\":",
+      "new": "if r[\"status\"] == \"completed\" and r[\"conclusion\"] in (\"success\", \"neutral\"):"
+    },
+    {
+      "name": "a check run that has not completed counts as success",
+      "old": "if r[\"status\"] == \"completed\" and r[\"conclusion\"] == \"success\":",
+      "new": "if r[\"conclusion\"] == \"success\":"
+    },
+    {
+      "name": "any run with a conclusion counts as success",
+      "old": "if r[\"status\"] == \"completed\" and r[\"conclusion\"] == \"success\":",
+      "new": "if r[\"status\"] == \"completed\" and r[\"conclusion\"] is not None:"
+    },
+    {
+      "name": "the CodeQL title may have text around it",
+      "old": "title_re.fullmatch(title)",
+      "new": "title_re.search(title)"
+    },
+    {
+      "name": "the CodeQL title count may use any digits",
+      "old": "r\"[0-9]{1,6} configurations not found\"",
+      "new": "r\"\\d{1,6} configurations not found\""
+    },
+    {
+      "name": "the CodeQL title count may have any length",
+      "old": "r\"[0-9]{1,6} configurations not found\"",
+      "new": "r\"[0-9]+ configurations not found\""
+    },
+    {
+      "name": "the CodeQL run name matched without case when counting",
+      "old": "if r[\"name\"] == \"CodeQL\":",
+      "new": "if r[\"name\"].lower() == \"codeql\":"
+    },
+    {
+      "name": "the CodeQL run name matched without case for the exception",
+      "old": "if (r[\"name\"] == \"CodeQL\" and r[\"status\"] == \"completed\"",
+      "new": "if (r[\"name\"].lower() == \"codeql\" and r[\"status\"] == \"completed\""
+    },
+    {
+      "name": "the exception needs no completed status",
+      "old": "and r[\"status\"] == \"completed\" and r[\"conclusion\"] == \"neutral\"",
+      "new": "and r[\"conclusion\"] == \"neutral\""
+    },
+    {
+      "name": "the exception covers a failed CodeQL run",
+      "old": "and r[\"conclusion\"] == \"neutral\"",
+      "new": "and r[\"conclusion\"] in (\"neutral\", \"failure\")"
+    },
+    {
+      "name": "the exception allowed with two CodeQL runs",
+      "old": "cand == 1 and codeql == 1",
+      "new": "cand == 1 and codeql >= 1"
+    },
+    {
+      "name": "the exception allowed with two neutral CodeQL runs",
+      "old": "cand == 1 and codeql == 1",
+      "new": "cand >= 1 and codeql >= 1"
+    },
+    {
+      "name": "any login containing dependabot gets the exception",
+      "old": "login in (\"app/dependabot\", \"dependabot[bot]\")",
+      "new": "\"dependabot\" in login"
+    },
+    {
+      "name": "the PR head is not compared to the sha for the exception",
+      "old": "and oid == sha)",
+      "new": ")"
+    },
+    {
+      "name": "open alerts do not stop the exception",
+      "old": "and al_ok and al_n == 0",
+      "new": "and al_ok"
+    },
+    {
+      "name": "open alerts are not reported as a failure",
+      "old": "elif al_n > 0:",
+      "new": "elif False:"
+    },
+    {
+      "name": "a neutral run that is not excused is not counted as blocked",
+      "old": "if cand and not use:",
+      "new": "if False:"
+    },
+    {
+      "name": "total_count not compared to the number of runs",
+      "old": "isinstance(cr, list) and tc == len(cr) and",
+      "new": "isinstance(cr, list) and"
+    },
+    {
+      "name": "zero check runs allowed",
+      "old": "tc == len(cr) and len(cr) > 0:",
+      "new": "tc == len(cr):"
+    },
+    {
+      "name": "a bool accepted as total_count",
+      "old": "isinstance(tc, int) and not isinstance(tc, bool) and",
+      "new": "isinstance(tc, int) and"
+    },
+    {
+      "name": "NaN and Infinity accepted in the JSON files",
+      "old": "parse_constant=bad_const, ",
+      "new": ""
+    },
+    {
+      "name": "duplicate keys accepted in the JSON files",
+      "old": ", object_pairs_hook=no_dups)",
+      "new": ")"
+    },
+    {
+      "name": "a bad --pr file ignored when no run needs the exception",
+      "old": "if haspr == \"1\":\n    try:",
+      "new": "if haspr == \"1\" and cand:\n    try:"
+    },
+    {
+      "name": "a bad --alerts file ignored when no run needs the exception",
+      "old": "if hasal == \"1\":\n    try:",
+      "new": "if hasal == \"1\" and cand:\n    try:"
+    },
+    {
+      "name": "the exit status of the check-runs reader ignored",
+      "old": "2>/dev/null) || chk_rc=$?",
+      "new": "2>/dev/null) || true"
+    },
+    {
+      "name": "a FAIL line from the check-runs reader does not set fail",
+      "old": "echo \"$cl\" >&2; chk_ok=0; fail=1",
+      "new": "echo \"$cl\" >&2; chk_ok=0"
+    },
+    {
+      "name": "the excused-run suffix never printed",
+      "old": "[[ ${BASH_REMATCH[3]} == 1 ]] && cev+=",
+      "new": "false && cev+="
+    },
+    {
+      "name": "the excused-run suffix always printed",
+      "old": "[[ ${BASH_REMATCH[3]} == 1 ]] && cev+=",
+      "new": "true && cev+="
+    },
+    {
+      "name": "the could-not-run guard never fires",
+      "old": "if ((!chk_ok && !fail)); then echo \"FAIL: checks: the check-runs check could not run",
+      "new": "if false; then echo \"FAIL: checks: the check-runs check could not run"
+    },
+    {
+      "name": "a non-string PR login or headRefOid accepted",
+      "old": "pr_ok = isinstance(login, str) and isinstance(oid, str)",
+      "new": "pr_ok = True"
     }
   ]
 }

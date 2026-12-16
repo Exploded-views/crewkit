@@ -1,0 +1,18 @@
+checks: all runs success passes and prints the counts
+checks: the CodeQL exception passes on a dependabot PR with no open alerts
+checks: the CodeQL exception does not apply to another author
+checks: the CodeQL exception needs the exact title
+checks: the CodeQL exception needs the exact run name and a neutral completed run
+checks: the CodeQL exception needs zero open alerts
+checks: the CodeQL exception needs --pr and --alerts
+checks: a neutral run that is not CodeQL blocks, even on a dependabot PR
+checks: a run that is not completed success blocks
+checks: a run for another head blocks
+checks: a missing page, zero runs or a bad file blocks
+checks: two CodeQL neutral runs are not excused
+checks: a bad --pr or --alerts file blocks the exception
+checks: usage
+checks: no text from the JSON is printed
+15 failing of 395
+the guard test "checks: without --checks the output is unchanged" passes
+each fails because the checker has no --checks, --pr or --alerts option yet and reads them as review files

@@ -1,13 +1,13 @@
 # Land-ask check
 
 `tools/gate/land-ask-check.sh` is the check to run before asking for a pull request to be
-landed. It reads the review files that cover the head commit and, optionally, the logs of a
-mutation run for that head, and prints one evidence line for each part. It fails closed: the
+landed. It reads the review files that cover the head commit and, optionally, the head's CI check
+runs and the logs of a mutation run for that head, and prints one evidence line for each part. It fails closed: the
 only way to exit 0 is for every check to pass.
 
 It needs bash 4 or newer. Stock macOS ships bash 3.2: install a newer bash and put it first on
 `PATH`. With `--mutants` and a spec that is a regular file it also needs `python3`, to count the
-spec's mutants.
+spec's mutants; `--checks` needs `python3` too, to read the JSON.
 
 ## What it checks
 
@@ -72,7 +72,7 @@ never echo the name.
 ## Usage
 
 ```bash
-tools/gate/land-ask-check.sh SHA REVIEW... [--mutants SPEC LOG... | --no-mutants REASON]
+tools/gate/land-ask-check.sh SHA REVIEW... [--checks FILE [--pr FILE] [--alerts FILE]] [--mutants SPEC LOG... | --no-mutants REASON]
 tools/gate/land-ask-check.sh --mutants-only SHA SPEC LOG...
 ```
 
@@ -132,6 +132,48 @@ most 300 characters and hold no control character and no byte in 0x80 to 0x9f.
 Only the form of the id is checked; it is not looked up. The evidence line is
 `mutants: skipped (REASON)`.
 
+## CI check runs
+
+`--checks FILE` adds proof that the head's CI is green. `--pr FILE` and `--alerts FILE` enable the
+one exception below; when given, a bad `--pr` file, or an `--alerts` file that is not an array or
+is not empty, fails the check even when every run succeeded. Each takes exactly one operand
+(which may not start with `--`) and at most once. The three may appear anywhere among the review
+files, before `--mutants` or `--no-mutants`. `--pr` or
+`--alerts` without `--checks`, an option twice or without an operand, one placed after
+`--mutants` or `--no-mutants`, and any of the three in `--mutants-only` mode are usage (exit 2).
+
+- `FILE` for `--checks` is the head's check runs as saved from the check-runs API: one strict JSON
+  object (no second document, no `NaN` or `Infinity`, no repeated key) with an integer `total_count` equal to the
+  number of runs listed, and at least one run. Every run has a string `name`, `head_sha` and
+  `status`, and a `conclusion` that is a string or null.
+- Every run must have `head_sha` equal to the SHA, status `completed` and conclusion `success`.
+  All matches are exact and case-sensitive. A missing or unparsable file, a missing page, zero
+  runs, or any other run fails with exit 1 and `FAIL: checks:` lines.
+- `--pr` is the PR as saved by the PR view command (a string `author.login` and a string
+  `headRefOid`); `--alerts` is the open code-scanning alerts as saved from the API (a JSON array).
+  Both are read as strict JSON like the `--checks` file: one document, no `NaN` or `Infinity`, no
+  repeated key.
+  When given, each file is checked even if no run needs the exception: a bad `--pr` file, or an
+  `--alerts` file that is not an array or holds any element, fails.
+
+**The CodeQL exception.** A run named exactly `CodeQL`, completed with conclusion `neutral`,
+whose `output.title` is exactly `N configurations not found` (`N` is 1 to 6 ASCII digits, nothing
+before or after) does not block, only when all of these hold: `--pr` and `--alerts` are both
+given and valid; the PR author login is exactly `app/dependabot` or `dependabot[bot]`; the PR's
+`headRefOid` is the SHA; the alerts array is empty; exactly one run is named `CodeQL`; and every
+other run is completed success on the SHA. Any other neutral run is not excused.
+
+No `FAIL:` line or evidence line prints a run name, title, login or other text from the JSON, only
+fixed words and counts. On a pass one line follows the `review:` line and comes before any
+`mutants:` line:
+
+```text
+checks: R check runs, S success
+checks: R check runs, S success; CodeQL neutral excused: dependabot PR, 0 open alerts
+```
+
+The JSON is read with `python3`, so it is needed with `--checks`.
+
 ## Mutants-only mode
 
 `--mutants-only SHA SPEC LOG...` runs the same mutation checks with no review file, for a
@@ -151,7 +193,7 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 | Code | Meaning |
 |---|---|
 | 0 | Every check passed. The evidence is on stdout. |
-| 1 | A review or a mutation log failed a check. `FAIL:` lines on stderr say which (one or more can print). |
+| 1 | A review, a mutation log or the CI check runs failed a check. `FAIL:` lines on stderr say which (one or more can print). |
 | 2 | Usage (a bad SHA, a missing argument, options that do not go together, `--mutants-only` not first), or a bash older than 4. |
 
 ## Fails closed
@@ -164,6 +206,10 @@ reviewed land ask, and passing it to the normal mode as a review fails.
   slice, or with any bad status line fails; so does a count that does not add up.
 - A mutation log that is missing, or one of several logs that fails, fails the whole check: a
   good log never covers for a bad one.
+- With `--checks`, a check-runs, `--pr` or `--alerts` file that is missing, not strict JSON or
+  not the expected shape fails, as does any run that is not completed success on the head and not
+  the one excused CodeQL run; if `python3` is missing or its reader does not exit 0, the check
+  fails.
 - Under a bash older than 4 the check exits 2 before it reads anything, instead of running with
   features that bash lacks.
 
