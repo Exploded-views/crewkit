@@ -1589,6 +1589,18 @@ chk_fail() {
     printf '%s\n' "$body" > "$P"
     chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, pr body: $body" >&2; return 1; }
   done
+  local nm
+  for nm in "login is the number 1" "login is null" "headRefOid is the number 1" "headRefOid is null"; do
+    exc_files "2 configurations not found" app/dependabot 0
+    checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+    case $nm in
+      "login is the number 1") printf '{"author": {"login": 1}, "headRefOid": "%s"}\n' "$SHA" > "$P" ;;
+      "login is null") printf '{"author": {"login": null}, "headRefOid": "%s"}\n' "$SHA" > "$P" ;;
+      "headRefOid is the number 1") printf '{"author": {"login": "app/dependabot"}, "headRefOid": 1}\n' > "$P" ;;
+      *) printf '{"author": {"login": "app/dependabot"}, "headRefOid": null}\n' > "$P" ;;
+    esac
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, non-string pr field: $nm" >&2; return 1; }
+  done
 }
 
 @test "checks: usage" {

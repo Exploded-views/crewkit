@@ -800,6 +800,16 @@
       "name": "the excused-run suffix always printed",
       "old": "[[ ${BASH_REMATCH[3]} == 1 ]] && cev+=",
       "new": "true && cev+="
+    },
+    {
+      "name": "the could-not-run guard never fires",
+      "old": "if ((!chk_ok && !fail)); then echo \"FAIL: checks: the check-runs check could not run",
+      "new": "if false; then echo \"FAIL: checks: the check-runs check could not run"
+    },
+    {
+      "name": "a non-string PR login or headRefOid accepted",
+      "old": "pr_ok = isinstance(login, str) and isinstance(oid, str)",
+      "new": "pr_ok = True"
     }
   ]
 }
