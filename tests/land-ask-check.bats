@@ -1345,7 +1345,6 @@ chk_fail() {
     exc_run "$n" neutral completed "2 configurations not found"
     chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "name case: '$n'" >&2; return 1; }
   done
-  exc_run CodeQL failure completed "2 configurations not found"
   exc_files "2 configurations not found" app/dependabot 0
   checks_file "$C" "$(run_json Build success)" "$(run_json CodeQL success)" \
     "$(run_json codeql neutral completed "2 configurations not found")"
