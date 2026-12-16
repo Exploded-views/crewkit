@@ -223,7 +223,7 @@
     },
     {
       "name": "mutants-only accepts option words as SPEC or LOG",
-      "old": "for a in \"$@\"; do [[ $a == --no-mutants || $a == --mutants || $a == --mutants-only ]] && usage; done",
+      "old": "for a in \"$@\"; do [[ $a == --no-mutants || $a == --mutants || $a == --mutants-only || $a == --checks || $a == --pr || $a == --alerts ]] && usage; done",
       "new": "for a in \"$@\"; do :; done"
     },
     {
@@ -313,7 +313,7 @@
     },
     {
       "name": "an option word among the mutants logs is taken as a log",
-      "old": "while (($#)); do [[ $1 == --no-mutants || $1 == --mutants ]] && usage;",
+      "old": "while (($#)); do [[ $1 == --no-mutants || $1 == --mutants || $1 == --checks || $1 == --pr || $1 == --alerts ]] && usage;",
       "new": "while (($#)); do :;"
     },
     {

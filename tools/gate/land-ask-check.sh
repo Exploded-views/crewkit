@@ -23,7 +23,8 @@
 #
 # Needs bash 4 or newer (mapfile, associative arrays, case-changing expansions). Under an older bash it prints one line
 # naming the problem and exits 2 before reading anything. (Stock macOS ships bash 3.2: install a newer bash and put it
-# first on PATH.) With --mutants and a SPEC that is a regular file it also needs python3 (to count the spec's mutants).
+# first on PATH.) With --mutants and a SPEC that is a regular file it also needs python3 (to count the spec's mutants);
+# with --checks it needs python3 too (to read the JSON).
 #
 # Mutant evidence (after the review files; give at most one of the two options, both together is usage, exit 2; neither
 # keeps the behaviour above unchanged):

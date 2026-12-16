@@ -1,8 +1,8 @@
 # Land-ask check
 
 `tools/gate/land-ask-check.sh` is the check to run before asking for a pull request to be
-landed. It reads the review files that cover the head commit and, optionally, the logs of a
-mutation run for that head, and prints one evidence line for each part. It fails closed: the
+landed. It reads the review files that cover the head commit and, optionally, the head's CI check
+runs and the logs of a mutation run for that head, and prints one evidence line for each part. It fails closed: the
 only way to exit 0 is for every check to pass.
 
 It needs bash 4 or newer. Stock macOS ships bash 3.2: install a newer bash and put it first on
@@ -151,6 +151,8 @@ files, before `--mutants` or `--no-mutants`. `--pr` or
   runs, or any other run fails with exit 1 and `FAIL: checks:` lines.
 - `--pr` is the PR as saved by the PR view command (a string `author.login` and a string
   `headRefOid`); `--alerts` is the open code-scanning alerts as saved from the API (a JSON array).
+  Both are read as strict JSON like the `--checks` file: one document, no `NaN` or `Infinity`, no
+  repeated key.
   When given, each file is checked even if no run needs the exception: a bad `--pr` file, or an
   `--alerts` file that is not an array or holds any element, fails.
 
@@ -204,6 +206,10 @@ reviewed land ask, and passing it to the normal mode as a review fails.
   slice, or with any bad status line fails; so does a count that does not add up.
 - A mutation log that is missing, or one of several logs that fails, fails the whole check: a
   good log never covers for a bad one.
+- With `--checks`, a check-runs, `--pr` or `--alerts` file that is missing, not strict JSON or
+  not the expected shape fails, as does any run that is not completed success on the head and not
+  the one excused CodeQL run; if `python3` is missing or its reader does not exit 0, the check
+  fails.
 - Under a bash older than 4 the check exits 2 before it reads anything, instead of running with
   features that bash lacks.
 
