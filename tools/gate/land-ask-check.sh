@@ -76,7 +76,7 @@
 #   The FAIL and evidence lines hold fixed words and counts only, never a name, title, login or other JSON text. On a pass
 #   one line follows the "review:" line and comes before any "mutants:" line:
 #     checks: R check runs, S success[; CodeQL neutral excused: dependabot PR, 0 open alerts]
-#   The JSON is read with python3 -I.
+#   The JSON is read with python3 -I; a file with a repeated object key is refused.
 #
 # Mutants-only mode: land-ask-check.sh --mutants-only SHA SPEC LOG...
 #   --mutants-only must be the FIRST argument. Usage (exit 2): it is not first at top level (any position after the SHA
@@ -95,7 +95,8 @@
 #   Neither line starts with "review:" or contains "Verdict", so the output cannot pass for a reviewed land ask. Normal
 #   mode is unchanged.
 #
-# Exit codes: 0 = every check passed; 1 = a review or a mutant log failed a check (one or more FAIL lines say which);
+# Exit codes: 0 = every check passed; 1 = a review, a mutant log or the CI check runs failed a check (one or more FAIL
+# lines say which);
 # 2 = usage, or a bash older than 4.
 # Trust note: the spec and tools/mutate.py come from the PR's own head, so a land-ask review must check any diff to them.
 
@@ -111,7 +112,7 @@ fi
 unset lac_major lac_re
 set -uo pipefail
 usage() {
-  echo "usage: land-ask-check.sh <40-hex sha> <review file>... [--checks <file> [--pr <file> --alerts <file>]] [--mutants <spec> <log>... | --no-mutants <reason>]" >&2
+  echo "usage: land-ask-check.sh <40-hex sha> <review file>... [--checks <file> [--pr <file>] [--alerts <file>]] [--mutants <spec> <log>... | --no-mutants <reason>]" >&2
   echo "       land-ask-check.sh --mutants-only <40-hex sha> <spec> <log>..." >&2
   exit 2
 }
@@ -166,7 +167,7 @@ while (($#)); do
   esac
 done
 ((monly || ${#reviews[@]})) || usage
-((havepr || haveal) && !havechk) && usage
+if ((!havechk)) && ((havepr || haveal)); then usage; fi
 fail=0 ev=() mev="" cev=""
 if ((nomut)); then
   if [[ $nomut_reason == *[[:cntrl:]]* ]] || hasc1 "$nomut_reason"; then echo "FAIL: mutants: reason has a control character or a byte in 0x80-0x9f" >&2; fail=1
@@ -410,10 +411,19 @@ def bad_const(c):
     raise ValueError("constant")
 
 
+def no_dups(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("duplicate key")
+        d[k] = v
+    return d
+
+
 def load(path):
     with open(path, "rb") as f:
         raw = f.read()
-    return json.loads(raw.decode("utf-8"), parse_constant=bad_const)
+    return json.loads(raw.decode("utf-8"), parse_constant=bad_const, object_pairs_hook=no_dups)
 
 
 def fail(msg):
@@ -510,10 +520,11 @@ if bad:
 print("OK %d %d %d" % (total, success, 1 if use else 0))
 PY
 )
-  chk_out=$(python3 -I -c "$chk_py" "$sha" "$chkfile" "$havepr" "$prfile" "$haveal" "$alfile" 2>/dev/null) || true
+  chk_rc=0
+  chk_out=$(python3 -I -c "$chk_py" "$sha" "$chkfile" "$havepr" "$prfile" "$haveal" "$alfile" 2>/dev/null) || chk_rc=$?
   chk_ok=0
   while IFS= read -r cl; do
-    if [[ $cl =~ ^OK\ ([0-9]+)\ ([0-9]+)\ ([01])$ ]]; then
+    if ((chk_rc == 0)) && [[ $cl =~ ^OK\ ([0-9]+)\ ([0-9]+)\ ([01])$ ]]; then
       chk_ok=1
       cev="checks: ${BASH_REMATCH[1]} check runs, ${BASH_REMATCH[2]} success"
       [[ ${BASH_REMATCH[3]} == 1 ]] && cev+="; CodeQL neutral excused: dependabot PR, 0 open alerts"

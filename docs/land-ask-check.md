@@ -7,7 +7,7 @@ only way to exit 0 is for every check to pass.
 
 It needs bash 4 or newer. Stock macOS ships bash 3.2: install a newer bash and put it first on
 `PATH`. With `--mutants` and a spec that is a regular file it also needs `python3`, to count the
-spec's mutants.
+spec's mutants; `--checks` needs `python3` too, to read the JSON.
 
 ## What it checks
 
@@ -72,7 +72,7 @@ never echo the name.
 ## Usage
 
 ```bash
-tools/gate/land-ask-check.sh SHA REVIEW... [--checks FILE [--pr FILE --alerts FILE]] [--mutants SPEC LOG... | --no-mutants REASON]
+tools/gate/land-ask-check.sh SHA REVIEW... [--checks FILE [--pr FILE] [--alerts FILE]] [--mutants SPEC LOG... | --no-mutants REASON]
 tools/gate/land-ask-check.sh --mutants-only SHA SPEC LOG...
 ```
 
@@ -134,14 +134,16 @@ Only the form of the id is checked; it is not looked up. The evidence line is
 
 ## CI check runs
 
-`--checks FILE` adds proof that the head's CI is green. `--pr FILE` and `--alerts FILE` only
-widen it by the one exception below. Each takes exactly one operand (which may not start with
-`--`), at most once, among the review files and before `--mutants` or `--no-mutants`. `--pr` or
+`--checks FILE` adds proof that the head's CI is green. `--pr FILE` and `--alerts FILE` enable the
+one exception below; when given, a bad `--pr` file, or an `--alerts` file that is not an array or
+is not empty, fails the check even when every run succeeded. Each takes exactly one operand
+(which may not start with `--`) and at most once. The three may appear anywhere among the review
+files, before `--mutants` or `--no-mutants`. `--pr` or
 `--alerts` without `--checks`, an option twice or without an operand, one placed after
 `--mutants` or `--no-mutants`, and any of the three in `--mutants-only` mode are usage (exit 2).
 
 - `FILE` for `--checks` is the head's check runs as saved from the check-runs API: one strict JSON
-  object (no second document, no `NaN` or `Infinity`) with an integer `total_count` equal to the
+  object (no second document, no `NaN` or `Infinity`, no repeated key) with an integer `total_count` equal to the
   number of runs listed, and at least one run. Every run has a string `name`, `head_sha` and
   `status`, and a `conclusion` that is a string or null.
 - Every run must have `head_sha` equal to the SHA, status `completed` and conclusion `success`.
@@ -189,7 +191,7 @@ reviewed land ask, and passing it to the normal mode as a review fails.
 | Code | Meaning |
 |---|---|
 | 0 | Every check passed. The evidence is on stdout. |
-| 1 | A review or a mutation log failed a check. `FAIL:` lines on stderr say which (one or more can print). |
+| 1 | A review, a mutation log or the CI check runs failed a check. `FAIL:` lines on stderr say which (one or more can print). |
 | 2 | Usage (a bad SHA, a missing argument, options that do not go together, `--mutants-only` not first), or a bash older than 4. |
 
 ## Fails closed
