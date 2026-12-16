@@ -742,11 +742,6 @@
       "new": "elif False:"
     },
     {
-      "name": "open alerts do not fail the run",
-      "old": "(hasal == \"1\" and (not al_ok or al_n > 0))",
-      "new": "(hasal == \"1\" and not al_ok)"
-    },
-    {
       "name": "a neutral run that is not excused is not counted as blocked",
       "old": "if cand and not use:",
       "new": "if False:"
