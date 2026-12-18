@@ -8,8 +8,18 @@ root=$(git rev-parse --show-toplevel)
 dest="$root/.cache/bats-$tag"
 if [[ ! -x $dest/bin/bats ]]; then
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/bats.tgz" \
-    "https://github.com/bats-core/bats-core/archive/refs/tags/$tag.tar.gz"
+  # A stalled connection fails one try, not the whole CI job. Only the download is tried again: a
+  # wrong checksum, below, still stops at once.
+  tries=3
+  for ((try = 1; ; try++)); do
+    rc=0
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 -o "$tmp/bats.tgz" \
+      "https://github.com/bats-core/bats-core/archive/refs/tags/$tag.tar.gz" || rc=$?
+    ((rc != 0)) || break
+    echo "get-bats: download try $try of $tries failed (curl exit $rc)" >&2
+    ((try < tries)) || exit "$rc"
+    sleep "$((try * 5))"
+  done
   echo "$sha  $tmp/bats.tgz" | sha256sum -c --quiet - >&2
   mkdir -p "$dest"
   tar -xzf "$tmp/bats.tgz" -C "$dest" --strip-components=1

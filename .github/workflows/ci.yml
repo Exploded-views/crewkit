@@ -195,6 +195,7 @@ jobs:
           - export.json@2of4
           - export.json@3of4
           - export.json@4of4
+          - get-bats.json
           - gh-write.json
           - heavy-lock.json@1of2
           - heavy-lock.json@2of2

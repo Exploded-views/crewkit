@@ -26,10 +26,11 @@ installer under bash 3.2 (macOS's stock `/bin/bash`) on every PR, in the `bash:3
 by digest (job `bash32`); on a public repo it also dry-runs it on macOS itself.
 
 `tests/run.sh` fetches the pinned bats-core release into `.cache/` the first time
-(`tools/get-bats.sh` checks its sha256 before unpacking). `tools/coverage.sh` needs Docker: it
-runs the bats suites under kcov, as your user, unprivileged, with no network and the repo
-mounted read-only, and covers `install.sh` and the plugins' bash scripts. `docs.bats` and
-`settings.bats` are left out, because kcov's trace hook breaks under `bash -u -c`.
+(`tools/get-bats.sh` tries a failed download up to 3 times and checks its sha256 before
+unpacking). `tools/coverage.sh` needs Docker: it runs the bats suites under kcov, as your
+user, unprivileged, with no network and the repo mounted read-only, and covers `install.sh` and
+the plugins' bash scripts. `docs.bats` and `settings.bats` are left out, because kcov's trace
+hook breaks under `bash -u -c`.
 
 ## Writing bats assertions
 

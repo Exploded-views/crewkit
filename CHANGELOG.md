@@ -25,6 +25,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Fixed
 
+- `tools/get-bats.sh` tries the bats download up to 3 times, each try with a 20-second connect limit and a 2-minute limit in all. It was one `curl` call with neither, so one stalled connection failed a CI job after 5 minutes, before any test ran. The sha256 check is unchanged, and a wrong checksum is never tried again.
 - The README quickstart now defines the same `crewkit_install` as `docs/install.md`, passing the bootstrap flags, and says what to do when the claude-memsync bootstrap pauses; `docs/install.md` says which ref to install; a lint keeps the two definitions the same (issue 31).
 - The u-escape lint in `tests/docs.bats` also reads the arguments of a `printf` whose format has `%b`, and of `echo -e`, which expand a `\u` or `\U` escape by the locale too (issue 65).
 - The u-escape lint in `tests/docs.bats` also reads `tests/*.bash` and `tools/*.sh`, and a `printf` format, where a `\u` or `\U` escape depends on the locale the same way as in a `$'…'` string (issue 3).
