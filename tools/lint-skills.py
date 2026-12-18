@@ -786,6 +786,46 @@ def check_conflict_markers():
                 err(path, f"conflict marker at line {n}; resolve the merge")
 
 
+def check_bats_negation():
+    """A bare `! cmd` in the middle of a bats test body asserts nothing. bats runs a test with
+    errexit on, but bash ignores errexit for a negated command, so the test passes even when the
+    command succeeds. Two lines are exempt: the body's last command line (its status is the
+    function's status) and a line with `||` (it handles the failure itself, as in `! cmd || false`).
+    Known limits (it reads lines, not shell): any `||` exempts a line, including `|| true` and one
+    inside a quoted pattern; only multi-line `@test` and `name() {` bodies are read, and only lines
+    starting with `! `; a heredoc line that is exactly `}` ends the body early."""
+    start = re.compile(r"^(@test .*\{\s*$|[A-Za-z_][A-Za-z0-9_-]*\s*\(\)\s*\{\s*$)")
+    tracked = subprocess.run(["git", "ls-files", "-z", "--", "tests"], cwd=ROOT, capture_output=True, check=True).stdout
+    for rel in sorted(filter(None, tracked.decode("utf-8", "surrogateescape").split("\0"))):
+        if not (rel.startswith("tests/") and "/" not in rel[len("tests/"):] and rel.endswith(".bats")):
+            continue
+        path = ROOT / rel
+        if not path.is_file():
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        body = None   # (number, stripped text) of each command line in the open body
+        bodies = []
+        for n, line in enumerate(lines, 1):
+            if body is None:
+                if start.match(line):
+                    body = []
+            elif line == "}":
+                bodies.append(body)
+                body = None
+            else:
+                text = line.strip()
+                if text and not text.startswith("#"):
+                    body.append((n, text))
+        for cmds in bodies:
+            for i, (n, text) in enumerate(cmds):
+                if re.match(r"!\s", text) and i != len(cmds) - 1 and "||" not in text:
+                    err(path, f"line {n}: a bare `! cmd` here asserts nothing (errexit ignores a negated command); "
+                              "add `|| false`, use `run !`, or make it the test's last line")
+
+
 # bin/crewkit's dispatcher: the `a|b|c)` case that sets `script=$script-$2` is the verbs that take a
 # second word (the groups); every other verb is one word, and a hyphen is never part of a typed verb.
 GROUP_LINE = re.compile(r"^[ \t]+([a-z]+(?:\|[a-z]+)*)\)[ \t]*\n(?:[^\n]*\n)?[ \t]*script=\$script-\$2", re.M)
@@ -884,6 +924,7 @@ def main():
     check_ci_ok()
     check_scrub_known_version()
     check_conflict_markers()
+    check_bats_negation()
     check_verb_docs()
     check_install_function()
     check_links()

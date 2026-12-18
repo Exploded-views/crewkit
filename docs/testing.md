@@ -384,6 +384,18 @@ situation, add a named cell; when GitHub documents a new value, add it to the ta
 heading underline). Suites that never parse a file can't catch a merge that left markers in it, so
 the lint does. A fixture that needs markers goes in `tools/conflict-markers-allowed.txt`.
 
+## Bare negation in bats tests
+
+`tools/lint-skills.py` refuses a line that starts with `!` and a space in the middle of a multi-line `@test` or
+`name() {` body in a tracked `tests/*.bats` file. bats runs a test with errexit on, but bash ignores
+errexit for a negated command, so such a line asserts nothing. Two forms pass: the body's last
+command line (its status is the function's status), and a line that contains `||`. To fix a
+refused line, append `|| false`, write `run ! cmd`, or make it the last line of the test.
+The lint reads lines, not shell, so it does not see: a one-line body (`f() { ! a; b; }`), a `!` that
+isn't first on its line (`x; ! cmd`), a `function name {` body, or anything after a heredoc line that
+is exactly `}` (the body ends there). Any `||` exempts a line, including `|| true` and a `||` inside
+a quoted pattern, so write `|| false` or `|| { …; return 1; }`.
+
 ## Workflow lint
 
 `tools/check-workflows.py` reads `.github/workflows/*.yml` (or the files you pass) and fails on
