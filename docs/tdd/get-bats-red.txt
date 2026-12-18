@@ -1,0 +1,32 @@
+tools/get-bats.sh: the download retry, tests first
+
+The seven tests of tests/test_get_bats.py against the script before the fix (one curl call,
+no connect timeout, no retry). A fake curl and a fake sleep stand in, so nothing is downloaded.
+The three that pass pin what the fix must keep: a wrong checksum stops at once, an installed
+copy is reused, and the temporary directory is removed.
+
+$ python3 -m unittest -v tests.test_get_bats
+test_a_download_that_times_out_once_is_tried_again ... FAIL
+test_a_whole_archive_from_a_failed_try_is_not_used ... FAIL
+test_a_wrong_checksum_is_refused_and_not_tried_again ... ok
+test_an_installed_copy_is_used_without_a_download ... ok
+test_every_try_has_time_limits_and_stays_on_https ... FAIL
+test_it_stops_after_three_tries_with_curls_own_exit_code ... FAIL
+test_the_temporary_directory_is_removed ... ok
+AssertionError: 28 != 0 :
+AssertionError: 1 != 3
+AssertionError: 28 != 0 :
+AssertionError: 1 != 3
+Ran 7 tests
+FAILED (failures=4)
+
+With the fix: 7 tests, OK. The mutants of tests/mutants/get-bats.json, each tried in a scratch
+copy of the script and its test:
+
+killed   one try only
+killed   a fourth try
+killed   no connect timeout
+killed   no limit on a try's whole time
+killed   the last failed try goes on to the checksum
+killed   no wait between tries
+killed   the checksum is not checked
