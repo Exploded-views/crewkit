@@ -40,6 +40,21 @@
       "name": "the checksum is not checked",
       "old": "| sha256sum -c --quiet - >&2",
       "new": ">&2"
+    },
+    {
+      "name": "the temporary directory is left behind",
+      "old": "; trap 'rm -rf \"$tmp\"' EXIT",
+      "new": ""
+    },
+    {
+      "name": "curl's exit code is lost",
+      "old": "|| exit \"$rc\"",
+      "new": "|| exit 1"
+    },
+    {
+      "name": "the retry message goes to stdout",
+      "old": "(curl exit $rc)\" >&2",
+      "new": "(curl exit $rc)\""
     }
   ]
 }

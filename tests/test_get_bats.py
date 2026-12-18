@@ -40,6 +40,13 @@ echo "$1" >> "$SLEEP_LOG"
 exit 0
 """
 
+# macOS's mktemp -d ignores TMPDIR, so the directory is made by this fake, inside $TMPDIR.
+FAKE_MKTEMP = """#!/bin/sh
+mkdir "$TMPDIR/work" || exit 1
+echo "$*" >> "$MKTEMP_LOG"
+echo "$TMPDIR/work"
+"""
+
 
 class GetBats(unittest.TestCase):
     def setUp(self):
@@ -75,7 +82,8 @@ class GetBats(unittest.TestCase):
         self.plan = self.dir / "plan"
         self.curl_log = self.dir / "curl.log"
         self.sleep_log = self.dir / "sleep.log"
-        for name, body in (("curl", FAKE_CURL), ("sleep", FAKE_SLEEP)):
+        self.mktemp_log = self.dir / "mktemp.log"
+        for name, body in (("curl", FAKE_CURL), ("sleep", FAKE_SLEEP), ("mktemp", FAKE_MKTEMP)):
             path = self.bin / name
             path.write_text(body, encoding="utf-8")
             path.chmod(0o755)
@@ -92,6 +100,7 @@ class GetBats(unittest.TestCase):
             CURL_LOG=str(self.curl_log),
             CURL_ARCHIVE=str(self.archive),
             SLEEP_LOG=str(self.sleep_log),
+            MKTEMP_LOG=str(self.mktemp_log),
         )
         return subprocess.run(
             ["bash", str(self.script)],
@@ -107,6 +116,11 @@ class GetBats(unittest.TestCase):
         if not self.sleep_log.exists():
             return []
         return self.sleep_log.read_text(encoding="utf-8").splitlines()
+
+    def mktemp_calls(self):
+        if not self.mktemp_log.exists():
+            return []
+        return self.mktemp_log.read_text(encoding="utf-8").splitlines()
 
     def cache_files(self):
         return list(self.repo.glob(".cache/**/*"))
@@ -167,10 +181,15 @@ class GetBats(unittest.TestCase):
         self.assertEqual(len(self.curl_calls()), 0)
 
     def test_the_temporary_directory_is_removed(self):
-        for plan in ("ok", "timeout"):
+        for plan, code in (("ok", 0), ("timeout", 28)):
             with self.subTest(plan=plan):
                 shutil.rmtree(self.repo / ".cache", ignore_errors=True)
-                self.run_script(plan)
+                before = len(self.mktemp_calls())
+                result = self.run_script(plan)
+                self.assertEqual(result.returncode, code, result.stderr)
+                calls = self.mktemp_calls()
+                self.assertEqual(len(calls) - before, 1)
+                self.assertEqual(calls[-1], "-d")
                 self.assertEqual(list(self.tmp.iterdir()), [])
 
 

@@ -30,3 +30,6 @@ killed   no limit on a try's whole time
 killed   the last failed try goes on to the checksum
 killed   no wait between tries
 killed   the checksum is not checked
+killed   the temporary directory is left behind
+killed   curl's exit code is lost
+killed   the retry message goes to stdout
