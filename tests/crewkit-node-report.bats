@@ -119,9 +119,9 @@ gate() { printf '#!/bin/sh\necho %s\n' "'$1'" > "$TREE/push-gate/push-gate.sh"; 
   rep
   [ "$status" -eq 0 ]
   jq -e '.agents[0].pane_id == "w1:p1"' <<<"$output"
-  ! grep -q client-repo <<<"$output"
-  ! grep -q secret <<<"$output"
-  ! grep -qF "$(uname -n)" <<<"$output"
+  ! grep -q client-repo <<<"$output" || false
+  ! grep -q secret <<<"$output" || false
+  ! grep -qF "$(uname -n)" <<<"$output" || false
   jq -e '.agents | all(.[]; keys == ["access","name","pane_id","project","role","status"])' <<<"$output"
 }
 

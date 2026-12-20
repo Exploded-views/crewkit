@@ -130,8 +130,8 @@ node_state() { mkdir -p "$STATE/node"; printf '%s\n' "$2" > "$STATE/node/$1.json
   run hd ck_herdr_agents default
   [ "$status" -eq 0 ]
   jq -e 'all(.[]; keys == ["name","pane_id","project","role","status"])' <<<"$output"
-  ! grep -q cwd <<<"$output"
-  ! grep -q tokens <<<"$output"
+  ! grep -q cwd <<<"$output" || false
+  ! grep -q tokens <<<"$output" || false
   [ "$(jq -c '.[0]' <<<"$output")" = '{"pane_id":"w1:p1","name":"lead","status":"working","role":"lead","project":"acme"}' ]
   [ "$(jq -c '.[1]' <<<"$output")" = '{"pane_id":"w1:p2","name":null,"status":"idle","role":null,"project":null}' ]
 }
@@ -448,8 +448,8 @@ plain_pane() { "$REPO/tests/stubs/herdr" workspace create --label x --cwd /w --n
   printf '\033]52;c;ZXZpbA==\a\033[2Jpwned\n%0400d\n' 0 > "$PSTUB/herdr/local/default/list_fail"
   run --separate-stderr hd ck_herdr_agents default
   [ "$status" -eq 1 ]
-  ! grep -q "$(printf '\033')" <<<"$stderr"
-  ! grep -q "$(printf '\007')" <<<"$stderr"
+  ! grep -q "$(printf '\033')" <<<"$stderr" || false
+  ! grep -q "$(printf '\007')" <<<"$stderr" || false
   [[ $stderr == *"pwned"* ]]
   # the reason after the fixed prefix is exactly the cap (the input is longer)
   msg=${stderr#*"in session default: "}
