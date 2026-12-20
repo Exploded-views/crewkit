@@ -216,7 +216,7 @@ ZZmark.json b.json ZZmark.js
   commit_holds topic 'a.json\nZZmark.txt\n'
   gate topic "$OUT"
   [ "$status" -eq 1 ]
-  ! grep -q '^shellcheck ' "$OUT/summary.txt"
+  ! grep -q '^shellcheck ' "$OUT/summary.txt" || false
   grep -qE '^holds +rc=1 +line 2 of ' "$OUT/summary.txt"
   [ "$(head -1 "$OUT/summary.txt" | awk '{ print $1 }')" = head ]
 }

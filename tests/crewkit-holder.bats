@@ -318,7 +318,7 @@ teardown() {
   [ "$(wc -l < "$PSTUB/daemon.pids" | tr -d " ")" = 2 ]
   sleep 0.3
   local pid
-  while read -r pid; do ! kill -0 "$pid" 2>/dev/null; done < "$PSTUB/daemon.pids"
+  while read -r pid; do ! kill -0 "$pid" 2>/dev/null || false; done < "$PSTUB/daemon.pids"
 }
 
 @test "the status table is not echoed to the container log" {
@@ -437,7 +437,7 @@ STUB
   run -0 holder
   sleep 0.3
   local pid
-  while read -r pid; do ! kill -0 "$pid" 2>/dev/null; done < "$PSTUB/daemon.pids"
+  while read -r pid; do ! kill -0 "$pid" 2>/dev/null || false; done < "$PSTUB/daemon.pids"
 }
 
 @test "a clone with no upstream branch stops with a message, not a bare git error" {
