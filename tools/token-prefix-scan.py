@@ -25,7 +25,7 @@ found, so a token behind a mode 000 file is not a silent pass.
 
 Exit 0 = clean, 1 = a hit outside the exempt paths, 2 = usage error or an unreadable file or directory.
 
-This runs only at the export checklist (docs/public-export.md), not in tools/scrub.sh or the push gate.
+This runs only before an export, not in tools/scrub.sh or the push gate.
 """
 import os
 import re

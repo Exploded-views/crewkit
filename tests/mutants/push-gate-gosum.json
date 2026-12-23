@@ -1,0 +1,162 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "-f",
+    "^go\\.sum:",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a new commit keeps the file",
+      "old": "/^commit [0-9a-f]+$/ { diff = \"\"; h = 0; gs = 0; print; next }",
+      "new": "/^commit [0-9a-f]+$/ { print; next }"
+    },
+    {
+      "name": "a new diff keeps the file",
+      "old": "/^diff / { diff = $0; h = 0; gs = 0; link = 0; print; next }",
+      "new": "/^diff / { diff = $0; link = 0; print; next }"
+    },
+    {
+      "name": "any file name counts",
+      "old": "gs = !link && (p == \"go.sum\" || substr(p, length(p) - 6) == \"/go.sum\") &&",
+      "new": "gs = !link && (p != \"\") &&"
+    },
+    {
+      "name": "a name that only ends in go.sum counts",
+      "old": "substr(p, length(p) - 6) == \"/go.sum\"",
+      "new": "substr(p, length(p) - 5) == \"go.sum\""
+    },
+    {
+      "name": "the diff header isn't checked",
+      "old": "&&\n        (diff == \"diff --git a/\" p \" b/\" p || diff == \"diff --cc \" p)",
+      "new": ""
+    },
+    {
+      "name": "a merge's header doesn't count",
+      "old": "|| diff == \"diff --cc \" p",
+      "new": ""
+    },
+    {
+      "name": "a name with a space keeps git's tab",
+      "old": "p = substr(p, 1, length(p) - 1)",
+      "new": "p = p"
+    },
+    {
+      "name": "+++ read inside a hunk",
+      "old": "!h && substr($0, 1, 6) == \"+++ b/\" {",
+      "new": "substr($0, 1, 6) == \"+++ b/\" {"
+    },
+    {
+      "name": "a line with no + qualifies",
+      "old": "pre ~ /\\+/ && ",
+      "new": ""
+    },
+    {
+      "name": "a removed line qualifies",
+      "old": "pre !~ /-/ && ",
+      "new": ""
+    },
+    {
+      "name": "a line over the limit is broken",
+      "old": "length(body) <= W && ",
+      "new": ""
+    },
+    {
+      "name": "shape: any three characters for h1:",
+      "old": "if (substr(rest, 1, 3) != \"h1:\") return 0",
+      "new": ""
+    },
+    {
+      "name": "shape: any length, and no final =",
+      "old": "if (substr(value, 44) != \"=\") return 0",
+      "new": ""
+    },
+    {
+      "name": "shape: not base64",
+      "old": "if (substr(value, 1, 43) ~ /[^A-Za-z0-9+\\/]/) return 0",
+      "new": ""
+    },
+    {
+      "name": "shape: any 43rd character",
+      "old": "if (!index(\"AEIMQUYcgkosw048\", substr(value, 43, 1))) return 0",
+      "new": ""
+    },
+    {
+      "name": "shape: any character in the path",
+      "old": "if (path ~ /[^A-Za-z0-9._~\\/-]/) return 0",
+      "new": ""
+    },
+    {
+      "name": "shape: no dot in the first part",
+      "old": "if (!index(part[1], \".\")) return 0",
+      "new": ""
+    },
+    {
+      "name": "shape: an empty path part",
+      "old": "if (part[i] == \"\") return 0",
+      "new": "continue"
+    },
+    {
+      "name": "shape: any version",
+      "old": "if (ver !~ /^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$/) return 0",
+      "new": ""
+    },
+    {
+      "name": "shape: extra spaces before the value",
+      "old": "ver = substr(rest, 1, i - 1); rest = substr(rest, i + 1)",
+      "new": "ver = substr(rest, 1, i - 1); rest = substr(rest, i + 1); sub(/^ +/, \"\", rest)"
+    },
+    {
+      "name": "the step failing is ignored",
+      "old": "gosum <\"$logf\" >\"$gsf\" || fatal \"the go.sum step failed for $ref\"",
+      "new": "gosum <\"$logf\" >\"$gsf\" || :"
+    },
+    {
+      "name": "only the second scan reads the broken log",
+      "old": "added <\"$gsf\"; } >\"$txt\"",
+      "new": "added <\"$logf\"; } >\"$txt\""
+    },
+    {
+      "name": "only the first scan reads the broken log",
+      "old": "cat \"$gsf\"; } | blocks",
+      "new": "cat \"$logf\"; } | blocks"
+    },
+    {
+      "name": "a new symlink counts",
+      "old": "!h && (/^(new file mode|new mode|index .*) 120000$/ || /^mode .*\\.\\.120000$/) { link = 1 }",
+      "new": "!h && (/^(new mode|index .*) 120000$/ || /^mode .*\\.\\.120000$/) { link = 1 }"
+    },
+    {
+      "name": "a changed symlink counts",
+      "old": "!h && (/^(new file mode|new mode|index .*) 120000$/ || /^mode .*\\.\\.120000$/) { link = 1 }",
+      "new": "!h && (/^(new file mode|new mode) 120000$/ || /^mode .*\\.\\.120000$/) { link = 1 }"
+    },
+    {
+      "name": "a merge's symlink counts",
+      "old": "!h && (/^(new file mode|new mode|index .*) 120000$/ || /^mode .*\\.\\.120000$/) { link = 1 }",
+      "new": "!h && (/^(new file mode|new mode|index .*) 120000$/) { link = 1 }"
+    },
+    {
+      "name": "a symlink taints the files after it",
+      "old": "gs = 0; link = 0; print; next }",
+      "new": "gs = 0; print; next }"
+    },
+    {
+      "name": "an output cut short is ignored",
+      "old": "[[ $(tail -n 1 \"$gsf\"; echo .) == \"commit $n\"$'\\n.' ]] || fatal",
+      "new": "[[ $(tail -n 1 \"$gsf\"; echo .) == \"commit $n\"$'\\n.' ]] || :"
+    },
+    {
+      "name": "the last line's count isn't checked",
+      "old": "[[ $(tail -n 1 \"$gsf\"; echo .) == \"commit $n\"$'\\n.' ]] || fatal",
+      "new": "[[ $(tail -n 1 \"$gsf\"; echo .) == \"commit \"* ]] || fatal"
+    },
+    {
+      "name": "the last line's newline isn't checked",
+      "old": "[[ $(tail -n 1 \"$gsf\"; echo .) == \"commit $n\"$'\\n.' ]] || fatal",
+      "new": "[[ $(tail -n 1 \"$gsf\") == \"commit $n\" ]] || fatal"
+    }
+  ]
+}

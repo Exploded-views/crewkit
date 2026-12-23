@@ -10,7 +10,7 @@ name=${0##*/}
 own=''   # no repository found: no hook of its own (never /hooks/<name>)
 if gd=$(git rev-parse --git-common-dir 2>/dev/null) && [[ -n $gd ]]; then own=$gd/hooks/$name; fi
 if [[ $name == pre-push ]]; then
-  input=$(cat)
+  input=$(cat) || { echo "push-gate: gate error: refusing push (the list of refs can't be read)" >&2; exit 1; }
   printf '%s\n' "$input" | "${0%/*}/../push-gate.sh" hook "$@" || exit 1
   [[ -n $own && -x $own ]] || exit 0
   printf '%s\n' "$input" | "$own" "$@"; exit

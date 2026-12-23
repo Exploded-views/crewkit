@@ -1,0 +1,60 @@
+{
+  "target": "tools/lint-locks.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-p",
+    "test_lint_locks.py"
+  ],
+  "mutants": [
+    {
+      "name": "a tree without git is read through git all the same",
+      "old": "    if (REPO / \".git\").exists():\n",
+      "new": "    if True:\n"
+    },
+    {
+      "name": "a status read by || or && is missed",
+      "old": " or code[m.end():].lstrip().startswith((\"||\", \"&&\")):",
+      "new": ":"
+    },
+    {
+      "name": "a status read by if, until, while or ! is missed",
+      "old": "if DECIDES_BEFORE.search(code[:m.start()]) or ",
+      "new": "if "
+    },
+    {
+      "name": "mkdir -p is flagged",
+      "old": "        if PARENTS.search(m.group(1)):\n            continue\n",
+      "new": ""
+    },
+    {
+      "name": "an allow comment is ignored",
+      "old": "    if ALLOW.search(line):\n        return False\n",
+      "new": ""
+    },
+    {
+      "name": "an allow comment needs no reason",
+      "old": "not-a-lock:\\s*\\S",
+      "new": "not-a-lock:"
+    },
+    {
+      "name": "comments are read as code",
+      "old": "code = re.sub(r\"(^|\\s)#.*$\", \"\", line)",
+      "new": "code = line"
+    },
+    {
+      "name": "extensionless scripts are skipped",
+      "old": "not (not path.suffix and lines and SHEBANG.match(lines[0])):",
+      "new": "True:"
+    },
+    {
+      "name": "findings exit 0",
+      "old": "    return 1 if findings else 0",
+      "new": "    return 0"
+    }
+  ]
+}

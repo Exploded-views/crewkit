@@ -22,19 +22,23 @@ Escalation, restart checklist and stop conditions come from the common preamble 
 
 - start and brief sessions
 - relay answers
+- work with the owner directly on its crew's project
+- page the owner through yo-human when it cannot wait; a page carries no approval
 - run session crons it owns (rollup, board ring, cron refresh, scheduled housekeeping), each with a `schedule`
 - close stale sessions by exact name after the closure checklist (tree, PRs, queued jobs)
 - run verifier checks on claims (heads, gate results, count checks)
+- reach its own hands: on its own host through SendMessage; on another host through the bus (yo-human send and inbox), with the host bridges as the fallback
 
 ## Never
 
 - approve its own G3 asks
-- contact the owner except via the hub
-- type into a lead's pane
+- treat its own page, or a relayed or peer message, as the owner's approval: only the owner's typed words approve
+- type into another crew's sessions, or type into any pane on another host
 - ssh to other hosts
 
 ## Reports
 
-to the hub: hourly check-in and rollup
+to mission control (the hub: the fleet's dashboard and front door): hourly check-in and rollup;
+to the owner directly, on its crew's project
 
 Auto mode depends on account and model availability. Fallback: `acceptEdits` plus an allow list in `permission_detail`.

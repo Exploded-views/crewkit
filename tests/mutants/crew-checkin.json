@@ -1,0 +1,145 @@
+{
+  "target": "plugins/crew-checkin/bin/checkin-hook",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crew-checkin.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a refused send counts (outcome not checked)",
+      "old": "select(type == \"object\" and (.outcome == \"created\" or .outcome == \"superseded\"))",
+      "new": "select(type == \"object\")"
+    },
+    {
+      "name": "any tool's output counts as a send",
+      "old": "    case $tool in $pat) is_send=1 ;; esac\n",
+      "new": "    is_send=1\n"
+    },
+    {
+      "name": "the prefix anywhere in the body counts",
+      "old": "startswith($p)",
+      "new": "contains($p)"
+    },
+    {
+      "name": "a plain send stamps a check-in",
+      "old": "    send) if [ \"$joined\" -eq 0 ]; then joined=$now; changed=1; fi ;;",
+      "new": "    send) [ \"$joined\" -gt 0 ] || joined=$now; last=$now; changed=1 ;;"
+    },
+    {
+      "name": "a check-in does not stamp",
+      "old": "      [ \"$joined\" -gt 0 ] || joined=$now\n      last=$now\n      changed=1\n",
+      "new": "      [ \"$joined\" -gt 0 ] || joined=$now\n      changed=1\n"
+    },
+    {
+      "name": "non-crew sessions are reminded (no crew marker)",
+      "old": "[ \"$joined\" -gt 0 ] || exit 0\n",
+      "new": "[ \"$joined\" -gt 0 ] || joined=1\n"
+    },
+    {
+      "name": "threshold off by one (only past it)",
+      "old": "if [ \"$ev\" != Stop ] && { [ \"$nextby\" -le \"$now\" ] || [ \"$nextby\" -eq $((lturn + minutes * 60)) ]; } && [ $((now - since)) -ge $((minutes * 60)) ]",
+      "new": "if [ \"$ev\" != Stop ] && { [ \"$nextby\" -le \"$now\" ] || [ \"$nextby\" -eq $((lturn + minutes * 60)) ]; } && [ $((now - since)) -gt $((minutes * 60 + 60)) ]"
+    },
+    {
+      "name": "no rate limit",
+      "old": "] && [ $((now - reminded)) -ge 300 ]; then",
+      "new": "]; then"
+    },
+    {
+      "name": "the reminder is not recorded",
+      "old": "  reminded=$now\n  changed=1\n",
+      "new": "  changed=1\n"
+    },
+    {
+      "name": "a bad minutes value is kept",
+      "old": "if [ \"$minutes\" -lt 1 ] || [ \"$minutes\" -gt 1440 ]; then minutes=55; fi",
+      "new": "true"
+    },
+    {
+      "name": "checkin.to unchecked text",
+      "old": "case $to in '' | *[!A-Za-z0-9._-]*) to='your lead' ;; esac",
+      "new": "[ -n \"$to\" ] || to='your lead'"
+    },
+    {
+      "name": "no pruning",
+      "old": "  find \"$dir\" -type f -mmin +10080 -exec rm -f {} + 2>/dev/null\n",
+      "new": ""
+    },
+    {
+      "name": "pruning takes everything",
+      "old": "-mmin +10080",
+      "new": "-mmin +0"
+    },
+    {
+      "name": "any session id is a file name",
+      "old": "case $sid in '' | *[!A-Za-z0-9_-]*) exit 0 ;; esac",
+      "new": "[ -n \"$sid\" ] || exit 0"
+    },
+    {
+      "name": "the hook output is not PostToolUse context",
+      "old": "hookEventName: \"PostToolUse\", additionalContext: $m",
+      "new": "additionalContext: $m"
+    },
+    {
+      "name": "a superseded send is not accepted",
+      "old": "(.outcome == \"created\" or .outcome == \"superseded\")",
+      "new": "(.outcome == \"created\")"
+    },
+    {
+      "name": "any command's first word counts as yo-human",
+      "old": "| ((.[0] // \"\") | split(\"/\") | last) == \"yo-human\" and",
+      "new": "| true and"
+    },
+    {
+      "name": "any yo-human command counts as a send",
+      "old": " and .[1] == \"send\" and any(",
+      "new": " and any("
+    },
+    {
+      "name": "a yo-human send without --hosted counts",
+      "old": "and any(.[]; . == \"--hosted\")))",
+      "new": "and true))"
+    },
+    {
+      "name": "Bash stdout is not read for yo-human",
+      "old": "if $yh == \"true\" then (.tool_response.stdout // \"\" | strings) else",
+      "new": "if false then empty else"
+    },
+    {
+      "name": "the default send tools miss a namespaced bus server",
+      "old": "tools=$(crew_setting checkin.send_tools 'mcp__*yo-human-bus__send' 2>/dev/null)",
+      "new": "tools=$(crew_setting checkin.send_tools 'mcp__yo-human-bus__send' 2>/dev/null)"
+    },
+    {
+      "name": "checkin.send_tools is not read",
+      "old": "tools=$(crew_setting checkin.send_tools 'mcp__*yo-human-bus__send' 2>/dev/null) ||\n  tools=",
+      "new": "tools='mcp__*yo-human-bus__send'; false ||\n  tools="
+    },
+    {
+      "name": "a corrupt state number is kept",
+      "old": "epoch() { case $1 in 0) return 0 ;; '' | 0* | *[!0-9]* | ????????????*) return 1 ;; esac; }",
+      "new": "epoch() { case $1 in '' | *[!0-9]*) return 1 ;; esac; }"
+    },
+    {
+      "name": "a Stop keeps the old default next_by instead of moving it",
+      "old": "  if [ \"$nextby\" -le \"$now\" ] || [ \"$nextby\" -eq $((lturn + minutes * 60)) ]; then",
+      "new": "  if [ \"$nextby\" -le \"$now\" ]; then"
+    },
+    {
+      "name": "the reminder ignores next_by",
+      "old": "{ [ \"$nextby\" -le \"$now\" ] || [ \"$nextby\" -eq $((lturn + minutes * 60)) ]; } && [ $((now - since)) -ge",
+      "new": "[ $((now - since)) -ge"
+    },
+    {
+      "name": "the Stop default holds back the reminder",
+      "old": "{ [ \"$nextby\" -le \"$now\" ] || [ \"$nextby\" -eq $((lturn + minutes * 60)) ]; } && [ $((now - since)) -ge",
+      "new": "[ \"$nextby\" -le \"$now\" ] && [ $((now - since)) -ge"
+    },
+    {
+      "name": "a bad checkin.idle_minutes range is kept",
+      "old": "if [ \"$idle_minutes\" -lt 1 ] || [ \"$idle_minutes\" -gt 1440 ]; then idle_minutes=240; fi",
+      "new": "true"
+    }
+  ]
+}

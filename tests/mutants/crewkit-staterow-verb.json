@@ -1,0 +1,65 @@
+{
+  "target": "libexec/crewkit-staterow",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-staterow.bats"
+  ],
+  "mutants": [
+    {
+      "name": "check --file takes a relative PATH",
+      "old": "      [[ $2 == /* ]] || usage\n",
+      "new": "      :\n"
+    },
+    {
+      "name": "waits takes a relative PATH",
+      "old": "    [[ ${pos[0]} == /* ]] || usage\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "check --file takes an extra argument",
+      "old": "      (($# == 2)) || usage",
+      "new": "      (($# >= 2)) || usage"
+    },
+    {
+      "name": "check LINE takes an extra argument",
+      "old": "      (($# == 1)) || usage",
+      "new": "      (($# >= 1)) || usage"
+    },
+    {
+      "name": "check with no argument is not a usage error",
+      "old": "    (($# >= 1)) || usage\n    if [[ $1 == --file ]]; then",
+      "new": "    :\n    if [[ $1 == --file ]]; then"
+    },
+    {
+      "name": "any dash word is the check --file option",
+      "old": "    if [[ $1 == --file ]]; then",
+      "new": "    if [[ $1 == -* ]]; then"
+    },
+    {
+      "name": "waits takes an extra path",
+      "old": "    ((${#pos[@]} == 1)) || usage",
+      "new": "    ((${#pos[@]} >= 1)) || usage"
+    },
+    {
+      "name": "waits takes --record twice",
+      "old": "          ((! record)) || usage",
+      "new": "          :"
+    },
+    {
+      "name": "waits needs no human",
+      "old": "    ck_sr_human_get 1",
+      "new": "    ck_sr_human_get 0"
+    },
+    {
+      "name": "an unknown verb is not a usage error",
+      "old": "  *) usage ;;\nesac",
+      "new": "  *) : ;;\nesac"
+    },
+    {
+      "name": "no verb is not a usage error",
+      "old": "(($# >= 1)) || usage\nsub=$1",
+      "new": ":\nsub=$1"
+    }
+  ]
+}

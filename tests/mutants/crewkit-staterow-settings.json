@@ -1,0 +1,15 @@
+{
+  "target": "lib/settings.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-staterow.bats"
+  ],
+  "mutants": [
+    {
+      "name": "staterow.* not user-only",
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
+    }
+  ]
+}

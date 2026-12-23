@@ -11,6 +11,8 @@ setup() {
   mkdir -p "${G%/*}"
   cat > "$G" <<'STUB'
 #!/usr/bin/env bash
+# install.sh asks the installed one for its version, and refuses one that gives none.
+[[ ${1:-} == version ]] && { echo 0.0.1; exit 0; }
 echo "gitleaks $*" >> "$HOME/gl-calls"
 opts=--all
 while (($#)); do

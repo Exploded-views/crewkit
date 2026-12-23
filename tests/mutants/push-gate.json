@@ -53,8 +53,8 @@
     },
     {
       "name": "a malformed pre-push line allowed",
-      "old": "[[ $lsha =~ ^[0-9a-f]{40,64}$ && ${rsha:-} =~ ^[0-9a-f]{40,64}$ ]] || fatal \"a pre-push line git didn't write\"",
-      "new": ":"
+      "old": "[[ $line =~ $shape ]] || fatal \"a pre-push line git didn't write\"",
+      "new": "[[ $line =~ $shape ]] || continue"
     },
     {
       "name": "missing denylist allowed",
@@ -98,8 +98,8 @@
     },
     {
       "name": "gitleaks failure ignored",
-      "old": "    if ((rc != 0)); then\n      say \"gitleaks:",
-      "new": "    if ((rc == 1)); then\n      say \"gitleaks:"
+      "old": "      if ((rc != 0)); then\n        say \"gitleaks:",
+      "new": "      if false; then\n        say \"gitleaks:"
     },
     {
       "name": "invalid exempt pattern read as not exempt",
@@ -175,6 +175,31 @@
       "name": "doctor: listing error not exit 2",
       "old": "under $(tilde \"$scan_root\")\" >&2; exit 2; }",
       "new": "under $(tilde \"$scan_root\")\" >&2; }"
+    },
+    {
+      "name": "global hooks: the refusal never fires",
+      "old": "if ((!globalhooks)) && [[ ${hp%/} != \"$GATE_DIR/push-gate/hooks\" ]]; then",
+      "new": "if false && [[ ${hp%/} != \"$GATE_DIR/push-gate/hooks\" ]]; then"
+    },
+    {
+      "name": "global hooks: the refusal exits 0 instead of 1",
+      "old": "in each repository.\" >&2\n      exit 1",
+      "new": "in each repository.\" >&2\n      exit 0"
+    },
+    {
+      "name": "global hooks: --repo-hooks-only still runs the final git config --global",
+      "old": "if ((!reponly)); then\n    git config --global core.hooksPath",
+      "new": "if true; then\n    git config --global core.hooksPath"
+    },
+    {
+      "name": "global hooks: --global-hooks with --repo-hooks-only accepted",
+      "old": "((globalhooks && reponly)) && usage",
+      "new": "true"
+    },
+    {
+      "name": "global hooks: the re-run exemption dropped",
+      "old": "if ((!globalhooks)) && [[ ${hp%/} != \"$GATE_DIR/push-gate/hooks\" ]]; then",
+      "new": "if ((!globalhooks)); then"
     }
   ]
 }

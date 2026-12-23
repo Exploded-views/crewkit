@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "owner": "owner@",
+  "link_user": "relay-link",
+  "crews": {
+    "alpha": {"nodes": ["alpha-one", "alpha-two"]}
+  },
+  "nodes": {
+    "alpha-one": {"mode": "system", "role": "member"},
+    "alpha-two": {"mode": "system", "role": "member"}
+  }
+}

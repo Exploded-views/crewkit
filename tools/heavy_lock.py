@@ -3,12 +3,14 @@
 runner (tools/mutate.py, tools/mutate.sh, tools/mutate-check-workflows.py, tools/linux-gate.sh).
 
 A heavy job (a mutation run, a full suite, coverage, perf) runs one at a time per machine under
-  crew-heavy run <secs> <command>     suites, mutants, builds: more than one at once
-  crew-heavy gate <secs> <command>    a whole gate (make ci, the Linux gate): one hold with a longer time cap than `run`
-  crew-heavy bench <secs> <command>   benchmarks: exclusive
+  heavyq.sh <secs> <command>                suites, mutants, builds
+  heavyq.sh --mode gate <secs> <command>    a whole gate (make ci, the Linux gate): one hold with a longer time cap than `run`
+  heavyq.sh --mode bench <secs> <command>   benchmarks: exclusive
+(Here and in the advice below: your own wrapper that runs one heavy job at a time (called heavyq.sh here).)
 or, the legacy way, flock ~/.local/state/crew/heavy.lock <command>. `run` holds heavy.lock SHARED
 on one inherited descriptor and heavy.slotN (N = 1, 2, 3, ...; same directory) EXCLUSIVE on another;
-`bench` and a raw flock hold heavy.lock EXCLUSIVE.
+`bench` and a raw flock hold heavy.lock EXCLUSIVE. heavy.queue (same directory) is the one slot of
+`--queue` (see "The queue" below); proof() never treats a hold on it as a heavy-lock hold.
 
 What counts as a hold. This process has an inherited descriptor on the heavy lock file (same
 st_dev/st_ino), AND the lock is held right now. "Held" is read with FRESH descriptors this check
@@ -26,9 +28,15 @@ released at once.
      LOCK_EX|LOCK_NB on a fresh descriptor fails (the slot is held).
 
 Where it applies. Only where the DEFAULT crew state dir (~/.local/state/crew, ~ from the password
-database, not $HOME) exists, or where a valid configured lock is named: elsewhere (public
-installs, GitHub-hosted runs, containers) nothing shares a lock and the check passes as
-"no crew state dir: unguarded". So CI and the old gate-container token are no longer accepted
+database, not $HOME) exists, or where a valid configured lock is named, or where bitc keeps slots
+for this user (~/.local/state/bitc or ~/.config/bitc/bitc.toml exists, by os.path.lexists, so a
+dangling link counts): elsewhere (public installs, GitHub-hosted runs, containers) nothing shares a
+lock and the check passes as "no crew state dir: unguarded". Where only bitc's state exists, the
+check applies to the default lock path and, with no hold, refuses (it makes no directory). Where
+none of the three exists but BITC_JOB is set and the bitc check refused (also with no password
+database entry), the result is a refusal that carries the bitc reason, not "unguarded". No
+environment variable switches the check off (BITC_DIR, BITC_CONFIG, BITC, HOME, XDG_*, CI,
+GITHUB_ACTIONS change nothing). So CI and the old gate-container token are no longer accepted
 reasons: where the dir exists they would let an environment variable switch the guard off. The
 lock path is the user-only crewkit setting `heavy_lock` (read only from ~/.claude/crewkit.md by
 lib/settings.sh; a leading ~/ is the home), else the default. A configured path moves the lock
@@ -43,16 +51,19 @@ decide, unchanged, so old and new callers both pass during the switch):
   - BITC_JOB is set and well formed (6-32 lowercase hex digits);
   - the bitc binary is ONLY <home>/.local/bin/bitc (home from the password database); it, its
     directory and that directory's parent must be ours, not links, not group- or other-writable, and
-    its sha256 must equal the one install.sh recorded in ~/.local/share/crewkit/bitc.sha256 (a missing,
-    malformed or mismatching record, or a replaced binary, is a refusal that says to re-run
-    `./install.sh --only bitc --yes`). BITC, PATH and BITC_CONFIG are never used to find the binary or
+    its sha256 must equal the one install.sh recorded in ~/.local/share/crewkit/bitc.sha256. A missing,
+    malformed or mismatching record, or a replaced binary, is a refusal, and that binary is never run,
+    not even to ask its version: the reason names the version this tree's pins/bitc.env pins (read as
+    text; "unknown" when it can't be), gives the command that shows the installed one, and says that
+    ./install.sh --only bitc --yes reinstalls the pin but refuses a downgrade unless
+    --allow-downgrade is given. BITC, PATH and BITC_CONFIG are never used to find the binary or
     its config, and a BITC_DIR that is not the canonical state dir is refused;
   - it runs as `bitc --state-dir ~/.local/state/bitc --config ~/.config/bitc/bitc.toml status --json`
     (global flags before the subcommand; --config is always passed: an absent host file refuses the
     hold with a reason naming it, since bitc 0.1.4 then lists no pools or exits 78, and an existing
     one that is not ours, is a link, or is group- or other-writable refuses it too) with an environment of HOME, PATH and LC_ALL only, under a
     timeout (BITC_TIMEOUT), exits 0, and lists a holder whose job is exactly BITC_JOB in the heavy,
-    gate or bench pool (never light), in a slot within that pool's size;
+    gate, bench or short pool (never light), in a slot within that pool's size;
   - that holder's pid is this process or one of its ancestors, read from one `ps` snapshot of the real
     parent chain, never from an environment variable. A job id copied into a process bitc did not
     start fails here.
@@ -100,6 +111,107 @@ tools/mutate-check-workflows.py) run it in their own interpreter, so PYTHONPATH,
 a python3 on PATH, set by whoever starts them, can replace it too.
 
   python3 tools/heavy_lock.py [NAME]   exit 0 if the lock is held, else 1 with why on stderr
+
+The command line (every form below) first sets SIGCHLD to its default, as tools/mutate.py does: with
+it ignored, subprocess reads every exit code as 0, and a failed settings lookup would be taken for "no
+setting". The runner that --queue execs then starts with the default too. Importing this file changes no signal.
+
+The queue. One heavy job running at a time per user, the rest waiting their turn:
+  python3 tools/heavy_lock.py --queue --runner ABS_RUNNER [--expect SECS] SECS CMD [ARGS...]
+runs `ABS_RUNNER run SECS CMD [ARGS...]` (ABS_RUNNER: a queue wrapper of your own) once it holds the slot.
+  - The short lane. --expect is the declared expected duration (plain decimal, 1 to 3600, the same rules
+    as SECS; a bad one is usage, 64, before any ticket; it comes after --runner's value and before SECS).
+    Below SHORT_LANE_SECS (120) the job goes to the short lane; with no --expect, or 120 and more, to the
+    heavy lane (119 is short, 120 heavy). The short lane has its own slot, <heavy slot>.short, exactly one
+    whatever CREWKIT_HEAVY_QUEUE_SLOTS says, opened and checked like the heavy slot; a short job never opens
+    a heavy slot and a heavy job never opens the short one, so one short job runs beside the heavy lane.
+    Each lane is first come, first served on its own: short tickets are heavy.queue.s.<20 digits>.<pid>, a
+    waiter looks only at its own lane's tickets, one guard file serves both, and the next ticket number is
+    above the highest of both lanes. The runner is called as `ABS_RUNNER short CAP CMD [ARGS...]`, CAP the
+    smaller of SECS and 120 (as a plain decimal number): the runner ends a short job at the lane's limit, and
+    a job between its declared time and 120 s runs on, never moved to the heavy lane (that could put two
+    jobs in one slot). A heavy job is called as `run SECS`, SECS as given. The waiting line of a short job is
+    `heavy_lock: waiting for the short slot (<path>)`.
+  - python3 tools/heavy_lock.py --queue-status prints `heavy: running=N waiting=N` and
+    `short: running=N waiting=N` and exits 0 (running = the slots of the lane held now; waiting = its live
+    tickets, one that cannot be probed counts). It is read only: it creates and removes nothing, not even a
+    dead ticket, and probes with a shared non-blocking lock on a fresh descriptor, released at once; it never
+    probes the heavy lock's own file. A slot file that does not exist is running=0. Any argument is usage
+    (64); a missing directory or a failed settings lookup is 75 with a `heavy_lock: ` line.
+  - The slot is the file heavy.queue in the directory of the heavy lock (the configured `heavy_lock`
+    setting's directory, else the default lock's, home from the password database). The queue makes no
+    directory, ever: when the crew state directory is missing it refuses (75), because making it would
+    turn proof() from "unguarded" to enforced for every heavy runner on that host. The file is made
+    0600 when missing, opened without following a link, and must be a regular file that is ours (a link,
+    directory, FIFO, other type or another owner is refused, and a FIFO never blocks the open). A failed
+    lookup of the setting is a refusal too, never the default.
+  - The slot must not be the lock proof() would check (CREWKIT_HEAVY_LOCK under the test flag, else the
+    setting, else the default): a slot with the lock's path, or the same file as the lock (a hard link),
+    is refused (75) before any flock. A lock that does not exist cannot match by file, and is no error.
+  - Admission is in arrival order. Every job first makes a ticket, a file in the slot's directory named
+    heavy.queue.t.<20-digit number>.<pid> (matched in full; nothing else in the directory is ever
+    touched). The number is time.monotonic_ns(), or one above the highest ticket number there is when
+    that is larger (so it is strictly the largest, whatever the clock's tick). It is taken and the name
+    published (a hard link of a private temporary file, heavy.queue.n.<pid>.<hex>, which holds an
+    exclusive flock from before the link) while holding an exclusive flock on the guard file
+    heavy.queue.guard (same directory, opened like the slot, made 0600 when missing, and not the
+    heavy lock by path or file), so a later ticket always sorts later.
+    The tickets sort by number, then by pid as a number. Only the head of the line, the lowest LIVE ticket,
+    tries the slot, with a non-blocking exclusive flock; a job never blocks in flock on a slot, it polls
+    (every 0.5 s). No shortcut: a job admitted on its first try still made a ticket and removed it.
+  - A ticket is live when a non-blocking exclusive flock on a fresh descriptor fails: its owner holds that
+    lock for as long as it waits, and the kernel drops it when the owner dies (any signal, kill -9), so no
+    pid, clock or boot time enters into it. Each poll probes every ticket and removes the dead ones. A
+    ticket that cannot be probed (a link, not a regular file, not ours, not openable) is not removed and
+    counts as live; when one is ahead of this job it prints once
+    `heavy_lock: the heavy queue is held by <path>, which cannot be checked`. A ticket or temporary file
+    that is the heavy lock's own file is never probed or removed. The guard holder removes leftover
+    temporary files. Each poll also checks the job's own ticket is still the file it made: if it is gone or
+    replaced the job exits 75 ("lost my place in the heavy queue") and never takes a new place.
+  - If a ticket cannot be made (no space, no permission, no hard links, the guard cannot be opened or is
+    the heavy lock), the exit is 75 and the job never falls back to a plain blocking flock. Every way
+    out (admitted, 130, 75) removes the job's own ticket and closes its descriptors; SIGTERM and SIGHUP
+    end the process without that, and the leftover ticket is removed as dead by the next poll.
+  - Waiting: if the first try does not admit the job, this prints exactly one line,
+    `heavy_lock: waiting for the heavy slot (<path>)`, on stderr. A job that was admitted at once prints
+    nothing.
+  - Then the process removes its ticket and execs the runner (no shell, no PATH lookup), and the runner
+    inherits the one slot descriptor it took (and no other), so the slot stays held for as long as the job
+    (and anything it starts that keeps the descriptor) lives, however the job ends. The exit code is the
+    job's own: the runner's, or 128+n when a signal ended it, as the shell shows it.
+  - Test only, with CREWKIT_HEAVY_LOCK_TEST=1: CREWKIT_HEAVY_QUEUE_POLL (decimal seconds, above 0, at most
+    60) sets the poll interval, and CREWKIT_HEAVY_QUEUE_SLOTS (1 to 9) makes the slots <slot>, <slot>.2 ...
+    <slot>.N. How a production multi-slot queue names its slots is not decided here: the code takes a list
+    of slot paths. A bad value is a usage error (64), found before any ticket.
+  - SECS is a whole number from 1 to 3600 (the `run` cap), in plain decimal. It is checked before any
+    ticket is made, so a usage error never waits.
+  - Exit codes: 64 usage (--runner missing or not absolute, SECS not a whole number from 1 to 3600 in
+    plain decimal, no CMD, a bad test setting); 75 the slot cannot be taken, the place was lost, or a
+    ticket cannot be made (see docs/exit-codes.md); 127 the runner could not be run; 130 an interrupt
+    (Ctrl-C) while waiting for the guard or the slot.
+    Each prints a `heavy_lock: ` line on stderr and runs nothing. The runner may return 64, 75 or 127 on
+    its own: only the ones with a `heavy_lock: ` line came from here.
+Residuals:
+  (a) One running job per OS user, not per host: the slot lives in that user's state directory, and the
+      jobs of other users are not counted.
+  (b) By design, a background child that the job leaves holding the descriptor keeps the slot busy until
+      it exits.
+  (c) Waiters are served in the order their tickets were published (under the guard), per host and on a
+      local filesystem only (flock over NFS is emulated and per process; a filesystem without hard links
+      makes every arrival exit 75). A waiter that is alive but never polls (stopped with SIGSTOP) holds
+      the line until it ends or continues; a process stopped while holding the guard (a window of
+      microseconds) stops new arrivals, which print nothing. A same-user process can forge or hold a low
+      ticket, or leave a ticket that cannot be probed, and so hold the line: like the rest of this module,
+      the queue is advisory against mistakes, not against a hostile process of the same user. A non-queue
+      holder of a slot (a raw flock on heavy.queue) is still respected; it is not in the line.
+  (d) There is no PATH lookup and no default runner: ABS_RUNNER is always given.
+  (e) The seam CREWKIT_HEAVY_QUEUE (the slot's path) works only with CREWKIT_HEAVY_LOCK_TEST=1.
+  (f) The slot file must not be deleted or replaced while a job runs or waits: a new file is a new
+      lock, and lets a second job in. (The guard, likewise: a replaced guard lets two arrivals publish
+      at once, and their order is then not kept.)
+  (g) The slot is held only while some process keeps the inherited descriptor open: the runner and its
+      children must not close or reuse it (a runner that closes inherited descriptors, or dup2s over
+      the slot's number, frees the slot while the job still runs).
 """
 import errno
 import fcntl
@@ -108,18 +220,29 @@ import json
 import os
 import pwd
 import re
+import signal
 import stat
 import subprocess
 import sys
+import time
 
+TICKET_NAME = re.compile(r"heavy\.queue\.t\.([0-9]{20})\.([0-9]+)")   # a waiter's ticket, matched in full
+SHORT_TICKET_NAME = re.compile(r"heavy\.queue\.s\.([0-9]{20})\.([0-9]+)")   # a short-lane waiter's ticket
+LANES = {"t": TICKET_NAME, "s": SHORT_TICKET_NAME}   # the ticket kind of each lane: heavy, short
+SHORT_LANE_SECS = 120   # a declared time below this goes to the short lane
+TEMP_NAME = re.compile(r"heavy\.queue\.n\.[0-9]+\.[0-9a-f]+")   # a ticket's temporary name, matched in full
+GUARD_NAME = "heavy.queue.guard"
+QUEUE_POLL_SECS = 0.5   # how often a waiter looks at the line
+QUEUE_POLL_MAX = 60     # the most the test setting CREWKIT_HEAVY_QUEUE_POLL may name
 TEST_FLAG = "CREWKIT_HEAVY_LOCK_TEST"
 SLOT_NAME = re.compile(r"heavy\.slot[1-9][0-9]{0,2}")   # heavy.slotN: any count of slots
 UNGUARDED = "no crew state dir: unguarded"
 BASH = "/bin/bash"
 LOOKUP_TIMEOUT = 10
 BITC_JOB = re.compile(r"[0-9a-f]{6,32}")
-BITC_POOLS = ("heavy", "gate", "bench")   # the pools whose holders are heavy jobs (not light)
+BITC_POOLS = ("heavy", "gate", "bench", "short")   # the pools whose holders are heavy jobs (not light)
 BITC_TIMEOUT = 10
+RUN_CAP_SECS = 3600   # the time cap of a `run` hold: a larger SECS is a usage error
 BITC_WHY = None   # why the last bitc check refused, when BITC_JOB was set
 CHECKED = None   # the lock path the last proof() looked at
 WHY = None       # why the last proof() refused, when it is more than "not held"
@@ -209,6 +332,15 @@ def identity(path):
         os.close(fd)
 
 
+def stat_identity(path):
+    """(st_dev, st_ino) of the regular file at `path` by stat, no open (the queue's slot-is-the-lock check must work on a lock it cannot read); else None."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino) if stat.S_ISREG(st.st_mode) else None
+
+
 def probe(path, mode, ident):
     """Try `mode` | LOCK_NB on a FRESH descriptor, release it at once. True: it was free for `mode`;
     False: it was held (EWOULDBLOCK); None: could not tell (including: not the file `ident`)."""
@@ -290,7 +422,25 @@ def ancestors():
     return chain
 
 
-REINSTALL = "re-run ./install.sh --only bitc --yes"
+def pinned_bitc_version():
+    """The version this tree's pins/bitc.env pins (its last BITC_TAG line, as install.sh reads it),
+    taken as text and never run; "unknown" when the file or the tag can't be read."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pins", "bitc.env")
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            tags = re.findall(r"^BITC_TAG=(.*)$", f.read(65536), re.M)
+    except OSError:
+        return "unknown"
+    m = re.fullmatch(r"v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)", tags[-1] if tags else "")
+    return m.group(1) if m else "unknown"
+
+
+def reinstall_advice():
+    """What to say when the record can't vouch for the binary: it may be NEWER than the pin, so
+    reinstalling is never advised without saying so."""
+    return (f"this tree pins bitc {pinned_bitc_version()}; the installed one was not run "
+            "(`~/.local/bin/bitc version` shows its version). ./install.sh --only bitc --yes reinstalls "
+            "the pin; install.sh refuses a downgrade unless --allow-downgrade is given")
 
 
 def recorded_bitc_sha256(h):
@@ -334,7 +484,7 @@ def pinned_bitc(h):
             return None, f"{p} is not yours, is a link or the wrong kind, is missing, or is group- or other-writable"
     want = recorded_bitc_sha256(h)
     if want is None:
-        return None, f"install.sh's record (~/.local/share/crewkit/bitc.sha256) is missing, unreadable or malformed; {REINSTALL}"
+        return None, f"install.sh's record (~/.local/share/crewkit/bitc.sha256) is missing, unreadable or malformed; {reinstall_advice()}"
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY)
     except OSError as e:
@@ -347,7 +497,7 @@ def pinned_bitc(h):
     finally:
         os.close(fd)
     if digest != want.lower():
-        return None, f"{path} does not match install.sh's record; {REINSTALL}"
+        return None, f"{path} does not match install.sh's record; {reinstall_advice()}"
     return path, None
 
 
@@ -423,6 +573,16 @@ def bitc_proof():
     return bitc_refusal("no bitc holder of this job is this process or an ancestor")
 
 
+def bitc_host():
+    """True where bitc keeps slots for this user: ~/.local/state/bitc or ~/.config/bitc/bitc.toml exists
+    (lexists: a link counts, even a dangling one; ~ from the password database). Looks only; makes nothing."""
+    h = home()
+    if not h:
+        return False
+    return (os.path.lexists(os.path.join(h, ".local", "state", "bitc"))
+            or os.path.lexists(os.path.join(h, ".config", "bitc", "bitc.toml")))
+
+
 def proof():
     """How this run holds the heavy lock (or why none is needed), or None. CHECKED and WHY say
     which lock was looked at and, for a refusal that isn't a plain "not held", why."""
@@ -441,7 +601,10 @@ def proof():
             return None
         lock = configured or default
         if not (default and os.path.isdir(os.path.dirname(default))) and not configured:
-            return UNGUARDED
+            if not bitc_host():
+                if BITC_WHY:   # a bitc job whose check failed: refuse with the reason, never "unguarded"
+                    return None
+                return UNGUARDED
     CHECKED = lock
     ident = identity(lock)
     fds = inherited(ident)
@@ -478,13 +641,499 @@ def refusal(name, how):
     bitc = f"; bitc: {BITC_WHY}" if BITC_WHY else ""
     if name in GATES:   # a whole gate is one `gate` hold, never one `run` hold (a `run` hold's time cap is shorter than a gate's)
         return (f"{name}: refused: a heavy job must hold the heavy lock and this one doesn't ({lock}){bitc}; "
-                f"run it as: crew-heavy gate <secs> tools/{name} BRANCH OUTDIR [SPEC...] (never one `crew-heavy run` hold; or split it across "
-                f"claims, see docs/testing.md; an image build, --build-images, takes no BRANCH/OUTDIR and stays under `crew-heavy run`)")
+                f"run it as: heavyq.sh --mode gate <secs> tools/{name} BRANCH OUTDIR [SPEC...] (never one run hold (heavyq.sh without --mode gate); or split it across "
+                f"claims, see docs/testing.md; an image build, --build-images, takes no BRANCH/OUTDIR and stays under `heavyq.sh <secs>`)")
     return (f"{name}: refused: a heavy job must hold the heavy lock and this one doesn't ({lock}){bitc}; "
-            f"run it as: crew-heavy run <secs> {how}")
+            f"run it as: heavyq.sh <secs> {how}")
+
+
+class QueueError(Exception):
+    """The queue slot cannot be found or taken; str() is the reason (the CLI exits 75 with it)."""
+
+
+def check_lock():
+    """The lock path proof() would check: CREWKIT_HEAVY_LOCK with the test switch, else the configured
+    setting, else the default. Raises QueueError (never falls back to the default) when the lookup of
+    the setting fails or there is no home."""
+    if test_switch():
+        return os.environ["CREWKIT_HEAVY_LOCK"]
+    configured, err = configured_lock()
+    if err:
+        raise QueueError(err)
+    lock = configured or default_lock()
+    if not lock:
+        raise QueueError("no home directory, so no place for the heavy slot")
+    return lock
+
+
+def queue_path(lock=None):
+    """The queue slot's path: CREWKIT_HEAVY_QUEUE as given, only with CREWKIT_HEAVY_LOCK_TEST=1; else
+    heavy.queue in the directory of the lock proof() would check (`lock`, or check_lock()). Creates
+    nothing: raises QueueError when that directory is missing (making the crew state directory would
+    turn proof() from "unguarded" to enforced for every heavy runner) or when the lookup of the
+    setting fails (or there is no home)."""
+    if os.environ.get(TEST_FLAG) == "1" and os.environ.get("CREWKIT_HEAVY_QUEUE"):
+        return os.environ["CREWKIT_HEAVY_QUEUE"]
+    lock = lock or check_lock()
+    if not os.path.isdir(os.path.dirname(lock)):
+        raise QueueError(f"the crew state directory {os.path.dirname(lock)} does not exist, and the queue creates nothing")
+    return os.path.join(os.path.dirname(lock), "heavy.queue")
+
+
+def open_slot(path, what="slot"):
+    """The slot's (or the guard's) descriptor: the file opened append-only (made 0600; its directory
+    must exist, none is made), never through a link, never blocking on a FIFO, and checked to be a
+    regular file that is ours, with blocking mode restored. Raises QueueError."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    except OSError as e:
+        raise QueueError(f"cannot open the {what} {path} ({e.strerror})") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            os.close(fd)
+            raise QueueError(f"the {what} {path} is not a regular file of yours")
+        fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
+    except OSError as e:
+        os.close(fd)
+        raise QueueError(f"cannot open the {what} {path} ({e.strerror})") from None
+    return fd
+
+
+def open_checked(path, lock, lid, what="slot"):
+    """open_slot(path, what), refused (QueueError) when the file is the heavy lock: by path before
+    anything is opened, by (st_dev, st_ino) `lid` after."""
+    if lock and os.path.abspath(path) == os.path.abspath(lock):
+        raise QueueError(f"the {what} {path} is the heavy lock itself")
+    fd = open_slot(path, what)
+    st = os.fstat(fd)
+    if lid == (st.st_dev, st.st_ino):
+        os.close(fd)
+        raise QueueError(f"the {what} {path} is the heavy lock itself (the same file)")
+    return fd
+
+
+def queue_say(code, why):
+    print(f"heavy_lock: {why}", file=sys.stderr)
+    return code
+
+
+def slot_paths(path, count):
+    """The slot paths: `path`, then `path`.2 ... `path`.COUNT (a test seam; production has one)."""
+    return [path] + [f"{path}.{i}" for i in range(2, count + 1)]
+
+
+def queue_settings():
+    """(poll seconds, slot count, None), or (None, None, why) for a bad test setting. The two test
+    settings CREWKIT_HEAVY_QUEUE_POLL and CREWKIT_HEAVY_QUEUE_SLOTS are read only with
+    CREWKIT_HEAVY_LOCK_TEST=1."""
+    poll, count = QUEUE_POLL_SECS, 1
+    if os.environ.get(TEST_FLAG) != "1":
+        return poll, count, None
+    raw = os.environ.get("CREWKIT_HEAVY_QUEUE_POLL")
+    if raw is not None:
+        if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", raw) or not 0 < float(raw) <= QUEUE_POLL_MAX:
+            return None, None, f"CREWKIT_HEAVY_QUEUE_POLL must be a number of seconds above 0 and at most {QUEUE_POLL_MAX}"
+        poll = float(raw)
+    raw = os.environ.get("CREWKIT_HEAVY_QUEUE_SLOTS")
+    if raw is not None:
+        if not re.fullmatch(r"[1-9]", raw):
+            return None, None, "CREWKIT_HEAVY_QUEUE_SLOTS must be a whole number from 1 to 9"
+        count = int(raw)
+    return poll, count, None
+
+
+def open_slots(paths, lock, lid):
+    """The slots' descriptors, each checked (see open_checked); all closed again when one is refused."""
+    fds = []
+    try:
+        for p in paths:
+            fds.append(open_checked(p, lock, lid))
+    except QueueError:
+        for fd in fds:
+            os.close(fd)
+        raise
+    return fds
+
+
+def ticket_order(names, kind="t"):
+    """The ticket names of lane `kind` ("t" heavy, "s" short) among `names` (the whole name must match),
+    oldest first: by the 20-digit number, then by the pid as a number."""
+    pattern = LANES[kind]
+
+    def key(name):
+        number, pid = pattern.fullmatch(name).groups()
+        pid = pid.lstrip("0")
+        return (number, len(pid), pid, name)   # same length, then text: numeric order without int()
+    return sorted((n for n in names if pattern.fullmatch(n)), key=key)
+
+
+def remove_leftover_temps(directory, lid):
+    """Remove the temporary files a dead process left (only a process between making one and linking
+    it owns one, and it holds the guard, which the caller holds). Never the heavy lock's own file."""
+    for n in os.listdir(directory):
+        if not TEMP_NAME.fullmatch(n):
+            continue
+        path = os.path.join(directory, n)
+        try:
+            st = os.lstat(path)
+            if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) != lid:
+                os.unlink(path)
+        except OSError:
+            pass
+
+
+def publish_ticket(directory, guard_fd, mine=None, lid=None, kind="t"):
+    """Make this waiter's ticket in `directory`, with the guard (`guard_fd`) held exclusively by the
+    caller, and release the guard. In order: a private temporary file, locked; the number, from
+    time.monotonic_ns() but at least one above the highest ticket number there is; a hard link to
+    the ticket name (lane `kind`; the number is above the highest of BOTH lanes); the temporary name
+    removed; the guard released. Number and name
+    are made inside one guard hold, so a later ticket sorts later.
+    `mine` (a dict) is filled in as things are made, so the caller's cleanup can undo a part.
+    Returns (ticket base name, its locked descriptor); raises OSError."""
+    if mine is None:
+        mine = {}
+    remove_leftover_temps(directory, lid)
+    temp = os.path.join(directory, f"heavy.queue.n.{os.getpid()}.{os.urandom(4).hex()}")
+    mine["temp"] = temp
+    fd = os.open(temp, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    mine["fd"] = fd
+    fcntl.flock(fd, fcntl.LOCK_EX)   # held for as long as this waiter lives: the ticket's liveness
+    highest = 0
+    for n in os.listdir(directory):
+        m = TICKET_NAME.fullmatch(n) or SHORT_TICKET_NAME.fullmatch(n)
+        if m:
+            highest = max(highest, int(m.group(1)))
+    name = f"heavy.queue.{kind}.{max(time.monotonic_ns(), highest + 1):020d}.{os.getpid()}"
+    mine["ticket"] = os.path.join(directory, name)
+    os.link(temp, mine["ticket"])
+    os.unlink(temp)
+    mine["temp"] = None
+    fcntl.flock(guard_fd, fcntl.LOCK_UN)
+    return name, fd
+
+
+def drop_place(mine):
+    """Undo what `mine` records: the temporary name, the ticket (only if the name still points at this
+    waiter's own file), and the ticket's descriptor. Never raises OSError; empties `mine`."""
+    fd, ticket, temp = mine.get("fd"), mine.get("ticket"), mine.get("temp")
+    mine.clear()
+    if temp:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+    if fd is not None:
+        if ticket:
+            try:
+                named, own = os.stat(ticket), os.fstat(fd)
+                if (named.st_dev, named.st_ino) == (own.st_dev, own.st_ino):
+                    os.unlink(ticket)
+            except OSError:
+                pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+def enter_queue(directory, guard_path, mine=None, lock=None, lid=None, kind="t"):
+    """Take a place in the line: open the guard (checked like a slot, and not the heavy lock `lock`),
+    take it with a blocking exclusive flock, publish a ticket (publish_ticket), close the guard.
+    Returns (ticket base name, its locked descriptor). With no `mine` of the caller's, a failure
+    undoes what was made; with one, the caller's cleanup does."""
+    own = mine is None
+    if own:
+        mine = {}
+    guard = None
+    try:
+        guard = open_checked(guard_path, lock, lid, "guard")
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        return publish_ticket(directory, guard, mine, lid, kind)
+    except BaseException:
+        if own:
+            drop_place(mine)
+        raise
+    finally:
+        if guard is not None:
+            os.close(guard)
+
+
+def own_place_kept(directory, name, fd):
+    """True when the ticket name still points at the file this waiter holds (stat, never an open)."""
+    try:
+        named = os.stat(os.path.join(directory, name))
+    except OSError:
+        return False
+    own = os.fstat(fd)
+    return (named.st_dev, named.st_ino) == (own.st_dev, own.st_ino)
+
+
+def ticket_state(path, lid):
+    """What the ticket file at `path` is, without following a link: "gone", "lock" (the heavy lock's
+    own file: never touched), "live" (its owner holds the flock), "dead" (nobody does: it is removed
+    here), or "unprobeable" (anything else; not removed, and the caller treats it as live)."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return "gone"
+    except OSError:
+        return "unprobeable"
+    if (st.st_dev, st.st_ino) == lid:
+        return "lock"
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+        return "unprobeable"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return "gone"
+    except OSError:
+        return "unprobeable"
+    try:
+        now = os.fstat(fd)
+        if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(now.st_mode):
+            return "unprobeable"
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            return "live" if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else "unprobeable"
+        try:
+            os.unlink(path)   # nobody holds it: its owner is gone
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return "unprobeable"
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return "dead"
+    finally:
+        os.close(fd)
+
+
+def line_ahead(directory, name, lid, kind="t"):
+    """(is the head, the path of a ticket that cannot be checked and is ahead, or None). Probes every
+    other ticket of this waiter's lane `kind`, before and after its own, and removes the dead ones; the
+    head is the lowest live ticket. A ticket that cannot be probed counts as live."""
+    ahead, blocker, passed = False, None, False
+    for n in ticket_order(os.listdir(directory), kind):
+        if n == name:
+            passed = True
+            continue
+        path = os.path.join(directory, n)
+        state = ticket_state(path, lid)
+        if state in ("live", "unprobeable") and not passed:
+            ahead = True
+            if state == "unprobeable" and blocker is None:
+                blocker = path
+    return not ahead, blocker
+
+
+def take_slot(slots):
+    """Try each slot with a non-blocking exclusive flock; the first free one's descriptor, else None.
+    Raises QueueError when a lock fails for any reason but being held."""
+    for fd in slots:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError as e:
+            if e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):
+                raise QueueError(f"cannot lock the slot ({e.strerror})") from None
+    return None
+
+
+def wait_turn(directory, name, fd, slots, lid, poll, shown, kind="t"):
+    """Poll until this waiter is the head of its lane's line and a slot is free; the slot's descriptor.
+    Prints the waiting line (naming the lane and `shown`) once, when the first try does not admit, and one line
+    naming a ticket that cannot be checked, once. Raises QueueError when the place is lost."""
+    told = told_blocker = False
+    while True:
+        if not own_place_kept(directory, name, fd):
+            raise QueueError("lost my place in the heavy queue (my ticket was removed or replaced)")
+        head, blocker = line_ahead(directory, name, lid, kind)
+        if head:
+            got = take_slot(slots)
+            if got is not None:
+                return got
+        if not told:
+            told = True
+            lane = "short" if kind == "s" else "heavy"
+            print(f"heavy_lock: waiting for the {lane} slot ({shown})", file=sys.stderr, flush=True)
+        if blocker and not told_blocker:
+            told_blocker = True
+            print(f"heavy_lock: the heavy queue is held by {blocker}, which cannot be checked", file=sys.stderr, flush=True)
+        time.sleep(poll)
+
+
+def parse_secs(text):
+    """(seconds, None) for a whole number of seconds from 1 to RUN_CAP_SECS in plain decimal (leading
+    zeros allowed), else (None, "form") for anything that is not one or (None, "cap") for one over the cap."""
+    if not re.fullmatch(r"0*[1-9][0-9]*", text):   # plain decimal digits, not all zero
+        return None, "form"
+    digits = text.lstrip("0")
+    if len(digits) > 4 or int(digits) > RUN_CAP_SECS:
+        return None, "cap"
+    return int(digits), None
+
+
+def queue_main(args):
+    """`--queue --runner ABS_RUNNER [--expect SECS] SECS CMD [ARGS...]` (args: what follows --queue).
+    Returns the exit code for a refusal; on success the process becomes the runner and never returns."""
+    usage = "usage: heavy_lock.py --queue --runner ABS_RUNNER [--expect SECS] SECS CMD [ARGS...]"
+    if len(args) < 2 or args[0] != "--runner" or not os.path.isabs(args[1]):
+        return queue_say(64, f"--runner must be given, with an absolute path; {usage}")
+    runner, rest = args[1], args[2:]
+    expect = None
+    if rest[:1] == ["--expect"]:
+        expect = parse_secs(rest[1])[0] if len(rest) > 1 else None
+        if expect is None:
+            return queue_say(64, f"--expect must be a whole number of seconds from 1 to {RUN_CAP_SECS}; {usage}")
+        rest = rest[2:]
+    secs, why = parse_secs(rest[0] if rest else "")
+    if why == "form":
+        return queue_say(64, f"SECS must be a positive whole number; {usage}")
+    if why == "cap":
+        return queue_say(64, f"SECS is over the run cap of {RUN_CAP_SECS} seconds; {usage}")
+    short = expect is not None and expect < SHORT_LANE_SECS   # no --expect: the heavy lane
+    if len(rest) < 2:
+        return queue_say(64, f"no command to run; {usage}")
+    poll, count, bad = queue_settings()
+    if bad:
+        return queue_say(64, f"{bad}; {usage}")
+    try:
+        lock = check_lock()
+        path = queue_path(lock)
+        lid = stat_identity(lock)   # before the slots are opened: a lock that does not exist cannot match
+        paths = [path + ".short"] if short else slot_paths(path, count)   # the short lane has exactly one slot
+        slots = open_slots(paths, lock, lid)
+    except QueueError as e:
+        return queue_say(75, str(e))
+    mine = {}
+    kind = "s" if short else "t"
+    try:   # from before the guard is taken to the exec: every way out removes the ticket and closes the descriptors
+        directory = os.path.dirname(os.path.abspath(path))
+        name, fd = enter_queue(directory, os.path.join(directory, GUARD_NAME), mine, lock, lid, kind)
+        held = wait_turn(directory, name, fd, slots, lid, poll, paths[0], kind)
+        for i, s in enumerate(slots):   # the runner inherits the one slot it took, and nothing else
+            if s != held:
+                os.close(s)
+                slots[i] = None
+        drop_place(mine)   # the ticket is gone before the exec, so the next ticket is the head
+        os.set_inheritable(held, True)
+        try:
+            if short:   # the runner ends a short job at the lane's limit; it is never moved to the heavy lane
+                os.execv(runner, [runner, "short", str(min(secs, SHORT_LANE_SECS)), *rest[1:]])
+            os.execv(runner, [runner, "run", *rest])
+        except OSError as e:
+            print(f"heavy_lock: cannot run {runner} ({e.strerror})", file=sys.stderr)
+            return 127
+    except QueueError as e:
+        return queue_say(75, str(e))
+    except KeyboardInterrupt:
+        return queue_say(130, "interrupted while waiting for the heavy slot")
+    except OSError as e:
+        return queue_say(75, f"cannot keep a place in the heavy queue ({e.filename or 'queue'}: {e.strerror})")
+    finally:
+        drop_place(mine)
+        for s in slots:
+            if s is not None:
+                try:
+                    os.close(s)
+                except OSError:
+                    pass
+
+
+def peek_open(path, lid):
+    """(descriptor, st) of the regular file at `path` for a read-only look (lstat, then open without
+    following a link or blocking, then the same file again), else (None, why): "gone", "lock" (the heavy
+    lock's own file: never probed) or "odd" (anything else, which cannot be probed)."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, "gone"
+    except OSError:
+        return None, "odd"
+    if (st.st_dev, st.st_ino) == lid:
+        return None, "lock"
+    if not stat.S_ISREG(st.st_mode):
+        return None, "odd"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None, "gone"
+    except OSError:
+        return None, "odd"
+    now = os.fstat(fd)
+    if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(now.st_mode):
+        os.close(fd)
+        return None, "odd"
+    return fd, st
+
+
+def slot_held(path, lid):
+    """1 when something holds the slot file `path` now (a shared non-blocking lock on a fresh descriptor
+    fails), else 0; also 0 for a file that does not exist. Creates and changes nothing."""
+    fd, _ = peek_open(path, lid)
+    if fd is None:
+        return 0
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError as e:
+        return 1 if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else 0
+    finally:
+        os.close(fd)   # closing releases a lock taken here
+    return 0
+
+
+def ticket_counts(path, lid):
+    """True when the ticket at `path` is live (its owner holds the flock) or cannot be probed; False for
+    a dead one, one that is gone, and the heavy lock's own file. Read only: a dead ticket is left."""
+    fd, st = peek_open(path, lid)
+    if fd is None:
+        return st == "odd"
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:   # held (live), or the lock could not be tried: it counts
+        return True
+    finally:
+        os.close(fd)
+    return False   # nobody holds it: a dead ticket, left in place
+
+
+def status_main(args):
+    """`--queue-status` (args: what follows it): two lines, `heavy: running=N waiting=N` and
+    `short: running=N waiting=N`. Returns the exit code."""
+    usage = "usage: heavy_lock.py --queue-status"
+    if args:
+        return queue_say(64, f"--queue-status takes no arguments; {usage}")
+    poll, count, bad = queue_settings()
+    if bad:
+        return queue_say(64, f"{bad}; {usage}")
+    try:
+        lock = check_lock()
+        path = queue_path(lock)
+        directory = os.path.dirname(os.path.abspath(path))
+        if not os.path.isdir(directory):
+            raise QueueError(f"the crew state directory {directory} does not exist, and the queue creates nothing")
+        lid = stat_identity(lock)
+        names = os.listdir(directory)
+    except QueueError as e:
+        return queue_say(75, str(e))
+    except OSError as e:
+        return queue_say(75, f"cannot read the heavy queue directory ({e.strerror})")
+    paths = {"t": slot_paths(path, count), "s": [path + ".short"]}
+    for kind, label in (("t", "heavy"), ("s", "short")):
+        running = sum(slot_held(p, lid) for p in paths[kind])
+        waiting = sum(ticket_counts(os.path.join(directory, n), lid) for n in ticket_order(names, kind))
+        print(f"{label}: running={running} waiting={waiting}")
+    return 0
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)   # first: with it ignored, subprocess reads every exit code as 0
+    if sys.argv[1:2] == ["--queue"]:
+        sys.exit(queue_main(sys.argv[2:]))
+    if sys.argv[1:2] == ["--queue-status"]:
+        sys.exit(status_main(sys.argv[2:]))
     name = sys.argv[1] if len(sys.argv) > 1 else "heavy_lock.py"
     if proof():
         sys.exit(0)

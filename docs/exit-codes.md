@@ -47,7 +47,10 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 
 | Code | Tool | Meaning |
 |---|---|---|
+| 1 | `install.sh` | A step failed. One case, in a dry run too: an installed tool is newer than its pin, or gives no version, and `--allow-downgrade` was not given ([install.md](install.md#no-silent-downgrade)). |
 | 3 | `install.sh` | Paused: it needs a human. Either claude-memsync's bootstrap paused (do what it says, then re-run), or the memsync step paused before its bootstrap because no bootstrap flags were given after `--` (the other steps still ran; the note gives the command to finish). |
+| 1 | `tools/install-hooks.sh` | The clone sets its own `core.hooksPath`; no hook written. |
+| 64 | `tools/install-hooks.sh` | Usage: any argument but `--only commit-msg`; no hook written. |
 
 ## Push gate
 
@@ -56,13 +59,15 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | Code | Command | Meaning |
 |---|---|---|
 | 1 | `hook` | BLOCKED: a finding, or a gate error (fails closed). Fix the commits; only the owner may bypass. |
-| 1 | `install` | Refused: someone else's global `core.hooksPath` is set, or the copy failed. Nothing replaced. |
+| 1 | `install` | Refused: someone else's global `core.hooksPath` is set, `--global-hooks` is missing while the global `core.hooksPath` would be set (use `--global-hooks` or `--repo-hooks-only`), or the copy failed. Nothing replaced. |
+| 64 | `install` | Usage: `--global-hooks` and `--repo-hooks-only` together, or an unknown argument. |
+| 1 | `shim` | Refused: the repository has no `core.hooksPath` and there is no global gate, so it is not gated, or its only `core.hooksPath` is another tool's global one, which `shim` will not edit (the output names the route: `install --global-hooks --yes` or a repository `core.hooksPath` for the first case, a repository `core.hooksPath` for the second). Nothing changed. |
 | 1 | `--doctor`, `gate-check` | At least one check is FAIL. |
 | 2 | `--doctor`, `gate-check` | Their own error (settings unreadable, the root can't be listed, not a repository). |
 | 78 | `install` | An owner step comes first (the denylist, or the verified gitleaks); nothing changed. |
 | 1 | `doctor-watch` | A FAIL (`--doctor` exited 1 with FAIL lines); a failed notify keeps this code. |
 | 2 | `doctor-watch` | The doctor's own error: any `--doctor` exit but 0, or 1 with FAIL lines (2, a crash's 127, a signal's 137 or 143). Never read as ok. |
-| 78 | `schedule` | The gate isn't installed yet (`install --yes` first). |
+| 78 | `schedule` | The gate isn't installed yet (`install --global-hooks --yes`, or `install --repo-hooks-only --yes`, first). |
 
 ## Land-ask check
 
@@ -114,6 +119,49 @@ run without `--yes`.
 | 2 | `tools/check-watcher-settings.py` | Usage, or the settings file can't be read. |
 | 0 | `watchline.py check` | Done, whatever it dropped (the count is on stderr). |
 | 2 | `watchline.py check` | Its input can't be read. |
+
+## Heavy queue
+
+`tools/heavy_lock.py --queue --runner ABS_RUNNER [--expect SECS] SECS CMD...` runs the runner once it
+holds the one queue slot of its lane ([testing.md](testing.md)). Waiters are admitted in arrival order,
+per lane. `tools/heavy_lock.py --queue-status` prints one `running=` and `waiting=` line for each lane and
+exits 0.
+
+| Code | Meaning |
+|---|---|
+| 64 | Usage: `--runner` missing or not an absolute path, `--expect` or SECS not a whole number from 1 to 3600, no command, an argument given to `--queue-status`, or a bad test setting (test only). Nothing ran. |
+| 75 | The slot cannot be taken: it is a link, a directory, a FIFO or another type, or another user's file; it is the heavy lock itself; the crew state directory is missing (the queue makes none); it could not be made, opened or locked; or the `heavy_lock` setting could not be read; the job lost its place in the line (its ticket was removed or replaced); a ticket could not be made (no space or permission, no hard links); or the guard file is the heavy lock itself. `--queue-status` also gives 75 when the directory is missing or the setting cannot be read. Nothing ran. |
+| 127 | The runner could not be run (missing, not executable). |
+| 130 | Interrupted (Ctrl-C) while waiting for the guard or the slot. Nothing ran. |
+| any other | The runner's own exit code, passed through. A signal that ended it shows as 128 plus its number in a shell; a parent that is not a shell sees the signal itself. |
+
+The queue's own refusals are the ones with a line starting `heavy_lock:` on stderr; the same codes without that
+line came from the runner. A runner that checks the slot itself can refuse a `--queue` job; then
+start a heavy job with your own wrapper that runs one heavy job at a time (called heavyq.sh here).
+
+## Fileroute
+
+`crewkit fileroute add | run | list` ([crewkit.md](crewkit.md#fileroute)).
+
+| Code | Command | Meaning |
+|---|---|---|
+| 1 | `add`, `run` | The record directory or a temporary copy of the script cannot be made. (A record that cannot be read or written is a refusal, 65.) |
+| 64 | all | Usage: a missing, repeated or unknown argument, or a `run` SCRIPT that is not an absolute path. |
+| 65 | all | Refused, with one stderr line starting `crewkit: fileroute:`; nothing was written or run: the words are empty or do not name the item, the relay is not one that `fileroute.relays` lists (none by default), the record cannot be read or written, the sha is malformed or already recorded, the caller is the session the row names, no row matches the script's bytes, the row is used or names another session, or this pane has no session name (`HERDR_PANE_ID` unset, empty, not listed by herdr, or the pane has no name). |
+| 75 | `add`, `run` | The `fileroute` lock stayed held. |
+| 78 | `add` | A bad setting: a `fileroute.relays` entry that is not a plain session name. |
+| any other | `run` | The script's own exit code, passed through. |
+
+## Hands
+
+`crewkit hands check | start` ([crewkit.md](crewkit.md#hands)).
+
+| Code | Command | Meaning |
+|---|---|---|
+| 1 | `check` | A hand lacks a restriction, or cannot be read, or a `hands.empty_dirs` entry is missing or not empty. |
+| 1 | `start` | The check fails (nothing was started), herdr failed, the new process was not seen, or it fails the check. |
+| 64 | all | Usage: a bad name, model or worktree, or an unknown argument. |
+| 78 | all | A bad or missing `hands.*` setting, or a system without `/proc`. |
 
 ## Lane tools
 

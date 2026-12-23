@@ -6,8 +6,8 @@
 #     ($XDG_STATE_HOME/crewkit/memory-notices, default ~/.local/state/...); a run that finds it
 #     held exits 0 at once, printing nothing. flock where there is one, else a mkdir lock whose
 #     recorded PID tells a stale lock from a live one. A stale lock is broken by one run at a
-#     time: a run that judges it stale first makes a break mutex (the directory $lockd.break, one
-#     atomic mkdir). A run that cannot make it exits 0, and one that can re-reads the holder
+#     time: a run that judges it stale first makes a break mutex (the file $lockd.break, made by
+#     ck_excl in lib/lock.sh). A run that cannot make it exits 0; one that can re-reads the holder
 #     and backs off when it is no longer the one judged stale, so a break moves only the lock it
 #     judged stale. (A live holder judged stale for its age can still release, and a new run
 #     take the lock, between the re-read and the rename: the break then puts what it moved back.)
@@ -93,6 +93,10 @@ log_once() {
 on_signal() {
   if [ -n "$wpid" ]; then signal_group KILL "$wpid"; fi
   if [ -n "$cpid" ]; then stop_group "$cpid"; fi
+  # The EXIT trap is set only after the forks (see below), so a signal before it cleans up here. The
+  # timer and memsync were forked before wpid was assigned, so a copy of this handler in either of
+  # them has wpid empty and never removes the wrapper's files.
+  if [ -n "$wpid" ]; then cleanup; fi
   exit 0
 }
 # --- Coalescing ---------------------------------------------------------------------------
@@ -105,11 +109,13 @@ else
   # PID from $lockd after the rename holds the lock. No run lasts past the clamped maximum timeout
   # (5 s) plus the kill, so a holder older than twice that is not a hook (its PID may have been
   # reused).
+  # shellcheck source=SCRIPTDIR/../lib/lock.sh
+  . "${BASH_SOURCE[0]%/*}/../lib/lock.sh" 2>/dev/null || exit 0
   started_at=$(date +%s)
   mine=$lockd.new.$$.$RANDOM
   try_lock() {
     [ ! -e "$lockd" ] || return 1
-    mkdir "$mine" 2>/dev/null || return 1
+    mkdir "$mine" 2>/dev/null || return 1 # not-a-lock: a name of this run's own
     echo "$$ $started_at" > "$mine/pid"
     mv "$mine" "$lockd" 2>/dev/null
     local owner=''
@@ -139,28 +145,30 @@ else
         fi ;;
     esac
     [ "$stale" = 1 ] || exit 0
-    # Breaks are one at a time: the break mutex is one mkdir. A run that cannot make it leaves the
+    # Breaks are one at a time: the break mutex is one ck_excl. A run that cannot make it leaves the
     # break to the run that has (and a mutex its breaker left behind, killed, is removed once it
     # is a minute old; the next run goes on). The mutex is removed on every way out of here.
-    # (If two runs both find the same old mutex, the second one's rmdir can remove a fresh mutex
+    # (If two runs both find the same old mutex, the second one's removal can take a fresh mutex
     # made in between: a known, accepted case whose cost is one skipped run.)
+    # The mutex is a file made by ck_excl; an older hook made a directory, which also holds it
+    # and is cleared the same way. (An older hook cannot clear a file left by a killed newer one.)
     brk=$lockd.break
-    if ! mkdir "$brk" 2>/dev/null; then
-      if [ -n "$(find "$brk" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$brk" 2>/dev/null; fi
+    if ! ck_excl "$brk"; then
+      if [ -n "$(find "$brk" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -f "$brk" 2>/dev/null || rmdir "$brk" 2>/dev/null; fi
       exit 0
     fi
     # Under the mutex: is it still the lock that was judged stale?
     again='' again_since=''
     read -r again again_since 2>/dev/null < "$lockd/pid" || true
     if [ "$again $again_since" != "$holder $since" ]; then
-      rmdir "$brk" 2>/dev/null
+      rm -f "$brk"
       exit 0
     fi
     # Break it by renaming it to a name of its own, make sure what was moved is what was judged
     # stale, and then take the lock the usual way.
     broken=$lockd.stale.$$.$RANDOM
     if ! mv "$lockd" "$broken" 2>/dev/null; then
-      rmdir "$brk" 2>/dev/null
+      rm -f "$brk"
       exit 0
     fi
     moved=''
@@ -170,21 +178,19 @@ else
       # the rename): put it back, unless somebody has made a new one.
       if [ ! -e "$lockd" ]; then mv "$broken" "$lockd" 2>/dev/null; fi
       rm -rf "$broken" "$lockd/${broken##*/}"
-      rmdir "$brk" 2>/dev/null
+      rm -f "$brk"
       exit 0
     fi
     rm -rf "$broken"
     if ! try_lock; then
-      rmdir "$brk" 2>/dev/null
+      rm -f "$brk"
       exit 0
     fi
     have_lockd=1
-    rmdir "$brk" 2>/dev/null
+    rm -f "$brk"
   fi
 fi
 
-# Only the run that holds the lock cleans up (a run that backed off must leave the holder's files alone).
-trap cleanup EXIT
 trap on_signal TERM INT HUP
 
 # --- Run memsync as a process-group leader, with a timer beside it ---------------------------
@@ -211,6 +217,19 @@ cpid=$!
   fi
 ) </dev/null >/dev/null 2>&1 8>&- &
 wpid=$!
+# Only the run that holds the lock cleans up (a run that backed off must leave the holder's files alone).
+# The EXIT trap is set here, right after the timer and memsync are forked, and not before: a TERM that
+# reaches a subshell just after its fork (the wrapper sends one the moment memsync returns, and under
+# a slow tracer the fork is slow) runs the EXIT trap it inherited, and cleanup would remove this
+# run's output before it is read. (The signal trap above stays early: the forked subshells were seen
+# to run the inherited EXIT trap, never the inherited signal handler, and it guards memsync.)
+# A TERM, INT or HUP before this trap runs on_signal, which stops what it knows of (memsync once cpid
+# is set, the timer once wpid is set) and, once wpid is set, cleans up. A signal in the few commands
+# before that (between taking the lock and here; the harness sends one only after 10 s) can leave
+# this run's out and err files, or memsync without its timer for its own run, and an mkdir lock
+# that a later run breaks as stale. That was so before this trap moved, for the commands before
+# cpid is set; it is accepted.
+trap cleanup EXIT
 echo "$wpid" > "$state/changes-hook.timer.pid"
 
 wait "$cpid"

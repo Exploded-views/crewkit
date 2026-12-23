@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# crewkit net client --model FILE --node NAME
+#
+# Print NAME's client text for the net model in FILE on stdout. Pure generation: nothing is
+# installed, joined, started or written. FILE must be absolute or start with ~/ (the dispatcher
+# runs every verb from $HOME). The model and its refusals are libexec/ck/netmodel.sh's;
+# docs/net.md has the rules.
+#
+# Only the lead gets text; a member or rented node gets nothing (empty stdout, exit 0). The lead's
+# text is, by its mode:
+#
+#   userspace  a systemd user unit running tailscaled in userspace networking, its state and
+#              socket under ~/.local/state/crewkit/tailnet (not on macOS, where launchd is an
+#              owner step), then the ssh blocks with ProxyCommand through that socket
+#   system     the ssh blocks, no ProxyCommand (the owner installs the client)
+#   container  the ssh blocks, ProxyCommand through the sidecar's socket at the same path
+#
+# The ssh blocks: one `Host <node>` per member node of every crew, sorted by name, each with
+# `User <link_user>` and `StrictHostKeyChecking yes`. The text never runs anything as root, uses
+# no TUN device, changes no route or DNS, and never tags the host.
+#
+# Exit: 0, 64 usage (a FILE neither absolute nor ~/, a bad NAME), 65 the model is refused or has
+# no node NAME, 78 HOME is not a plain path, 1 jq failed.
+set -uo pipefail
+: "${CK_ROOT:?crewkit-net-client is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/netmodel.sh"
+
+usage() { ck_die 64 "usage: crewkit net client --model FILE --node NAME"; }
+
+file='' node=''
+while (($#)); do
+  case $1 in
+    --model) (($# >= 2)) || usage; [[ -z $file ]] || usage; file=$2; shift ;;
+    --node) (($# >= 2)) || usage; [[ -z $node ]] || usage; node=$2; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
+[[ -n $file && -n $node ]] || usage
+LC_ALL=C
+[[ $node =~ ^[a-z][a-z0-9-]{0,30}$ ]] || ck_die 64 "--node must match ^[a-z][a-z0-9-]{0,30}\$"
+
+model=$(ck_net_model_load "$file") || exit $?
+
+# Line 1: "<role> <mode>" or "none"; line 2: link_user; then every crew member node, sorted.
+info=$(printf '%s\n' "$model" | jq -r --arg n "$node" '
+  .nodes[$n] as $x
+  | if $x == null then "none"
+    else ($x.role + " " + $x.mode), .link_user, ([.crews[].nodes[]] | sort[])
+    end') || ck_die 1 "jq could not read the model"
+mapfile -t lines < <(printf '%s\n' "$info")
+[[ ${lines[0]-none} != none ]] || ck_die 65 "no node $node in the net model"
+role=${lines[0]%% *} mode=${lines[0]#* }
+[[ $role == lead ]] || exit 0
+link_user=${lines[1]}
+members=("${lines[@]:2}")
+
+state=$HOME/.local/state/crewkit/tailnet
+sock=$state/tailscaled.sock
+# The path goes into a unit and into ssh's ProxyCommand (run by a shell): plain characters only.
+[[ $state =~ ^/[A-Za-z0-9_./+-]+$ ]] || ck_die 78 "HOME must be a plain path (letters, digits and _./+-) for the client text"
+
+if [[ $mode == userspace && $(uname -s 2>/dev/null) != Darwin ]]; then
+  cat <<UNIT
+# systemd user unit (~/.config/systemd/user/crewkit-tailnet.service): userspace tailscaled
+[Unit]
+Description=crewkit tailnet client (userspace networking, state under HOME)
+
+[Service]
+ExecStart=tailscaled --tun=userspace-networking --statedir=$state --socket=$sock
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+
+UNIT
+fi
+
+proxy=''
+case $mode in
+  # container: the sidecar runs tailscaled and shares its socket at the same path.
+  userspace|container) proxy="ProxyCommand tailscale --socket=$sock nc %h %p" ;;
+esac
+
+echo "# ssh config: the crews' member nodes, as $link_user"
+for n in "${members[@]}"; do
+  printf 'Host %s\n  User %s\n  StrictHostKeyChecking yes\n' "$n" "$link_user"
+  [[ -z $proxy ]] || printf '  %s\n' "$proxy"
+done

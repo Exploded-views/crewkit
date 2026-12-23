@@ -98,8 +98,8 @@
     },
     {
       "name": "state_dir failure ignored by ck_lock",
-      "old": "  dir=$(ck_state_dir) || exit $?",
-      "new": "  dir=$(ck_state_dir) || true"
+      "old": "  dir=$(ck_state_dir) || exit $?\n  dir=$dir/locks",
+      "new": "  dir=$(ck_state_dir) || true\n  dir=$dir/locks"
     },
     {
       "name": "ck_state_dir carries on with the default when the state_dir read fails",

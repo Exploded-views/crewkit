@@ -1,4 +1,4 @@
-# Mutation checks for lib/settings.sh and the crew-nodes copy of it, from a harness run (issue 186).
+# Mutation checks for lib/settings.sh and the crew-nodes copy of it, from a harness run.
 # This record comes from a run of the two specs at main a7bc2957, one run at a time under the shared
 # heavy slot: tests/mutants/settings.json in 4 interleaved slices, and tests/mutants/pane-ask-settings.json
 # in 1 run. The commands:

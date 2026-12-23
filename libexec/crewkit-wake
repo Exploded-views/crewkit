@@ -1,0 +1,1241 @@
+#!/usr/bin/env bash
+# crewkit wake run [--once] | check
+#
+# The bus waker: a message on the crew bus to an idle Claude session just sits there, because
+# nothing wakes it. This verb follows the inbox of each bus session mapped to a pane of THIS
+# host's herdr server, and on news types one line into that pane:
+#
+#   bus: 2 new (hq-air #qb-3 task, hq-air #qb-9@1 ack), read your inbox
+#
+# Writer, id (or the `re` of a short kind) and kind only, each checked against the bus's grammar
+# (anything else prints as ?), never a body or a detail: bus text is untrusted and stays on the
+# bus, where the session reads it as data. It never prompts another host's panes: herdr is called
+# only with its own default server, never --machine, --remote or ssh.
+#
+#   run          one worker per mapped session, each looping on
+#                `yo-human inbox --hosted --as S --since C --wait <=25`; runs until killed
+#   run --once   one pass per session, no waiting (tests, and a manual poke)
+#   check        the config, and the pane each session resolves to now (no bus call)
+#
+# The map (wake.map, default ~/.config/crewkit/wake.map): one line per session,
+#   <bus-session> <claude-session-id or -> <herdr-agent-name or ->
+# A session is found by the Claude session id herdr reports (agent_session, filled by herdr's
+# claude integration hook, and kept across herdr resume and reboots); the agent name, which herdr
+# clears when its agent exits, is only the fallback. Blank lines and # comments are skipped.
+#
+# The env file (wake.env, default ~/.config/crewkit/wake.env): YH_BUS_URL=... and
+# YH_BUS_TOKEN=..., nothing else; a regular file you own, mode 600 or 400. The values go to
+# yo-human through its environment only, never its argv, and are never printed.
+#
+# Delivery rules: every kind wakes. News is held for COALESCE seconds (10) after the first new
+# message, so a burst is one prompt, and a session is prompted at most once per GAP seconds (60).
+# A blocked pane (a permission or question dialog) is never prompted: herdr refuses with
+# agent_blocked anyway, and the news is kept for a retry. A session with no live pane is logged
+# "undelivered" on every attempt, and after wake.missing_minutes (10) one alert goes on the bus to
+# wake.alert_to, written as wake.alert_from with an id of wake.alert_prefix-9NNNNN (only when all
+# three are set). A pane held by a dialog is looked at on every pass, news or not: once it has been
+# blocked for wake.blocked_minutes (15), the same alert goes to wake.alert_to (mission control
+# first, so it can clear a routine dialog), again at most hourly while the block lasts; never the
+# dialog's text. The clock resets when the pane is seen unblocked.
+#
+# A stalled session: the crew-checkin hook keeps one stamp per Claude session id (times only:
+# "joined last_checkin last_reminder last_turn next_by", epoch seconds; an older stamp has the first
+# three) in ${XDG_STATE_HOME:-~/.local/state}/crewkit/checkin, or in wake.checkin_dir. On every pass
+# a mapped session with a stamp is overdue when now is past its next_by (with none: its last
+# check-in, else its joining, plus checkin.minutes). An overdue session whose pane is idle or done
+# is typed ONE line, once per stall, and never bus text:
+#
+#   checkin due: next_by 2026-12-11T02:00:00Z passed, post your check-in
+#
+# A working pane is not prompted (it is long, not stalled) and a blocked pane never is (the blocked
+# alert covers it). Still overdue wake.stall_gap_minutes (60) after the prompt, or after it was
+# first seen overdue when it was never prompted (a long job past its own due time), with no newer
+# last_turn or check-in: one alert goes to wake.alert_to, then at most hourly while it lasts:
+# "<session> missed its check-in (next_by <time>), woken once at <time>, still quiet" (it was
+# prompted), or, when it never was, "<session> missed its check-in (next_by <time>), overdue since
+# <time> while <status>, not woken" (<status> is the pane status seen: working, unknown, ...), or,
+# when it never was because a socket announcement (offered, taken or delivered) is open on the
+# alerting pass, so no check-in line was typed, "<session> missed its check-in (next_by <time>),
+# overdue since <time> while <status>, a news notice was open, no check-in line typed". A newer
+# last_turn or check-in clears the stall. No stamp: not a crew session yet, nothing happens. The
+# stamp is read only from this host's directory, never another host's.
+#
+# Resume (wake.resume, on): a session mapped by id whose agent is gone is started again with
+# `herdr agent start <name> --kind claude --pane <pane> -- --resume <id>`, only in a pane herdr
+# restored (the same pane id with a new terminal, after a reboot or a herdr server restart), only
+# when that pane is a shell in the session's directory, at most once every RESUME_GAP seconds.
+# A claude that exits in its own terminal was stopped there on purpose: it is marked stopped and
+# never resumed, until the session is seen live again. herdr types the command after whatever is
+# on the pane's input line, so a restored pane someone has typed into could join the two.
+#
+# State (<state_dir>/wake/<session>.json): the waker's own cursor (separate from the session's
+# ack), the pending news, the last wake and the missing clock, written atomically after every
+# step, so a restart or a reboot loses nothing. The first read has no --since: it starts from the
+# session's own stored cursor, so news it has not acked yet wakes it. A step whose state cannot
+# be written stops there (nothing is typed) and is logged; the loop retries it.
+#
+# One waker per host: flock on <state_dir>/wake/run.lock (released by the kernel, even after a
+# crash or a power cut). flock is needed everywhere (macOS: brew install flock): without it the
+# waker exits 78 naming it. Children never get the lock descriptor. CK_WAKE_FLOCK (tests only)
+# names the flock binary; when that one is missing, ck_lock wake-run is taken instead.
+#
+# Socket first (wake.listen, on; Linux only for now). The waker stays the only bus reader and the
+# only decider. With a listener (crewkit bus listen) registered for the session's own claude
+# process, a due batch of news is OFFERED to it instead of typed: one request file in the listener's
+# spool (<offer>.req, holding only the notice text), answered by a receipt (<offer>.rcpt). The pane
+# is typed into when there is no qualifying listener, the pane is not idle or done, the offer is
+# refused, lost or not taken, or the notice shows no sign of being taken up (the pane is never seen
+# working and no turn completes within GAP, or it turns blocked). State: .batches, a list of
+#   {id, items, state, via, offer_id, home, at, deadline, taken_at, delivered_at, counters,
+#    seq_at_offer, completion_at_offer, seen_working}
+# state is pending | offered | taken | delivered (typed and done batches are dropped), via is
+# any | type (type: never offered again). New news always opens a new pending batch. While any
+# batch of a session is offered, taken or delivered, nothing else is offered or typed for it. The
+# flat .pending is kept as the mirror of the open batches' items, so an older waker still sees the
+# news. Transitions, T1 to T13: a receipt decides an offer (ok: delivered; anything else: typed);
+# at the deadline (15 s) the request is moved to spool/late/ (never taken: typed), or the listener
+# has it (.taking: taken, 15 s more), or its receipt is there, or nothing is (typed). A delivered
+# batch is done once the pane is seen working (or its state_change_seq moved forward by 2 or more,
+# or completion_seq counted a finished turn); it is typed once more when GAP passes with none of
+# that, or at once when the pane turns blocked. Herdr's counters are judged per batch at offer time.
+# While a batch is open the worker samples the pane about once a second and reads the inbox with
+# --wait 0 at most once per W_IDLE (25 s of real time, never CK_NOW). Dead listener homes are
+# removed once a day.
+# Tests only: CK_PROC_ROOT (a directory used INSTEAD of /proc for every pid lookup), CK_WAKE_CRASH_AT
+# (a named point where the main waker kills itself), CK_WAKE_PROBE_HOOK (a command run between the
+# deadline probe's checks).
+#
+# Logs go to stderr, one line each (journald or launchd keeps them).
+#
+# Exit (docs/exit-codes.md): 0 done (run --once, check), 64 usage, 75 another waker holds the
+# lock, 78 a bad map, env file or setting, or the bus refused the token.
+set -euo pipefail
+: "${CK_ROOT:?crewkit-wake is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/herdr.sh"
+# settings-keys: wake.map wake.env wake.yo_human wake.alert_from wake.alert_prefix wake.alert_to wake.missing_minutes wake.blocked_minutes wake.resume wake.listen wake.listen_versions wake.checkin_dir wake.stall_gap_minutes checkin.minutes
+
+COALESCE=10 GAP=60 MAX_LISTED=5 MAX_PENDING=200 RESUME_GAP=600 RESTORE_MAX=3600 SETTLE=30
+OFFER_WAIT=15 TAKEN_WAIT=15 W_IDLE=25 PRUNE_EVERY=86400
+NOTE=' (crewkit wake; no reply needed, read your inbox)'
+ST=''
+RU=0
+st_joined=0 st_lc=0 st_lt=0 st_nb=0 st_due=0
+
+usage() { ck_die 64 "usage: crewkit wake run [--once] | crewkit wake check"; }
+log() { printf 'crewkit wake: %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
+
+[[ $# -ge 1 ]] || usage
+sub=$1
+shift
+once=0
+case $sub in
+  run)
+    case $# in
+      0) ;;
+      1) [[ $1 == --once ]] || usage; once=1 ;;
+      *) usage ;;
+    esac ;;
+  check) [[ $# -eq 0 ]] || usage ;;
+  *) usage ;;
+esac
+type -P jq > /dev/null 2>&1 || ck_die 78 "jq is required"
+
+# ---- settings -----------------------------------------------------------------------------------
+# path_setting KEY DEFAULT: an absolute path (or ~/...), ~ expanded.
+path_setting() {
+  local v
+  v=$(crew_setting "$1" "$2") || ck_die 78 "cannot read $1"   # settings-keys: wake.map wake.env wake.checkin_dir
+  # shellcheck disable=SC2088  # the literal text ~/ is what is matched
+  case $v in '~/'*) v=$HOME/${v#'~/'} ;; esac
+  [[ $v == /* ]] || ck_die 78 "$1 must be an absolute path (or start with ~/)"
+  printf '%s\n' "$v"
+}
+map_file=$(path_setting wake.map "$HOME/.config/crewkit/wake.map")   # settings-keys: wake.map
+env_file=$(path_setting wake.env "$HOME/.config/crewkit/wake.env")   # settings-keys: wake.env
+checkin_dir=$(path_setting wake.checkin_dir "${XDG_STATE_HOME:-$HOME/.local/state}/crewkit/checkin")   # settings-keys: wake.checkin_dir
+yh=$(crew_setting wake.yo_human yo-human) || ck_die 78 "cannot read wake.yo_human"
+alert_from=$(crew_setting wake.alert_from '') || true
+alert_prefix=$(crew_setting wake.alert_prefix '') || true
+alert_to=$(crew_setting wake.alert_to '') || true
+missing_minutes=$(crew_setting wake.missing_minutes 10) || true
+blocked_minutes=$(crew_setting wake.blocked_minutes 15) || true
+stall_gap_minutes=$(crew_setting wake.stall_gap_minutes 60) || true
+checkin_minutes=$(crew_setting checkin.minutes 55) || true
+resume=$(crew_setting wake.resume on) || true
+[[ $resume == on || $resume == off ]] || ck_die 78 "wake.resume must be on or off"
+listen=$(crew_setting wake.listen off) || true
+[[ $listen == on || $listen == off ]] || ck_die 78 "wake.listen must be on or off"
+versions=$(crew_setting wake.listen_versions 2.1.346) || true
+versions=${versions//,/ }
+n=0
+for v in $versions; do
+  [[ $v =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || ck_die 78 "wake.listen_versions must be a list of Claude Code versions"
+  n=1
+done
+((n)) || ck_die 78 "wake.listen_versions must name at least one Claude Code version"
+
+name_ok() { local LC_ALL=C; [[ ${1-} =~ ^[a-z][a-z0-9-]{0,39}$ ]]; }
+if ! [[ $missing_minutes =~ ^[0-9]{1,4}$ ]] || ((10#$missing_minutes < 1)); then
+  ck_die 78 "wake.missing_minutes must be a whole number of minutes, 1 to 9999"
+fi
+missing_minutes=$((10#$missing_minutes))
+if ! [[ $blocked_minutes =~ ^[0-9]{1,4}$ ]] || ((10#$blocked_minutes < 1)); then
+  ck_die 78 "wake.blocked_minutes must be a whole number of minutes, 1 to 9999"
+fi
+blocked_minutes=$((10#$blocked_minutes))
+if ! [[ $stall_gap_minutes =~ ^[0-9]{1,4}$ ]] || ((10#$stall_gap_minutes < 1)); then
+  ck_die 78 "wake.stall_gap_minutes must be a whole number of minutes, 1 to 9999"
+fi
+stall_gap_minutes=$((10#$stall_gap_minutes))
+# checkin.minutes is the crew-checkin hook's setting; a bad value falls back to its default, as there.
+if ! [[ $checkin_minutes =~ ^[0-9]{1,4}$ ]] || ((10#$checkin_minutes < 1 || 10#$checkin_minutes > 1440)); then checkin_minutes=55; fi
+checkin_minutes=$((10#$checkin_minutes))
+for v in "$alert_from" "$alert_to"; do
+  [[ -z $v ]] || name_ok "$v" || ck_die 78 "wake.alert_from and wake.alert_to must be bus session names"
+done
+[[ -z $alert_prefix || $alert_prefix =~ ^[a-z]{1,8}$ ]] || ck_die 78 "wake.alert_prefix must be 1 to 8 lowercase letters"
+alerting=0
+[[ -n $alert_from && -n $alert_prefix && -n $alert_to ]] && alerting=1
+
+# ---- the map ------------------------------------------------------------------------------------
+[[ -f $map_file ]] || ck_die 78 "no map file (wake.map): $map_file"
+sessions=() sids=() names=()
+declare -A seen=()
+n=0
+while IFS= read -r line || [[ -n $line ]]; do
+  n=$((n + 1))
+  line=${line%%#*}
+  read -r -a f <<< "$line" || true
+  ((${#f[@]})) || continue
+  ((${#f[@]} == 3)) || ck_die 78 "wake.map line $n: want <bus-session> <claude-session-id|-> <herdr-name|->"
+  name_ok "${f[0]}" || ck_die 78 "wake.map line $n: bad bus session name"
+  [[ ${f[1]} == - || ${f[1]} =~ ^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$ ]] || ck_die 78 "wake.map line $n: bad claude session id"
+  [[ ${f[2]} == - || ${f[2]} =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || ck_die 78 "wake.map line $n: bad herdr agent name"
+  [[ ${f[1]} != - || ${f[2]} != - ]] || ck_die 78 "wake.map line $n: give a claude session id, a herdr name, or both"
+  [[ -z ${seen[${f[0]}]+x} ]] || ck_die 78 "wake.map line $n: ${f[0]} is mapped twice"
+  seen[${f[0]}]=1
+  sessions+=("${f[0]}") sids+=("${f[1]}") names+=("${f[2]}")
+done < "$map_file"
+((${#sessions[@]})) || ck_die 78 "wake.map maps no session"
+
+# ---- the herdr side -----------------------------------------------------------------------------
+herdr_bin=$(ck_herdr_bin) || ck_die 78 "herdr is not installed"
+# hd ARGS...: herdr on its default server, without the lock descriptor.
+hd() { "$herdr_bin" "$@" 9>&-; }
+
+# resolve SID NAME PANE OTHERS: prints one line of nine fields, <pane> <status> <how> <cwd> <sid>
+# <terminal> <live> <scs> <cs>, for the one live agent mapped, or nothing. The fields are joined by
+# the unit separator (0x1f), never a tab: a read on a whitespace IFS collapses empty fields, and
+# herdr can report an empty cwd or terminal id; clean strips control characters, so no field holds
+# one. <how> is session-id, adopted or name; <sid> is the Claude session id in force afterwards (-
+# for a session mapped by name only); <live> is the session id the live agent itself runs (empty
+# when herdr reports none), which check compares with the map to call a line stale. <scs> and <cs>
+# are herdr's state_change_seq and completion_seq: a number, or empty when herdr reports none; <cs>
+# is the word null when herdr reports it as null (before a first completion, and after /clear).
+# 1. The session id matches agent_session.value, or a transcript path's file name.
+# 2. Else, adopted: the session's recorded PANE holds a claude agent with another session id
+#    (after /clear, a new session id in the same pane), unless that id is in OTHERS (a JSON list
+#    of the ids other mapped sessions hold): the pane is the session's, the id moved.
+# 3. Else the herdr name, the fallback (herdr clears it when its agent exits).
+resolve() {
+  local out
+  out=$(hd agent list 2> /dev/null) || return 2
+  jq -r --arg sid "$1" --arg name "$2" --arg pane "$3" --argjson others "${4:-[]}" '
+    def idof: if .agent_session.kind == "path"
+      then (.agent_session.value | split("/") | last | sub("\\.jsonl$"; "")) else .agent_session.value end;
+    def clean: tostring | gsub("[\u0000-\u001f\u007f]"; "");
+    [.result.agents[]? | select(.agent_session != null and (.agent_session.value | type) == "string")] as $s
+    | [$s[] | select($sid != "-" and idof == $sid)] as $a
+    | [$s[] | select($sid != "-" and $pane != "" and .pane_id == $pane and .agent == "claude"
+                     and idof != $sid and ([idof] | inside($others) | not))] as $d
+    | (if ($a | length) == 1 then [$a[0], "session-id", $sid]
+       elif ($d | length) == 1 then [$d[0], "adopted", ($d[0] | idof)]
+       elif $name != "-" then ([.result.agents[]? | select(.name == $name and .agent == "claude"
+         and ((.agent_session.value? // null) == null or ([idof] | inside($others) | not)))] as $b
+         | if ($b | length) == 1 then [$b[0], "name", $sid] else empty end)
+       else empty end)
+    | select(.[0].pane_id | type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9:_-]{0,63}\\z"))
+    | select(.[2] == "-" or (.[2] | test("\\A[A-Za-z0-9][A-Za-z0-9._-]{7,127}\\z")))
+    | [.[0].pane_id, (.[0].agent_status // "unknown" | clean), .[1], (.[0].cwd // "" | clean), .[2],
+       (.[0].terminal_id // "" | clean),
+       (.[0] | if (.agent_session.value? | type) == "string" then (idof | clean) else "" end),
+       (.[0] | if (.state_change_seq | type) == "number" then (.state_change_seq | tostring) else "" end),
+       (.[0] | if (.completion_seq | type) == "number" then (.completion_seq | tostring)
+               elif has("completion_seq") and .completion_seq == null then "null" else "" end)]
+    | join("\u001f")' \
+    <<< "$out" 2> /dev/null || return 2
+}
+
+state_dir=$(ck_state_dir)/wake
+listen_dir=${state_dir%/wake}/listen
+proc_root=${CK_PROC_ROOT:-/proc}
+EMPTY='{"cursor":null,"pending":[],"first_pending":null,"last_wake":0,"missing_since":null,"alerted":false,"blocked_since":null,"blocked_alerted_at":0,"map_sid":null,"sid":null,"pane":null,"cwd":null,"term":null,"stopped":false,"restored_term":null,"restored_at":0,"last_resume":0,"bus_back":null,"batches":[],"bseq":0}'
+
+# The state file, as the batches' shapes (see the header) read it. NORM turns an old-shape file (a
+# flat .pending and .first_pending) into one pending via-any batch, and flags a file whose flat
+# .pending differs from the mirror of its open batches (an older waker wrote it last: a downgrade)
+# for REBUILD. FIN runs on every save: it drops the finished batches, keeps MAX_PENDING items across
+# the open ones (the oldest go first) and rewrites the flat mirror and .first_pending.
+# shellcheck disable=SC2016  # jq program
+NORM='
+  def isopen: .state | IN("pending", "offered", "taken", "delivered");
+  def mirror: [(.batches // [])[] | select(isopen) | .items[]];
+  select(type == "object")
+  | if (.batches | type) != "array" then
+      (.first_pending // $now) as $at
+      | .batches = (if ((.pending // []) | length) > 0
+          then [{id: ($sess + "-" + ($at | tostring) + "-1"), items: .pending, state: "pending", via: "any", at: $at}]
+          else [] end)
+      | .bseq = ((.bseq // 0) + (.batches | length))
+    elif ((.pending // []) != mirror) then .rebuild = true
+    else . end'
+# shellcheck disable=SC2016  # jq program
+REBUILD='
+  def rm1($x): (.[[$x]] | .[0]) as $i | if $i == null then . else .[:$i] + .[$i + 1:] end;
+  (.batches // []) as $b
+  | [$b[] | select((.state | IN("offered", "taken")) and ((.offer_id // "") | IN($keep[])))] as $kept
+  | (reduce ($kept[] | .items[]) as $x ((.pending // []); rm1($x))) as $rest
+  | (.first_pending // $now) as $at
+  | (($rest | length) > 0) as $more
+  | .batches = ($kept + (if $more
+      then [{id: ($sess + "-" + ($at | tostring) + "-" + (((.bseq // 0) + 1) | tostring)), items: $rest, state: "pending", via: "any", at: $at}]
+      else [] end))
+  | .bseq = ((.bseq // 0) + (if $more then 1 else 0 end))
+  | del(.rebuild)'
+# shellcheck disable=SC2016  # jq program
+FIN='
+  def isopen: .state | IN("pending", "offered", "taken", "delivered");
+  .batches = [(.batches // [])[] | select(isopen)]
+  | ([.batches[] | .items | length] | add // 0) as $tot
+  | (if $tot > $max then
+      .batches |= (reduce .[] as $x ({o: [], d: ($tot - $max)};
+          (([.d, ($x.items | length)] | min)) as $k
+          | .d -= $k
+          | .o += [$x | .items |= .[$k:]])
+        | .o | map(select((.items | length) > 0)))
+     else . end)
+  | .pending = [.batches[].items[]]
+  | .first_pending = ([.batches[] | select(.state == "pending") | .at] | min)'
+OPEN_COUNT='[.batches[]? | select(.state | IN("offered", "taken", "delivered"))] | length'
+
+load() {
+  local sf=$state_dir/$1.json s
+  if [[ -f $sf ]] && s=$(jq -ce --arg sess "$1" --argjson now "$(ck_now)" "$NORM" "$sf" 2> /dev/null); then
+    if [[ $s == *'"rebuild":true}' ]]; then s=$(rebuild "$1" "$s"); fi
+    printf '%s\n' "$s"
+  else
+    [[ ! -e $sf ]] || log "$1: state file unreadable, starting over from the session's own cursor"
+    printf '%s\n' "$EMPTY"
+  fi
+}
+# rebuild SESSION STATE: the state of a file an older waker wrote last (its flat .pending is not the
+# mirror of the batches). The batches are rebuilt from the flat list: an offered or taken batch
+# whose spool files still exist is kept, a delivered one is dropped (nothing is typed twice), and
+# whatever the flat list holds beyond the kept batches becomes one new pending batch.
+rebuild() {
+  local s=$1 st=$2 keep=() off home
+  while IFS=$'\t' read -r off home; do
+    [[ -n $off && -n $home ]] || continue
+    if [[ -e $home/spool/$off.req || -e $home/spool/$off.taking || -e $home/spool/$off.rcpt ]]; then keep+=("$off"); fi
+  done < <(jq -r '.batches[]? | select(.state | IN("offered", "taken")) | [(.offer_id // ""), (.home // "")] | @tsv' <<< "$st")
+  jq -c --arg sess "$s" --argjson now "$(ck_now)" \
+    --argjson keep "$(printf '%s\n' ${keep[@]+"${keep[@]}"} | jq -R . | jq -cs 'map(select(. != ""))')" "$REBUILD" <<< "$st"
+}
+get() { jq -r "$2" <<< "$1"; }
+# sid_now INDEX: the session id in force: the state's (adopted after /clear) while the map's id is
+# the one it was adopted under, else the map's.
+sid_now() { jq -r --arg m "${sids[$1]}" 'if .map_sid == $m and .sid != null then .sid else $m end' <<< "$(load "${sessions[$1]}")"; }
+
+# read_stamp SID: reads the session's check-in stamp (from wake.checkin_dir) into st_joined, st_lc
+# (last check-in), st_lt (last turn) and st_nb (next_by); returns 1 when there is none, or it is
+# not times only. The id is the map's grammar, so it holds no slash.
+read_stamp() {
+  local f joined='' lc='' rem='' lt='' nb='' v
+  [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$ ]] || return 1
+  f=$checkin_dir/$1
+  [[ -f $f ]] || return 1
+  read -r joined lc rem lt nb _ < "$f" 2> /dev/null || true
+  lt=${lt:-0} nb=${nb:-0}
+  for v in "$joined" "$lc" "$rem" "$lt" "$nb"; do [[ $v =~ ^[0-9]{1,11}$ ]] || return 1; done
+  st_joined=$((10#$joined)) st_lc=$((10#$lc)) st_lt=$((10#$lt)) st_nb=$((10#$nb))
+}
+
+# stamp_due: st_due, the time the stamp's check-in is due: its next_by, else the last check-in (or
+# the joining) plus checkin.minutes. Returns 1 when the stamp holds neither.
+stamp_due() {
+  local base
+  if ((st_nb > 0)); then st_due=$st_nb; return 0; fi
+  base=$st_lc
+  if ((base == 0)); then base=$st_joined; fi
+  if ((base == 0)); then return 1; fi
+  st_due=$((base + checkin_minutes * 60))
+}
+
+# ---- the env file -------------------------------------------------------------------------------
+[[ -f $env_file && ! -L $env_file ]] || ck_die 78 "no env file (wake.env): put YH_BUS_URL and YH_BUS_TOKEN in $env_file, mode 600"
+if mode=$(stat -c %a "$env_file" 2> /dev/null); then owner=$(stat -c %u "$env_file")
+else mode=$(stat -f %Lp "$env_file") owner=$(stat -f %u "$env_file"); fi
+[[ $owner == "$(id -u)" ]] || ck_die 78 "the env file must be yours: $env_file"
+[[ $mode == 600 || $mode == 400 ]] || ck_die 78 "the env file must be mode 600 (it is $mode): $env_file"
+bus_url='' bus_token='' n=0
+while IFS= read -r line || [[ -n $line ]]; do
+  n=$((n + 1))
+  [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+  [[ $line =~ ^(export[[:space:]]+)?([A-Z_]+)=(.*)$ ]] || ck_die 78 "env file line $n: want KEY=value"
+  k=${BASH_REMATCH[2]} v=${BASH_REMATCH[3]}
+  [[ $v =~ ^\"(.*)\"$ || $v =~ ^\'(.*)\'$ ]] && v=${BASH_REMATCH[1]}
+  case $k in
+    YH_BUS_URL) bus_url=$v ;;
+    YH_BUS_TOKEN) bus_token=$v ;;
+    *) ck_die 78 "env file line $n: only YH_BUS_URL and YH_BUS_TOKEN belong here" ;;
+  esac
+done < "$env_file"
+[[ -n $bus_url && -n $bus_token ]] || ck_die 78 "the env file needs both YH_BUS_URL and YH_BUS_TOKEN"
+
+if [[ $yh == /* ]]; then [[ -f $yh && -x $yh ]] || ck_die 78 "wake.yo_human is not an executable file"
+else yh=$(type -P "$yh") || ck_die 78 "yo-human is not on PATH (set wake.yo_human)"; fi
+
+# ---- check: the config as run reads it, and the pane each session resolves to now -----------------
+# Exit 0 when every mapped session resolves, 1 when one has no live agent or its map line is stale
+# (mapped by a session id, but its herdr name now runs another Claude session: a fresh start, not a
+# resume, gives a new id; put the new one in the map). A bad env file or yo-human was 78 above.
+if [[ $sub == check ]]; then
+  bad=0
+  # check_note INDEX: one info line on the session's check-in stamp (never a failure).
+  check_note() {
+    local k
+    k=$(sid_now "$1")
+    if [[ $k != - ]] && read_stamp "$k" && stamp_due; then
+      printf '%s\t-\tcheck-in stamp: next_by %s\n' "${sessions[$1]}" "$(ck_iso "$st_due")"
+    else
+      printf '%s\t-\tno check-in stamp\n' "${sessions[$1]}"
+    fi
+  }
+  for i in "${!sessions[@]}"; do
+    r=$(resolve "$(sid_now "$i")" "${names[$i]}" '' '[]') || ck_die 1 "herdr agent list failed"
+    if [[ -n $r ]]; then
+      IFS=$'\x1f' read -r pane _ how _ msid _ live _ _ <<< "$r"
+      if [[ $how == name && $msid != - && -n ${live:-} && $live != "$msid" ]]; then
+        printf '%s\t%s\tstale map: herdr agent %s runs session %s, the map says %s\n' \
+          "${sessions[$i]}" "$pane" "${names[$i]}" "$live" "$msid"
+        bad=1
+        check_note "$i"
+        continue
+      fi
+      [[ $how == name ]] && how="by name" || how="by session id"
+      printf '%s\t%s\t%s\n' "${sessions[$i]}" "$pane" "$how"
+    else
+      printf '%s\t-\t%s\n' "${sessions[$i]}" "no live agent with that session id or name"
+      bad=1
+    fi
+    check_note "$i"
+  done
+  ((bad == 0)) || ck_die 1 "not every mapped session resolves to a live agent (see above; a stale id: put the agent's session id in $map_file)"
+  exit 0
+fi
+
+# yo ARGS...: yo-human with the bus url and token in its environment only: exported in a subshell
+# that then becomes yo-human, so no other process (env(1), a wrapper) carries them in its argv.
+yo() (
+  export YH_BUS_URL="$bus_url" YH_BUS_TOKEN="$bus_token"
+  unset YH_BUS_SESSION
+  exec "$yh" "$@" < /dev/null 9>&-
+)
+
+# ---- state --------------------------------------------------------------------------------------
+if ! { mkdir -p "$state_dir" && chmod 700 "$state_dir"; }; then ck_die 1 "cannot create $state_dir"; fi
+flock_bin=${CK_WAKE_FLOCK:-flock}
+if type -P "$flock_bin" > /dev/null 2>&1; then
+  exec 9> "$state_dir/run.lock"
+  "$flock_bin" -n 9 || ck_die 75 "another crewkit wake is running on this host"
+else
+  ck_lock wake-run
+  trap 'ck_unlock wake-run' EXIT
+  # Onto descriptor 9, as above, so every 9>&- below keeps it from children: one that outlived a
+  # killed waker would keep the lock.
+  lock_fd=${CK_LOCK_FD[wake-run]}
+  exec 9>&"$lock_fd"
+  exec {lock_fd}>&-
+  CK_LOCK_FD[wake-run]=9
+fi
+save() {
+  local t
+  t=$(jq -c --argjson max "$MAX_PENDING" "$FIN" <<< "$2") &&
+    printf '%s\n' "$t" > "$state_dir/$1.json.tmp" && mv "$state_dir/$1.json.tmp" "$state_dir/$1.json"
+}
+# commit SESSION: save the global ST, and read it back as the saved (finished) shape.
+commit() { save "$1" "$ST" && ST=$(load "$1"); }
+
+# ---- one step -----------------------------------------------------------------------------------
+# read_inbox SESSION WAIT: one inbox read, folded into the state. Returns 78 on a refused token.
+read_inbox() {
+  local s=$1 st cur out rc=0 args back nb
+  st=$(load "$s")
+  cur=$(get "$st" '.cursor // empty')
+  back=$(get "$st" '.bus_back // empty')
+  args=(inbox --hosted --as "$s")
+  [[ -z $cur ]] || args+=(--since "$cur")
+  args+=(--wait "$2" --timeout 8s)
+  out=$(yo "${args[@]}" 2> /dev/null) || rc=$?
+  if ((rc == 78)); then log "$s: the bus refused the token or the config (yo-human 78)"; return 78; fi
+  if ((rc != 0)); then log "$s: inbox failed (yo-human exit $rc); will retry"; return 1; fi
+  st=$(jq -c --argjson now "$(ck_now)" --arg sess "$s" --slurpfile r <(printf '%s\n' "$out") '
+    def ok($re): if type == "string" and test($re) then . else "?" end;
+    def kind: if type == "string" and IN("task", "ask", "answer", "info", "ack", "done", "nack", "revoke", "blocked")
+      then . else "?" end;
+    ($r[0]) as $r
+    | if ($r | type) != "object" or ($r.resume | type) != "number" then error("bad answer") else . end
+    | [$r.messages[]? | {w: (.writer | ok("\\A[a-z][a-z0-9-]{0,39}\\z")),
+                         r: ((if (.id // "") != "" then .id else .re end) | ok("\\A[a-z][a-z0-9-]{0,30}-[0-9]{1,9}(@[1-9][0-9]{0,8})?\\z")),
+                         k: (.kind | kind)}] as $new
+    | .bus_back = (if $r.resume < (.cursor // 0) then $r.resume else null end)
+    | .cursor = ([.cursor // 0, $r.resume] | max)
+    | if ($new | length) > 0 then
+        .bseq = ((.bseq // 0) + 1)
+        | .batches = ((.batches // []) + [{id: ($sess + "-" + ($now | tostring) + "-" + (.bseq | tostring)),
+                                           items: $new, state: "pending", via: "any", at: $now}])
+      else . end' <<< "$st" 2> /dev/null) || { log "$s: inbox answer was not the bus's shape; ignored"; return 1; }
+  nb=$(get "$st" '.bus_back // empty')
+  if [[ -n $nb && $nb != "$back" ]]; then
+    log "$s: the bus is at $nb, below the cursor $cur (did the bus restart?); keeping the cursor, so news below it is not seen"
+  fi
+  save "$s" "$st" || { log "$s: cannot write the state file"; return 1; }
+}
+
+# prompt_text STATE: the one line typed into the pane.
+prompt_text() {
+  jq -r --argjson n "$MAX_LISTED" '
+    .pending as $p
+    | ([$p[:$n][] | "\(.w) #\(.r) \(.k)"] + (if ($p | length) > $n then ["+\(($p | length) - $n) more"] else [] end))
+    | "bus: \($p | length) new (\(join(", "))), read your inbox"' <<< "$1"
+}
+
+# alert SESSION BODY: one bus message to wake.alert_to; ids wake.alert_prefix-9NNNNN.
+alert() {
+  local seqf=$state_dir/alert-seq k
+  ck_lock wake-alert
+  k=$(cat "$seqf" 2> /dev/null) || k=900000
+  [[ $k =~ ^9[0-9]{5}$ ]] || k=900000
+  k=$((k + 1))
+  ((k <= 999999)) || k=900001
+  printf '%s\n' "$k" > "$seqf" || { ck_unlock wake-alert; return 1; }
+  ck_unlock wake-alert
+  if yo send --hosted --as "$alert_from" --kind info --id "$alert_prefix-$k" --rev 1 --to "$alert_to" --needs none \
+    --body "$2" > /dev/null 2>&1; then
+    log "$1: alerted $alert_to on the bus ($alert_prefix-$k)"
+  else
+    log "$1: the alert to $alert_to failed; will try again"
+    return 1
+  fi
+}
+
+# ---- the socket side ----------------------------------------------------------------------------
+# proc_start PID: the start time (field 22 of <proc>/PID/stat) of a live process, else a failure.
+# <proc> is CK_PROC_ROOT when set (tests), and then exclusively: a pid it lacks is gone.
+proc_start() {
+  local s
+  [[ ${1-} =~ ^[1-9][0-9]*$ ]] || return 1
+  { IFS= read -r s < "$proc_root/$1/stat"; } 2> /dev/null || return 1
+  ck_stat_start "$s"
+}
+
+# real_us: RU = real elapsed microseconds (the throttle on the open-batch inbox reads is real time,
+# never CK_NOW, which is the state machine's clock only). bash 5's EPOCHREALTIME, else SECONDS.
+real_us() {
+  local t
+  if [[ -n ${EPOCHREALTIME:-} ]]; then
+    t=${EPOCHREALTIME/[.,]/}
+    RU=$((10#$t))
+  else
+    RU=$((SECONDS * 1000000))
+  fi
+}
+# nap START: sleep what is left of one second since START (a real_us value).
+nap() {
+  local left t
+  if [[ -n ${EPOCHREALTIME:-} ]]; then
+    real_us
+    left=$((1000000 - (RU - $1)))
+    ((left > 0)) || return 0
+    printf -v t '%d.%06d' $((left / 1000000)) $((left % 1000000))
+    LC_ALL=C sleep "$t"
+  else
+    sleep 1
+  fi
+}
+
+# crash_at NAME: tests only. The main waker kills itself at the named point (the step of a
+# `run --once` is a subshell, so $$, not $BASHPID).
+# A step runs in a subshell, which would carry on past the point without its parent: both die, the
+# parent first.
+crash_at() { if [[ ${CK_WAKE_CRASH_AT:-} == "$1" ]]; then kill -KILL "$$" "$BASHPID"; fi; }
+# probe_hook: tests only. A command run between the deadline probe's checks.
+probe_hook() { if [[ -n ${CK_WAKE_PROBE_HOOK:-} ]]; then "$CK_WAKE_PROBE_HOOK" < /dev/null > /dev/null 2>&1 9>&- || true; fi; }
+
+# find_listener SID: prints the home of the listener that qualifies for the session id (reg.json
+# says that session id, contract ok and a version in wake.listen_versions; its own pid and start
+# time are alive, and so are its claude's), the one with the newest claude_start if several do, or
+# prints nothing.
+find_listener() {
+  local sid=${1-} reg home line s pid start cpid cstart ver ct v ok best='' bests=-1
+  [[ -n $sid && $sid != - ]] || return 0
+  for reg in "$listen_dir"/*/reg.json; do
+    [[ -f $reg && ! -L $reg ]] || continue
+    home=${reg%/reg.json}
+    [[ ! -L $home ]] || continue
+    line=$(jq -r 'select(type == "object") | [(.session_id // ""), (.pid // "" | tostring), (.start // "" | tostring),
+      (.claude_pid // "" | tostring), (.claude_start // "" | tostring), (.claude_version // ""), (.contract // "")]
+      | map(tostring) | join("\u001f")' "$reg" 2> /dev/null) || continue
+    s='' pid='' start='' cpid='' cstart='' ver='' ct=''
+    IFS=$'\x1f' read -r s pid start cpid cstart ver ct <<< "$line" || true
+    [[ $s == "$sid" && $ct == ok && -n $start && $cstart =~ ^[0-9]+$ ]] || continue
+    ok=0
+    for v in $versions; do
+      if [[ $v == "$ver" ]]; then ok=1; fi
+    done
+    ((ok)) || continue
+    [[ $(proc_start "$pid" || true) == "$start" ]] || continue
+    [[ $(proc_start "$cpid" || true) == "$cstart" ]] || continue
+    if ((10#$cstart > bests)); then best=$home bests=$((10#$cstart)); fi
+  done
+  if [[ -n $best ]]; then printf '%s\n' "$best"; fi
+}
+
+# prune_homes: once a day, with wake.listen on, remove the listener homes whose claude pid and start
+# time are gone. A home is <claude pid>-<claude start>; nothing else is touched.
+prune_homes() {
+  local mark=$state_dir/listen-prune now last d b pid start
+  [[ $listen == on && -d $proc_root && -d $listen_dir ]] || return 0
+  now=$(ck_now)
+  last=0
+  { IFS= read -r last < "$mark"; } 2> /dev/null || last=0
+  [[ $last =~ ^[0-9]+$ ]] || last=0
+  if ((now - 10#$last < PRUNE_EVERY)); then return 0; fi
+  for d in "$listen_dir"/*/; do
+    d=${d%/}
+    [[ -d $d && ! -L $d ]] || continue
+    b=${d##*/}
+    [[ $b =~ ^([1-9][0-9]*)-([0-9]+)$ ]] || continue
+    pid=${BASH_REMATCH[1]} start=${BASH_REMATCH[2]}
+    if [[ $(proc_start "$pid" || true) != "$start" ]]; then rm -rf -- "$d"; fi
+  done
+  printf '%s\n' "$now" > "$mark" || true
+  return 0
+}
+
+# new_offer_id SESSION NOW: <session>-<epoch>-<8 random letters and digits>, from /dev/urandom, so
+# it never depends on the state file (an unreadable one that starts over cannot reuse an id).
+new_offer_id() {
+  local rnd
+  rnd=$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom 2> /dev/null | head -c 8) || true
+  while ((${#rnd} < 8)); do rnd=$rnd$(printf '%x' $((RANDOM % 16))); done
+  printf '%s-%s-%s\n' "$1" "$2" "$rnd"
+}
+
+# settle_files SESSION NOW: T4 to T8 for the offers in the global ST. A receipt decides its offer;
+# at the deadline an offered request is probed; a taken one that no receipt follows is typed. Saved
+# (and ST reread) after each decision, and a receipt is deleted only after that. Then the receipts
+# of this session that no offered or taken batch owns are deleted.
+settle_files() {
+  local s=$1 now=$2 rows off home bst dl tk spool d f open
+  rows=$(jq -r '[.batches[]? | select(.state | IN("offered", "taken"))] | unique_by(.offer_id)[]
+    | [(.offer_id // "-"), (.home // "-"), .state, (.deadline // 0), (.taken_at // 0)] | @tsv' <<< "$ST")
+  while IFS=$'\t' read -r off home bst dl tk; do
+    [[ -n $off ]] || continue
+    [[ $off =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ && $home == "$listen_dir"/* && $home != */../* && $home != */.. ]] || continue
+    [[ $dl =~ ^[0-9]+$ && $tk =~ ^[0-9]+$ ]] || continue
+    spool=$home/spool
+    if [[ -e $spool/$off.rcpt ]]; then
+      apply_rcpt "$s" "$now" "$off" "$spool"
+    elif [[ $bst == offered ]] && ((now >= dl)); then
+      probe_offer "$s" "$now" "$off" "$spool"
+    elif [[ $bst == taken ]] && ((now >= tk + TAKEN_WAIT)); then
+      # T8: taken, and no receipt in time: the listener died mid-write
+      ST=$(jq -c --arg o "$off" '.batches |= map(if (.offer_id // "") == $o and .state == "taken"
+        then .state = "pending" | .via = "type" else . end)' <<< "$ST")
+      commit "$s"
+    fi
+  done <<< "$rows"
+  [[ $listen == on ]] || return 0
+  open=" $(jq -r '[.batches[]? | select(.state | IN("offered", "taken")) | .offer_id] | join(" ")' <<< "$ST") "
+  for d in "$listen_dir"/*/spool; do
+    [[ -d $d && ! -L $d ]] || continue
+    for f in "$d"/*.rcpt; do
+      [[ -f $f ]] || continue
+      off=${f##*/}
+      off=${off%.rcpt}
+      [[ $off =~ ^$s-[0-9]+-[A-Za-z0-9]{8}$ ]] || continue
+      [[ $open == *" $off "* ]] || rm -f -- "$f"
+    done
+  done
+  return 0
+}
+
+# apply_rcpt SESSION NOW OFFER SPOOL: T4, T5 and T7. A receipt of ok delivers the offer's batches (a
+# batch offered with no counters from herdr is done at once); anything else, or a receipt that
+# cannot be read, sends them to the pane, as via type.
+apply_rcpt() {
+  local s=$1 now=$2 off=$3 spool=$4 res=''
+  res=$(jq -r 'select(type == "object") | (.result // "") | strings' "$spool/$off.rcpt" 2> /dev/null) || res=''
+  if [[ $res == ok ]]; then
+    ST=$(jq -c --arg o "$off" --argjson now "$now" '
+      .batches |= map(if (.offer_id // "") == $o and (.state | IN("offered", "taken")) then
+          (if .counters == false then .state = "done" else .state = "delivered" | .delivered_at = $now end)
+        else . end)
+      | .last_wake = $now' <<< "$ST")
+  else
+    ST=$(jq -c --arg o "$off" '.batches |= map(if (.offer_id // "") == $o and (.state | IN("offered", "taken"))
+      then .state = "pending" | .via = "type" else . end)' <<< "$ST")
+  fi
+  commit "$s"
+  rm -f -- "$spool/$off.rcpt"
+}
+
+# probe_offer SESSION NOW OFFER SPOOL: T6, at the deadline, in the home the offer went to. In
+# order: (a) move the request into spool/late/ (the listener never took it: type); where that fails
+# with the request still there, retry on the next step and never type; (b) the listener has it
+# (.taking): taken, from the waker's own clock; (c) its receipt is there: T4 or T5; (d) nothing:
+# type. The listener writes .rcpt before it removes .taking, so after (b) finds no .taking the
+# receipt is there when the listener had the request.
+probe_offer() {
+  local s=$1 now=$2 off=$3 spool=$4 late=$4/late
+  mkdir -p "$late" 2> /dev/null || true
+  if mv -- "$spool/$off.req" "$late/$off.req" 2> /dev/null; then
+    ST=$(jq -c --arg o "$off" '.batches |= map(if (.offer_id // "") == $o and .state == "offered"
+      then .state = "pending" | .via = "type" else . end)' <<< "$ST")
+    commit "$s"
+    return 0
+  fi
+  if [[ -e $spool/$off.req || -L $spool/$off.req ]]; then return 0; fi
+  probe_hook
+  if [[ -e $spool/$off.taking ]]; then
+    ST=$(jq -c --arg o "$off" --argjson now "$now" '.batches |= map(if (.offer_id // "") == $o and .state == "offered"
+      then .state = "taken" | .taken_at = $now else . end)' <<< "$ST")
+    commit "$s"
+    return 0
+  fi
+  probe_hook
+  if [[ -e $spool/$off.rcpt ]]; then
+    apply_rcpt "$s" "$now" "$off" "$spool"
+    return 0
+  fi
+  ST=$(jq -c --arg o "$off" '.batches |= map(if (.offer_id // "") == $o and .state == "offered"
+    then .state = "pending" | .via = "type" else . end)' <<< "$ST")
+  commit "$s"
+}
+
+# observe SESSION NOW R: one look at the pane (R is resolve's line, empty when herdr lists none)
+# for the open announcement in the global ST. A sample with no status or no counters changes
+# nothing (the GAP still retypes). Order inside one sample: a counter that went DOWN re-snapshots
+# both (saved at once); then `working`, or a forward move of 2 or more since the offer, sets
+# seen_working (saved at once); then T10, T11 and T12.
+# shellcheck disable=SC2016  # jq program
+RESNAP='
+  ($scs | tonumber) as $n
+  | (if $cs == "null" then null else ($cs | tonumber) end) as $c
+  | .batches |= map(
+      if (.state | IN("offered", "taken", "delivered")) and .counters == true
+         and ((.seq_at_offer != null and $n < .seq_at_offer)
+              or ($c != null and .completion_at_offer != null and $c < .completion_at_offer))
+      then .seq_at_offer = $n | .completion_at_offer = $c
+      else . end)'
+# shellcheck disable=SC2016  # jq program
+WORKING='
+  ($scs | tonumber) as $n
+  | .batches |= map(
+      if (.state | IN("offered", "taken", "delivered")) and .counters == true
+         and ($status == "working" or $n > (.seq_at_offer + 1))
+      then .seen_working = true else . end)'
+# shellcheck disable=SC2016  # jq program
+DECIDE='
+  (if $valid and $cs != "null" then ($cs | tonumber) else null end) as $c
+  | .batches |= map(
+      if .state != "delivered" then .
+      elif .seen_working == true
+           or ($valid and $c != null and (.completion_at_offer == null or $c > .completion_at_offer))
+        then .state = "done"
+      elif $valid and $status == "blocked" then .state = "pending" | .via = "type"
+      elif ($now - (.delivered_at // $now)) >= $gap then .state = "pending" | .via = "type"
+      else . end)'
+observe() {
+  local s=$1 now=$2 r=$3 status=unknown scs='' cs='' valid=false st2
+  if [[ -n $r ]]; then IFS=$'\x1f' read -r _ status _ _ _ _ _ scs cs <<< "$r" || true; fi
+  if [[ -n $status && $status != unknown && -n $scs && -n $cs ]]; then valid=true; fi
+  if [[ $valid == true ]]; then
+    st2=$(jq -c --arg scs "$scs" --arg cs "$cs" "$RESNAP" <<< "$ST")
+    if [[ $st2 != "$ST" ]]; then ST=$st2; commit "$s"; crash_at after-resnapshot; fi
+    st2=$(jq -c --arg scs "$scs" --arg status "$status" "$WORKING" <<< "$ST")
+    if [[ $st2 != "$ST" ]]; then ST=$st2; commit "$s"; crash_at after-seen-working; fi
+  fi
+  st2=$(jq -c --argjson now "$now" --argjson gap "$GAP" --argjson valid "$valid" --arg status "$status" --arg cs "$cs" \
+    "$DECIDE" <<< "$ST")
+  if [[ $st2 != "$ST" ]]; then ST=$st2; commit "$s"; fi
+}
+
+# offer_batches SESSION NOW HOME SCS CS NOTICE: T3. Every pending batch becomes offered under one
+# offer id, with the pane's counters snapshotted now (a batch offered with none is judged without
+# them for good). The state is saved first, then the request is written as <offer>.req.tmp and
+# renamed, so the listener never sees a half-written one.
+offer_batches() {
+  local s=$1 now=$2 home=$3 scs=$4 cs=$5 notice=$6 off req
+  off=$(new_offer_id "$s" "$now")
+  ST=$(jq -c --arg o "$off" --arg h "$home" --argjson now "$now" --argjson dl "$OFFER_WAIT" --arg scs "$scs" --arg cs "$cs" '
+    (($scs != "") and ($cs != "")) as $c
+    | .batches |= map(if .state == "pending" then
+        .state = "offered" | .offer_id = $o | .home = $h | .deadline = ($now + $dl)
+        | .counters = $c | .seen_working = false | .taken_at = null | .delivered_at = null
+        | .seq_at_offer = (if $c then ($scs | tonumber) else null end)
+        | .completion_at_offer = (if $c and $cs != "null" then ($cs | tonumber) else null end)
+      else . end)' <<< "$ST")
+  save "$s" "$ST"
+  crash_at after-offer-save
+  req=$home/spool/$off.req
+  if printf '%s' "$notice" > "$req.tmp" && mv -- "$req.tmp" "$req"; then :
+  else log "$s: cannot write the request to the listener; the deadline will type it"; fi
+  crash_at after-req
+  log "$s: offered the notice to its listener ($off)"
+}
+
+# maybe_wake INDEX: prompt the session's pane if news is due. Prints the seconds until the next
+# attempt is worth making (for the loop's wait).
+maybe_wake() {
+  local i=$1 s=${sessions[$1]} st now count nopen first last sp r pane status how scs cs text err rc home
+  st=$(load "$s")
+  now=$(ck_now)
+  nopen=$(get "$st" "$OPEN_COUNT")
+  # An announcement is open (or wake.listen is on, which also clears stale receipts): the receipts
+  # and the deadline first (T4 to T8), then one look at the pane (T10 to T12). A batch left open
+  # when wake.listen was turned off is still settled.
+  if [[ $listen == on ]] || ((nopen > 0)); then
+    ST=$st
+    settle_files "$s" "$now"
+    st=$ST
+    nopen=$(get "$st" "$OPEN_COUNT")
+  fi
+  if ((nopen > 0)); then
+    r=$(resolve "$(get "$st" '.sid // "-"')" "${names[$i]}" "$(get "$st" '.pane // ""')" "$(others "$i")") || r=''
+    ST=$st
+    observe "$s" "$now" "$r"
+    st=$ST
+    nopen=$(get "$st" "$OPEN_COUNT")
+  fi
+  count=$(get "$st" '[.batches[]? | select(.state == "pending") | .items | length] | add // 0')
+  if ((count == 0)); then
+    watch_block "$i" "$st" "$now" 0
+    echo 25
+    return 0
+  fi
+  first=$(get "$st" '[.batches[]? | select(.state == "pending") | (if .via == "type" then 0 else (.at // 0) end)] | min // 0')
+  last=$(get "$st" '.last_wake // 0')
+  if ((now < first + COALESCE)); then watch_block "$i" "$st" "$now" "$count"; echo $((first + COALESCE - now)); return 0; fi
+  if ((now < last + GAP)); then watch_block "$i" "$st" "$now" "$count"; echo $((last + GAP - now)); return 0; fi
+  # One open announcement per session: nothing else is offered or typed until it is decided.
+  if ((nopen > 0)); then watch_block "$i" "$st" "$now" "$count"; echo 5; return 0; fi
+  # A check-in prompt was typed a moment ago (watch_stall): that line is the nudge, so the news waits a gap.
+  sp=$(get "$st" '.stall_prompted_at // 0')
+  if ((now < sp + GAP)); then watch_block "$i" "$st" "$now" "$count"; echo $((sp + GAP - now)); return 0; fi
+  r=$(resolve "$(get "$st" '.sid // "-"')" "${names[$i]}" "$(get "$st" '.pane // ""')" "$(others "$i")") ||
+    { log "$s: herdr agent list failed; will retry"; echo 10; return 0; }
+  if [[ -z $r ]]; then
+    st=$(jq -c --argjson now "$now" '.missing_since = (.missing_since // $now)' <<< "$st")
+    local since
+    since=$(get "$st" .missing_since)
+    log "$s: undelivered: no live herdr agent with its session id or name ($count pending)"
+    if ((alerting)) && [[ $(get "$st" .alerted) != true ]] && ((now - since >= missing_minutes * 60)); then
+      alert "$s" "wake: $s has had no herdr pane on this host for ${missing_minutes}m; $count bus message(s) undelivered" &&
+        st=$(jq -c '.alerted = true' <<< "$st")
+    fi
+    save "$s" "$(jq -c "$UNBLOCK" <<< "$st")"
+    echo 15
+    return 0
+  fi
+  IFS=$'\x1f' read -r pane status how _ _ _ _ scs cs <<< "$r"
+  st=$(jq -c '.missing_since = null | .alerted = false' <<< "$st")
+  if [[ $status == blocked ]]; then
+    log "$s: pane $pane is blocked (a dialog is open); news kept for a retry"
+    save "$s" "$(block_clock "$s" "$st" "$now" "$pane" "$count")"
+    echo 10
+    return 0
+  fi
+  st=$(jq -c "$UNBLOCK" <<< "$st")
+  save "$s" "$st"
+  text=$(prompt_text "$(jq -c '{pending: [.batches[]? | select(.state == "pending") | .items[]]}' <<< "$st")")
+  # T3: offered to the session's listener, only when every pending batch is via any, a listener
+  # qualifies and the pane is idle or done. Anything else (T2) is typed, as it always was.
+  home=''
+  if [[ $listen == on && ($status == idle || $status == "done") ]] &&
+    (($(get "$st" '[.batches[]? | select(.state == "pending" and .via == "type")] | length') == 0)); then
+    home=$(find_listener "$(get "$st" '.sid // "-"')")
+  fi
+  if [[ -n $home ]]; then
+    ST=$st
+    offer_batches "$s" "$now" "$home" "$scs" "$cs" "$text$NOTE"
+    echo 5
+    return 0
+  fi
+  # Saved as woken before typing: a state write that fails here stops the step with nothing typed,
+  # and one that would fail after typing can't repeat the wake. A failed prompt puts it back.
+  save "$s" "$(jq -c --argjson now "$now" '.batches |= map(select(.state != "pending")) | .last_wake = $now' <<< "$st")"
+  rc=0
+  err=$(hd agent prompt "$pane" "$text" 2>&1 > /dev/null) || rc=$?
+  if ((rc != 0)); then
+    save "$s" "$st"
+    if [[ $err == *agent_blocked* ]]; then log "$s: pane $pane turned blocked; news kept for a retry"
+    else log "$s: herdr agent prompt failed (exit $rc); news kept for a retry"; fi
+    echo 10
+    return 0
+  fi
+  log "$s: woke pane $pane ($how) with $count new"
+  echo 25
+}
+
+UNBLOCK='.blocked_since = null | .blocked_alerted_at = 0'
+NOSTALL='.stall_since = 0 | .stall_prompted_at = 0 | .stall_alerted_at = 0'
+
+# watch_stall INDEX: the session's check-in stamp says it is overdue. In an idle or done pane it is
+# typed one line, once per stall (never bus text); a blocked pane is left to the blocked alert; a
+# working pane is not prompted, nor one with an open socket announcement. Still overdue wake.stall_gap_minutes after the prompt (or, never
+# prompted, after it was first seen overdue) with no newer last_turn or check-in: one alert to
+# wake.alert_to, then at most hourly. A newer last_turn or check-in clears the stall.
+# State: stall_since (first seen overdue), stall_prompted_at, stall_alerted_at; 0 is unset.
+watch_stall() {
+  local i=$1 s=${sessions[$1]} sid st now since prompted alerted ref r pane status text rc=0 err
+  sid=$(sid_now "$i")
+  [[ $sid != - ]] || return 0
+  read_stamp "$sid" || return 0
+  stamp_due || return 0
+  st=$(load "$s")
+  now=$(ck_now)
+  since=$(get "$st" '.stall_since // 0') prompted=$(get "$st" '.stall_prompted_at // 0')
+  alerted=$(get "$st" '.stall_alerted_at // 0')
+  if ((since > 0 && (st_lt > since || st_lc > since))); then
+    st=$(jq -c "$NOSTALL" <<< "$st")
+    since=0 prompted=0 alerted=0
+    save "$s" "$st"
+  fi
+  if ((now <= st_due)); then
+    if ((since > 0)); then save "$s" "$(jq -c "$NOSTALL" <<< "$st")"; fi
+    return 0
+  fi
+  # News was typed into the pane within the last gap: that wake is the nudge.
+  if ((now - $(get "$st" '.last_wake // 0') < GAP)); then return 0; fi
+  r=$(resolve "$(get "$st" '.sid // "-"')" "${names[$i]}" "$(get "$st" '.pane // ""')" "$(others "$i")") || return 0
+  [[ -n $r ]] || return 0
+  IFS=$'\x1f' read -r pane status _ <<< "$r"
+  if ((since == 0)); then
+    since=$now
+    st=$(jq -c --argjson n "$now" '.stall_since = $n' <<< "$st")
+    log "$s: its check-in is overdue (next_by $(ck_iso "$st_due"))"
+  fi
+  if [[ $status == blocked ]]; then
+    save "$s" "$st"
+    return 0
+  fi
+  # An offered, taken or delivered socket announcement is the nudge in flight: no check-in line
+  # beside it (the pane turning working from that line would confirm the news). The clock and the
+  # alert below still run.
+  if ((prompted == 0 && $(get "$st" "$OPEN_COUNT") == 0)) && [[ $status == idle || $status == "done" ]]; then
+    text="checkin due: next_by $(ck_iso "$st_due") passed, post your check-in"
+    # Saved as prompted before typing, as the news wake is: a failed prompt puts it back. The same
+    # trade-off as there: a kill between the save and the typing records a prompt that never
+    # happened, and a later alert would then say the session was woken.
+    save "$s" "$(jq -c --argjson n "$now" '.stall_prompted_at = $n' <<< "$st")"
+    err=$(hd agent prompt "$pane" "$text" 2>&1 > /dev/null) || rc=$?
+    if ((rc != 0)); then
+      save "$s" "$st"
+      if [[ $err == *agent_blocked* ]]; then log "$s: pane $pane turned blocked; no check-in prompt"
+      else log "$s: herdr agent prompt failed (exit $rc); check-in prompt not sent, will retry"; fi
+      return 0
+    fi
+    log "$s: prompted pane $pane: its check-in is overdue"
+    return 0
+  fi
+  ref=$since
+  if ((prompted > 0)); then ref=$prompted; fi
+  if ((alerting && now - ref >= stall_gap_minutes * 60 && (alerted == 0 || now - alerted >= 3600))); then
+    # Never prompted (a working pane, or one that was blocked and then works): it was not woken, or,
+    # when an open socket announcement held the check-in line back, the text says so. The
+    # text names the status the pane showed this pass (working, unknown, ...). herdr's value goes to
+    # the bus, so anything but a short lowercase word is named unknown.
+    [[ $status =~ ^[a-z_]{1,32}$ ]] || status=unknown
+    if ((prompted > 0)); then text="$s missed its check-in (next_by $(ck_iso "$st_due")), woken once at $(ck_iso "$ref"), still quiet"
+    elif (($(get "$st" "$OPEN_COUNT") > 0)); then text="$s missed its check-in (next_by $(ck_iso "$st_due")), overdue since $(ck_iso "$ref") while $status, a news notice was open, no check-in line typed"
+    else text="$s missed its check-in (next_by $(ck_iso "$st_due")), overdue since $(ck_iso "$ref") while $status, not woken"; fi
+    alert "$s" "$text" &&
+      st=$(jq -c --argjson n "$now" '.stall_alerted_at = $n' <<< "$st")
+  fi
+  save "$s" "$st"
+}
+
+# block_clock SESSION STATE NOW PANE COUNT: the state with the pane's blocked clock started; alerts
+# wake.alert_to once the block passes wake.blocked_minutes, and again at most hourly.
+block_clock() {
+  local s=$1 st=$2 now=$3 since at
+  st=$(jq -c --argjson now "$now" '.blocked_since = (.blocked_since // $now)' <<< "$st")
+  since=$(get "$st" .blocked_since) at=$(get "$st" '.blocked_alerted_at // 0')
+  if ((alerting && now - since >= blocked_minutes * 60 && (at == 0 || now - at >= 3600))); then
+    alert "$s" "wake: $s: pane $4 has been blocked by a dialog for $(((now - since) / 60))m; $5 bus message(s) waiting" &&
+      st=$(jq -c --argjson now "$now" '.blocked_alerted_at = $now' <<< "$st")
+  fi
+  printf '%s\n' "$st"
+}
+
+# watch_block INDEX STATE NOW COUNT: with no news waiting (or none due yet), still look at the
+# pane: a dialog that holds it is logged when first seen and alerted like a blocked pane with news.
+watch_block() {
+  local i=$1 s=${sessions[$1]} st=$2 now=$3 count=$4 r pane status
+  r=$(resolve "$(get "$st" '.sid // "-"')" "${names[$i]}" "$(get "$st" '.pane // ""')" "$(others "$i")") || return 0
+  IFS=$'\x1f' read -r pane status _ <<< "$r"
+  if [[ -n $r && $status == blocked ]]; then
+    [[ $(get "$st" .blocked_since) != null ]] || log "$s: pane $pane is blocked (a dialog is open)"
+    save "$s" "$(block_clock "$s" "$st" "$now" "$pane" "$count")"
+  elif [[ $(get "$st" .blocked_since) != null ]]; then
+    save "$s" "$(jq -c "$UNBLOCK" <<< "$st")"
+  fi
+}
+
+# others INDEX: the session ids the other mapped sessions hold now (their state's, else the map's),
+# as a JSON list, so one session never adopts another's id.
+others() {
+  local j k ids=()
+  for j in "${!sessions[@]}"; do
+    ((j != $1)) || continue
+    k=$(sid_now "$j")
+    [[ $k == - ]] || ids+=("$k")
+  done
+  if ((${#ids[@]})); then printf '%s\n' "${ids[@]}" | jq -R . | jq -cs .; else echo '[]'; fi
+}
+
+# track INDEX: where the session lives now. Records its pane, the pane's directory and the session
+# id in force (the map's, until an id is adopted in its own pane; a changed map id wins again).
+# When no agent has it and wake.resume is on, resume it in its recorded pane (see resume_into).
+track() {
+  local i=$1 s=${sessions[$1]} st r pane status how cwd sid term
+  st=$(jq -c --arg m "${sids[$i]}" 'if .map_sid != $m then .map_sid = $m | .sid = (if $m == "-" then null else $m end) else . end' \
+    <<< "$(load "$s")")
+  r=$(resolve "$(get "$st" '.sid // "-"')" "${names[$i]}" "$(get "$st" '.pane // ""')" "$(others "$i")") ||
+    { save "$s" "$st"; log "$s: herdr agent list failed; will retry"; return 0; }
+  if [[ -n $r ]]; then
+    IFS=$'\x1f' read -r pane status how cwd sid term _ <<< "$r"
+    if [[ $how == adopted ]]; then log "$s: pane $pane now runs claude session $sid; adopted it"; fi
+    st=$(jq -c --arg p "$pane" --arg c "$cwd" --arg sid "$sid" --arg how "$how" --arg t "$term" '
+      .pane = $p | .cwd = $c | .term = (if $t == "" then null else $t end) | .stopped = false
+      | .restored_term = null | .restored_at = 0
+      | if $how == "name" then . else .sid = $sid end' <<< "$st")
+    save "$s" "$st"
+    return 0
+  fi
+  save "$s" "$st"
+  [[ $resume == on ]] || return 0
+  resume_into "$i"
+}
+
+# resume_into INDEX: `herdr agent start <name> --kind claude --pane <pane> -- --resume <sid>` in
+# the pane the session was last seen in, only when herdr restored that pane (a new terminal under
+# the same pane id), it is a shell in the same directory (claude --resume finds a session by its
+# directory), and the session was not stopped; at most once per RESUME_GAP. herdr itself resumes
+# agents on restore (its default), so a restored shell is resumed only when it is seen twice,
+# SETTLE seconds or more apart, with no agent back in it. A claude gone from its own terminal (the
+# same terminal id, now a shell) exited there: marked stopped, never resumed, until the session is
+# seen live again. An attempt that typed anything (even one stopped at a dialog, or a claude that
+# exited at once) takes that terminal as the session's own, so it is never typed again into a
+# shell a person may now be using; only a refusal that typed nothing is tried again. A restored
+# shell where a program runs (herdr: agent_pane_busy) is in use: the restore is used up. Never a
+# new pane, never a pane another agent holds, never a session mapped by name only.
+resume_into() {
+  local i=$1 s=${sessions[$1]} st now sid pane cwd term name panes info kind pcwd pterm rc=0 err
+  st=$(load "$s")
+  now=$(ck_now)
+  sid=$(get "$st" '.sid // empty') pane=$(get "$st" '.pane // empty') cwd=$(get "$st" '.cwd // empty')
+  term=$(get "$st" '.term // empty')
+  [[ -n $sid && -n $pane && -n $cwd ]] || return 0
+  [[ $(get "$st" '.stopped') != true ]] || return 0
+  panes=$(hd pane list 2> /dev/null) || { log "$s: herdr pane list failed; will retry"; return 0; }
+  info=$(jq -r --arg p "$pane" '[.result.panes[]? | select(.pane_id == $p)] | first // empty
+    | def clean: tostring | gsub("[\u0000-\u001f\u007f]"; "");
+      [(if (.agent // null) == null then "shell" else "busy" end), (.cwd // "" | clean), (.terminal_id // "" | clean)]
+    | join("\u001f")' <<< "$panes" 2> /dev/null) || info=''
+  IFS=$'\x1f' read -r kind pcwd pterm <<< "$info"
+  case $kind in
+    '') log "$s: not resuming: its pane $pane is gone"; return 0 ;;
+    busy) log "$s: not resuming: another agent holds its pane $pane"; return 0 ;;
+  esac
+  if [[ -z $term || -z $pterm || $pterm == "$term" ]]; then
+    save "$s" "$(jq -c '.stopped = true' <<< "$st")"
+    if [[ -n $pterm && $(get "$st" '.restored_term // empty') == "$pterm" ]]; then
+      log "$s: not resuming: a resume was already tried in restored pane $pane (typed, refused as in use, or given up); until the session is seen live again"
+    else
+      log "$s: claude exited in its own pane $pane (the same terminal); not resuming: it was stopped there, until it is seen live again"
+    fi
+    return 0
+  fi
+  if [[ $pcwd != "$cwd" ]]; then
+    log "$s: not resuming: pane $pane is in another directory now"
+    return 0
+  fi
+  if [[ $(get "$st" '.restored_term // empty') != "$pterm" ]]; then
+    save "$s" "$(jq -c --arg t "$pterm" --argjson now "$now" '.restored_term = $t | .restored_at = $now' <<< "$st")"
+    log "$s: pane $pane was restored (a new terminal); resuming in ${SETTLE}s unless herdr does"
+    return 0
+  fi
+  (( now >= $(get "$st" '.restored_at // 0') + SETTLE )) || return 0
+  # A refusal that typed nothing is retried, but not for ever: a shell restored an hour ago may be
+  # in use by now. Past RESTORE_MAX the restore is used up.
+  if (( now >= $(get "$st" '.restored_at // 0') + RESTORE_MAX )); then
+    save "$s" "$(jq -c --arg t "$pterm" '.term = $t' <<< "$st")"
+    log "$s: not resuming: gave up on restored pane $pane, restored $((RESTORE_MAX / 60))m ago and not resumed; needs a human"
+    return 0
+  fi
+  (( now >= $(get "$st" '.last_resume // 0') + RESUME_GAP )) || return 0
+  name=${names[$i]}
+  [[ $name != - ]] || name=$s
+  [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { log "$s: not resuming: $name is not a herdr agent name"; return 0; }
+  save "$s" "$(jq -c --argjson now "$now" '.last_resume = $now' <<< "$st")"
+  err=$(hd agent start "$name" --kind claude --pane "$pane" --timeout 120000 -- --resume "$sid" 2>&1 > /dev/null) || rc=$?
+  # A program running in the restored shell (herdr's foreground check) means a person is using
+  # it: nothing was typed, but the restore is used up, so the waker never types there later.
+  if ((rc != 0)) && [[ $err == *'"agent_pane_busy"'* ]]; then
+    save "$s" "$(jq -c --arg t "$pterm" '.term = $t' <<< "$(load "$s")")"
+    log "$s: not resuming: pane $pane is in use (a program runs in it; herdr agent_pane_busy), nothing typed; the waker never types there: needs a human"
+    return 0
+  fi
+  # herdr refuses these before typing anything (src/app/agents.rs start_agent); everything else
+  # may have typed. herdr's error is JSON, so a quote inside its message is escaped: a quoted
+  # code can only match the code field.
+  if ((rc != 0)) && [[ $err =~ \"(agent_pane_not_found|agent_pane_unavailable|agent_name_taken|invalid_[a-z_]+|unsupported_agent_kind|access_bind_failed|access_bridge_input_mode)\" ]]; then
+    log "$s: herdr refused to start in pane $pane (${BASH_REMATCH[1]}), nothing typed; next try in $((RESUME_GAP / 60))m"
+    return 0
+  fi
+  # Re-read before saving: the attempt took time. A state file that turned unreadable loads as
+  # EMPTY, so this save resets the cursor and drops the sid (fails safe: no sid, no resume); a save
+  # that fails (disk full) leaves .term unset and allows one retype after RESUME_GAP. Both rare.
+  save "$s" "$(jq -c --arg t "$pterm" '.term = $t' <<< "$(load "$s")")"
+  if ((rc == 0)); then log "$s: resumed claude session $sid in restored pane $pane as $name"
+  elif [[ $err == *agent_not_ready* ]]; then
+    log "$s: resumed in pane $pane, but it is stopped at a dialog (in a home folder, Claude asks for workspace trust on every start): needs a human; the waker never types there again"
+  else log "$s: resume in pane $pane failed (herdr exit $rc${err:+: $(LC_ALL=C tr -d '[:cntrl:]' <<< "$err" | head -c 200)}); it may have typed, so not again in this terminal"; fi
+}
+
+# step INDEX WAIT: read, track (and resume), then maybe wake. Prints the next wait. 78 is fatal.
+step() {
+  local rc=0
+  read_inbox "${sessions[$1]}" "$2" || rc=$?
+  ((rc != 78)) || return 78
+  if ((rc != 0)); then [[ $2 == 0 ]] || sleep 15; fi
+  # A worker (not run --once) checks again after its inbox wait, which can be long: no herdr
+  # work for a waker that is gone.
+  if [[ -n ${worker_pid:-} ]] && ! main_alive; then return 0; fi
+  prune_homes
+  track "$1" >&2
+  local wait_s
+  wait_s=$(maybe_wake "$1")
+  watch_stall "$1" >&2
+  printf '%s\n' "$wait_s"
+}
+
+# A step runs with errexit on (a bare `step || ...` would turn it off inside): any failed command
+# (jq, a state write) stops the step, and it is logged and retried, never passed over.
+if ((once)); then
+  failed=0
+  for i in "${!sessions[@]}"; do
+    set +e
+    (set -e; step "$i" 0 > /dev/null)
+    rc=$?
+    set -e
+    ((rc != 78)) || exit 78
+    if ((rc != 0)); then log "${sessions[$i]}: step failed (exit $rc); state left as it was"; failed=1; fi
+  done
+  exit "$failed"
+fi
+
+# ---- the loop: one worker per session; any worker's 78 stops them all ---------------------------
+log "starting: ${#sessions[@]} session(s): ${sessions[*]}"
+# main_alive: is the main waker still this worker's parent? A main waker killed outright (SIGKILL,
+# or a hang-up that skipped its trap) can't stop the workers, which run in their own groups; each
+# then exits at the top of its next loop instead of running beside a restarted waker.
+# (worker_pid is read once, outside any command substitution, where BASHPID would be the
+# substitution's own subshell.)
+# Only a parent pid that ps reports and that differs counts as gone: a ps that fails or prints
+# nothing says nothing, so the worker carries on.
+main_alive() {
+  local pp
+  pp=$(ps -o ppid= -p "$worker_pid" 2> /dev/null | tr -d ' ') || return 0
+  [[ -z $pp || $pp == "$main_pid" ]]
+}
+
+# open_batch INDEX: does the session's state file hold an offered, taken or delivered batch?
+open_batch() { jq -e "$OPEN_COUNT > 0" "$state_dir/${sessions[$1]}.json" > /dev/null 2>&1; }
+
+# sample INDEX: one look at the open announcement, with no inbox read: its receipt or deadline
+# (T4 to T8), the pane (T10 to T12), and the typing a transition calls for.
+sample() { maybe_wake "$1"; }
+
+# The worker is ONE sequential loop. With no batch open, each turn is a step with the normal
+# long-poll inbox read. While a batch is offered, taken or delivered, each turn is about one second
+# long: a herdr sample (so the deadline, the receipt and a turn of a second or more are seen on
+# time), and, at most once per W_IDLE of REAL elapsed time (never CK_NOW), a step with an inbox read
+# of --wait 0 (so an open announcement makes no more bus calls than an idle waker). A worker that
+# starts with a batch already open reads at once, before any herdr call. A slow inbox call pauses
+# the samples while it lasts: a transition is seen late, never skipped.
+worker() {
+  local i=$1 w=25 nw rc worker_pid=$BASHPID last_read=-25000000 t0
+  exec 9>&-
+  while :; do
+    main_alive || { log "${sessions[$i]}: the main waker is gone; this worker stops"; exit 0; }
+    if open_batch "$i"; then
+      real_us
+      t0=$RU
+      set +e
+      if ((t0 - last_read >= W_IDLE * 1000000)); then
+        nw=$(set -e; step "$i" 0)
+        rc=$?
+        real_us
+        last_read=$RU
+      else
+        nw=$(set -e; sample "$i")
+        rc=$?
+      fi
+      set -e
+      ((rc != 78)) || exit 78
+      if ((rc != 0)); then log "${sessions[$i]}: step failed (exit $rc); state left as it was; retrying"; fi
+      nap "$t0"
+      continue
+    fi
+    set +e
+    nw=$(set -e; step "$i" "$w")
+    rc=$?
+    set -e
+    real_us
+    last_read=$RU
+    ((rc != 78)) || exit 78
+    if ((rc != 0)); then log "${sessions[$i]}: step failed (exit $rc); state left as it was; retrying"; nw=10; sleep 1; fi
+    [[ $nw =~ ^[0-9]+$ ]] || nw=25
+    ((nw < 1)) && nw=1
+    ((nw > 25)) && nw=25
+    w=$nw
+  done
+}
+# Each worker runs in its own process group (job control on), so stopping one stops what it has in
+# flight too: a step's subshell, a yo-human --wait, a herdr call.
+pids=()
+main_pid=$$
+set -m
+for i in "${!sessions[@]}"; do
+  worker "$i" &
+  pids+=($!)
+done
+set +m
+stop_workers() { local p; for p in "${pids[@]}"; do kill -TERM -- "-$p" 2> /dev/null || true; done; }
+trap 'stop_workers; exit 0' TERM INT HUP
+rc=0
+wait -n "${pids[@]}" || rc=$?
+# The reaped worker's group is signalled too; if its pid were reused as an unrelated group leader in
+# the moment between, that group would get TERM. Theoretical; bash 3.2 has no wait -p.
+stop_workers
+log "a worker stopped (exit $rc); stopping"
+exit "$rc"

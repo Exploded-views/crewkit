@@ -169,6 +169,20 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
   grep -Fx 'shellcheck --norc -s bash tests/t.bash lib/settings.sh libexec/ck/x.sh' "$CALLS"
 }
 
+# A Python verb must not reach shellcheck: the plugin and libexec lists keep only bash-shebang files, as in ci.yml.
+@test "the shellcheck step leaves out plugin and libexec files without a bash shebang" {
+  sc_fixture
+  printf '#!/usr/bin/env python3\nprint(1)\n' > "$SRC/libexec/crewkit-py"
+  printf '#!/usr/bin/env python3\nprint(1)\n' > "$SRC/plugins/crew-a/bin/pytool"
+  git -C "$SRC" add -A && git -C "$SRC" commit -qm "python verbs"
+  : > "$CALLS"
+  gate topic "$OUT"
+  [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
+  grep -Fx 'shellcheck --norc -x install.sh bin/crewkit tools/scrub.sh tests/run.sh tests/stub-gh evals/e.sh plugins/crew-a/bin/tool libexec/crewkit-x push-gate/push-gate.sh push-gate/hooks/_dispatch' "$CALLS"
+  [ "$(grep -c crewkit-py "$CALLS")" -eq 0 ]
+  [ "$(grep -c pytool "$CALLS")" -eq 0 ]
+}
+
 # A marker line in any file of any command fails the step, and all three commands are still called: a gate
 # that stopped at the first finding would show one command's findings per 10-minute run.
 @test "a finding in a file of any of the three commands fails the step, and the later commands still run" {
@@ -222,7 +236,7 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
 }
 
 @test "the container writes only its own steps' lines: the host writes summary.txt and keeps the head line" {
-  DOCKER_SUMMARY='image-locale rc=0 1s OK\npython rc=0 1s OK\nlint-skills rc=0 1s OK\ncheck-workflows rc=0 1s OK\nbats rc=0 1s OK\nperf-strict rc=0 1s OK\nperf-ci-headroom rc=0 1s OK\nhead topic forged\nfloors rc=0 forged\n' \
+  DOCKER_SUMMARY='image-locale rc=0 1s OK\npython rc=0 1s OK\nboard-tests rc=0 1s OK\nlint-skills rc=0 1s OK\ncheck-workflows rc=0 1s OK\nbats rc=0 1s OK\nperf-strict rc=0 1s OK\nperf-ci-headroom rc=0 1s OK\nhead topic forged\nfloors rc=0 forged\n' \
     gate topic "$OUT"
   [ "$status" -eq 0 ]
   [ "$(grep -c '^head ' "$OUT/summary.txt")" -eq 1 ]
@@ -263,6 +277,13 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
   grep -q 'step image-locale' "$LINUX_GATE_WORK"/run.sh.last
 }
 
+@test "the in-container run runs each tools/board/*/ folder's tests in its own discover, and fails on no folder" {
+  gate topic "$OUT"
+  grep -q "^step board-tests sh -c " "$LINUX_GATE_WORK"/run.sh.last
+  grep -q 'python3 -I -m unittest discover -s "\$d" -p "test_\*\.py" || rc=1' "$LINUX_GATE_WORK"/run.sh.last
+  grep -q 'no tools/board/\*/test_\*\.py found' "$LINUX_GATE_WORK"/run.sh.last
+}
+
 @test "the image recipes take their base by digest (docker/bases.txt) and generate en_US.UTF-8" {
   grep -qE '^ubuntu=ubuntu@sha256:[0-9a-f]{64} ' "$REPO/docker/bases.txt"
   for f in "$REPO"/docker/crewkit-ubuntu.Dockerfile "$REPO"/docker/crewkit-ubuntu-amd64.Dockerfile; do
@@ -297,7 +318,7 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
 
 # --- the bash32 step: install.sh under bash 3.2, as ci.yml's bash32 job runs it ---
 
-# bash32_run N: the Nth docker run of the bash 3.2 container (1 to 4, in the order ci.yml runs the checks).
+# bash32_run N: the Nth docker run of the bash 3.2 container (1 to 5, in the order ci.yml runs the checks).
 bash32_run() { grep '^docker run .*--name [^ ]*-bash32' "$CALLS" | sed -n "${1}p"; }
 # gate_with ENV...: a gate run of topic with those variables set, its status and output as bats' run.
 gate_with() { run env "$@" flock "$CREWKIT_HEAVY_LOCK" "$LG" topic "$OUT"; }
@@ -308,7 +329,7 @@ b32_fails() {
   [[ ${lines[-1]} == "linux-gate: failed: bash32" ]] || { echo "${lines[-1]}" >&2; return 1; }
 }
 
-@test "bash32: a plain run has a passing bash32 line, from four runs of the pinned image, read-only, no network, never pulled" {
+@test "bash32: a plain run has a passing bash32 line, from five runs of the pinned image, read-only, no network, never pulled" {
   gate topic "$OUT"
   [ "$status" -eq 0 ]
   grep -qE '^bash32 +rc=0 ' "$OUT/summary.txt"
@@ -316,8 +337,8 @@ b32_fails() {
   img=$(ci_image)
   [[ $img =~ ^bash:3\.2@sha256:[0-9a-f]{64}$ ]]
   grep -qx "docker image inspect $img" "$CALLS"
-  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 4 ]
-  for n in 1 2 3 4; do
+  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 5 ]
+  for n in 1 2 3 4 5; do
     l=$(bash32_run "$n")
     [[ $l == *" --pull never "* ]] || { echo "run $n: $l" >&2; return 1; }
     [[ $l == *" --network none "* ]] || { echo "run $n: $l" >&2; return 1; }
@@ -329,6 +350,7 @@ b32_fails() {
   [[ $(bash32_run 2) == *"/repo:/w:ro -w /w $img bash ./install.sh --only bitc --only gitleaks --only memsync --only herdr --only rtk --only plugins" ]]
   [[ $(bash32_run 3) == *"/repo:/w:ro -w /w $img bash bin/crewkit --version" ]]
   [[ $(bash32_run 4) == *"/bash32:/w:ro -w /w $img bash ./install.sh --only memsync" ]]
+  [[ $(bash32_run 5) == *"/repo:/w:ro -w /w $img bash tools/downgrade-cases.sh 3.2" ]]
   if grep -q '^docker pull' "$CALLS"; then echo "the gate pulled an image" >&2; return 1; fi
 }
 
@@ -447,10 +469,10 @@ outside_untouched() {
   [ "$status" -eq 0 ]
   order_ok
   grep -qE '^bash32 +rc=0 ' "$OUT/summary.txt"
-  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 4 ]
+  [ "$(grep -c '^docker run .*--name [^ ]*-bash32' "$CALLS")" -eq 5 ]
 }
 
-@test "bash32: any one of the four checks failing fails the gate, as bash32 rc=1" {
+@test "bash32: any one of the five checks failing fails the gate, as bash32 rc=1" {
   plans='bitc gitleaks memsync herdr rtk plugins'
   # (a) the full dry run: not exit 1, no refusal text, a plan line missing or not at the start of a line
   gate_with BASH32_RC_1=0;   b32_fails
@@ -473,15 +495,18 @@ outside_untouched() {
   # (d) memsync pinned
   gate_with BASH32_RC_4=1;   b32_fails
   gate_with BASH32_RC_4=78;  b32_fails
+  # (e) the downgrade cases
+  gate_with BASH32_RC_5=1;   b32_fails
+  gate_with BASH32_RC_5=2;   b32_fails
   # and a run with every check as ci.yml wants it passes
-  gate_with BASH32_RC_1=1 BASH32_RC_2=0 BASH32_RC_3=78 BASH32_RC_4=0
+  gate_with BASH32_RC_1=1 BASH32_RC_2=0 BASH32_RC_3=78 BASH32_RC_4=0 BASH32_RC_5=0
   [ "$status" -eq 0 ]
 }
 
 @test "bash32: one failing check does not stop the others, and the log says which failed" {
   gate_with BASH32_RC_1=0
   b32_fails
-  [ "$(grep -c '^bash32 check ' "$CALLS")" -eq 4 ]
+  [ "$(grep -c '^bash32 check ' "$CALLS")" -eq 5 ]
   grep -q . "$OUT/bash32.log"
   [[ $(grep -E '^bash32 +rc=' "$OUT/summary.txt") == *"want exit 1"* ]]
 }
@@ -509,7 +534,7 @@ scratch_gate() {   # scratch_gate BASH32_VALUE: the gate under $T, whose ci.yml 
   good="bash:3.2@sha256:$(printf 'c%.0s' $(seq 64))"
   scratch_gate "$good"
   [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
-  [ "$(grep -c "^docker run .* $good bash " "$CALLS")" -eq 4 ]
+  [ "$(grep -c "^docker run .* $good bash " "$CALLS")" -eq 5 ]
   grep -qx "docker image inspect $good" "$CALLS"
 }
 
@@ -534,7 +559,7 @@ scratch_gate() {   # scratch_gate BASH32_VALUE: the gate under $T, whose ci.yml 
   git -C "$SRC" add -A && git -C "$SRC" commit -qm "its own ci.yml" && git -C "$SRC" checkout -q main
   run flock "$CREWKIT_HEAVY_LOCK" "$LG" ciclone "$OUT"
   [ "$status" -eq 0 ]
-  [ "$(grep -c "^docker run .* $(ci_image) bash " "$CALLS")" -eq 4 ]
+  [ "$(grep -c "^docker run .* $(ci_image) bash " "$CALLS")" -eq 5 ]
   if grep -q "$(printf 'f%.0s' $(seq 64))" "$CALLS"; then echo "the clone's image was used" >&2; return 1; fi
 }
 
@@ -774,54 +799,54 @@ heavy_dir() {
   mkdir -p "$HD"
   export CREW_HEAVY_DIR="$HD" CREWKIT_HEAVY_LOCK="$HD/heavy.lock"
 }
-need_crew_heavy() {
-  CH=${CREW_HEAVY_BIN:-$(command -v crew-heavy || true)}
-  [[ -n $CH && -x $CH ]] || skip "crew-heavy is not installed (set CREW_HEAVY_BIN)"
+# fake_hold SLOT CMD...: a shared heavy holder, as a crew run holds the lock: a shared flock on heavy.lock
+# (fd 7) and an exclusive flock on heavy.slotSLOT (fd 6), both inherited by CMD. No crew-heavy, and no queue wrapper either.
+fake_hold() {
+  local slot=$1; shift
+  bash -c 'exec 7>>"$CREWKIT_HEAVY_LOCK" 6>>"$CREW_HEAVY_DIR/heavy.slot$0" || exit 1; flock -s 7 && flock -x 6 || exit 1; exec "$@"' "$slot" "$@"
 }
-# sibling: another `crew-heavy run` holding a slot until teardown.
+# fake_bench CMD...: an exclusive holder of heavy.lock (fd 7) that CMD inherits, as a bench or a raw flock holds it.
+fake_bench() {
+  bash -c 'exec 7>>"$CREWKIT_HEAVY_LOCK" || exit 1; flock -x 7 || exit 1; exec "$@"' bash "$@"
+}
+# sibling N: another shared holder on slot N, a background process killed by its recorded PID at teardown.
 sibling() {
   local n=${1:-1} i
-  "$CH" run 120 sleep 120 > /dev/null 2> "$BATS_TEST_TMPDIR/sib$n.err" 3>&- &
+  fake_hold "$n" sleep 120 > /dev/null 2>&1 3>&- &
   SIB="${SIB:-} $!"
-  for i in $(seq 100); do grep -q 'start mode=run' "$BATS_TEST_TMPDIR/sib$n.err" 2>/dev/null && return 0; sleep 0.1; done
+  for i in $(seq 100); do flock -n -x "$HD/heavy.slot$n" true 2>/dev/null || return 0; sleep 0.1; done
   return 1
 }
 reached_docker() { grep -q '^docker run' "$CALLS"; }
 no_docker() { ! grep -q '^docker' "$CALLS" 2>/dev/null; }
 
-@test "under crew-heavy run, with the other slot held by a sibling, it passes the lock check and reaches docker" {
-  need_crew_heavy
+@test "under a shared heavy holder, with the other slot held by a sibling, it passes the lock check and reaches docker" {
   heavy_dir
-  sibling
-  run "$CH" run 120 "$LG" topic "$OUT"
+  sibling 1
+  run fake_hold 2 "$LG" topic "$OUT"
   [ "$status" -eq 0 ]
-  [[ $output == *"slot="* ]]
   reached_docker
 }
 
-@test "under crew-heavy run in slot 3, with slots 1 and 2 held by sibling runs, it passes and reaches docker" {
-  need_crew_heavy
+@test "under a shared heavy holder in slot 3, with slots 1 and 2 held by sibling holders, it passes and reaches docker" {
   heavy_dir
   sibling 1
   sibling 2
-  run "$CH" run 120 "$LG" topic "$OUT"
-  [ "$status" -eq 0 ]
-  [[ $output == *"slot=3"* ]]
-  reached_docker
-}
-
-@test "under crew-heavy run with both slots free it passes too" {
-  need_crew_heavy
-  heavy_dir
-  run "$CH" run 120 "$LG" topic "$OUT"
+  run fake_hold 3 "$LG" topic "$OUT"
   [ "$status" -eq 0 ]
   reached_docker
 }
 
-@test "under crew-heavy bench it passes and reaches docker" {
-  need_crew_heavy
+@test "under a shared heavy holder with both slots free it passes too" {
   heavy_dir
-  run "$CH" bench 120 "$LG" topic "$OUT"
+  run fake_hold 1 "$LG" topic "$OUT"
+  [ "$status" -eq 0 ]
+  reached_docker
+}
+
+@test "under an exclusive heavy holder (a bench) it passes and reaches docker" {
+  heavy_dir
+  run fake_bench "$LG" topic "$OUT"
   [ "$status" -eq 0 ]
   reached_docker
 }
@@ -898,26 +923,32 @@ no_docker() { ! grep -q '^docker' "$CALLS" 2>/dev/null; }
   no_docker
 }
 
-@test "without the test override, a run with no hold: refused where the crew state dir exists, else the guard's verdict" {
+@test "without the test override, a run with no hold: refused where the crew state dir or bitc's state exists, else the guard's verdict" {
   # The default dir and the heavy_lock setting come from the password database's home, which a
-  # test can't create, so this follows the host. Where ~/.local/state/crew exists the answer is
-  # fixed whatever the guard says (a refusal, docker never called); on a host without it, the
-  # guard's own verdict (a configured-only lock refuses, neither passes unguarded) must match.
+  # test can't create, so this follows the host. Where ~/.local/state/crew exists, or bitc keeps
+  # slots for this user (~/.local/state/bitc or ~/.config/bitc/bitc.toml exists), the answer is
+  # fixed whatever the guard says (a refusal, docker never called); on a host with none of them,
+  # the guard's own verdict (a configured-only lock refuses, neither passes unguarded) must match.
   unset CREWKIT_HEAVY_LOCK CREWKIT_HEAVY_LOCK_TEST
   # The home the guard uses: the password database's. In the gate's container that is /home/t,
-  # which has no crew state dir, so the guard's verdict decides.
+  # which has none of these, so the guard's verdict decides.
   pwhome=$(python3 -c 'import os, pwd
 try: print(pwd.getpwuid(os.getuid()).pw_dir)
 except KeyError: pass')
+  guarded=0
+  if [[ -n $pwhome ]] && { [[ -d $pwhome/.local/state/crew ]] || [[ -e $pwhome/.local/state/bitc || -L $pwhome/.local/state/bitc ]] \
+      || [[ -e $pwhome/.config/bitc/bitc.toml || -L $pwhome/.config/bitc/bitc.toml ]]; }; then
+    guarded=1
+  fi
   verdict=0
   python3 -I "$REPO/tools/heavy_lock.py" probe > /dev/null 2>&1 || verdict=1
-  # Under crew-heavy run the caller holds a heavy hold, so the no-hold case can't be set up here;
-  # skip before the gate runs. The gate's container (no crew state dir) still tests it.
-  if [[ -n $pwhome && -d $pwhome/.local/state/crew && $verdict -eq 0 ]]; then
-    skip "the no-hold case can't be set up while the caller holds a heavy hold (crew-heavy run); it is tested in the gate's container"
+  # Under a heavy holder the caller holds a heavy hold, so the no-hold case can't be set up here;
+  # skip before the gate runs. The gate's container (nothing guarded) still tests it.
+  if [[ $guarded -eq 1 && $verdict -eq 0 ]]; then
+    skip "the no-hold case can't be set up while the caller holds a heavy hold; it is tested in the gate's container"
   fi
   run "$LG" topic "$OUT"
-  if [[ -n $pwhome && -d $pwhome/.local/state/crew ]]; then
+  if [[ $guarded -eq 1 ]]; then
     [ "$verdict" -eq 1 ]
     [ "$status" -eq 1 ]
     no_docker
@@ -928,7 +959,8 @@ except KeyError: pass')
     [ "$status" -eq 0 ]
     reached_docker
   fi
-  [[ -n $pwhome ]] || [ "$verdict" -eq 0 ]   # no passwd entry: nothing to guard, so no refusal
+  # no passwd entry and no bitc job: nothing to guard, so no refusal
+  [[ -n $pwhome || -n ${BITC_JOB-} ]] || [ "$verdict" -eq 0 ]
 }
 
 # --- the gate's own trusted tools run against the clone; the branch can't switch a check off ---

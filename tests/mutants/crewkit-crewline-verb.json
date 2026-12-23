@@ -1,0 +1,125 @@
+{
+  "target": "libexec/crewkit-crewline",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-crewline.bats"
+  ],
+  "mutants": [
+    {
+      "name": "check prints strict for a bad line",
+      "old": "    printf 'not strict: %s\\n' \"$CK_CL_WHY\"\n    exit 65",
+      "new": "    printf 'not strict: %s\\n' \"$CK_CL_WHY\"\n    exit 0"
+    },
+    {
+      "name": "append takes a line with an LF",
+      "old": "    if [[ -z $line || $line == *$'\\n'* || $line == *$'\\r'* ]]; then",
+      "new": "    if [[ -z $line || $line == *$'\\r'* ]]; then"
+    },
+    {
+      "name": "append takes a line with a CR",
+      "old": " || $line == *$'\\r'* ]]; then",
+      "new": " ]]; then"
+    },
+    {
+      "name": "append writes a refused line after the switch",
+      "old": "        printf 'crewline: refused: not strict: %s\\n' \"$CK_CL_WHY\" >&2\n        exit 65",
+      "new": "        printf 'crewline: refused: not strict: %s\\n' \"$CK_CL_WHY\" >&2"
+    },
+    {
+      "name": "append never sees the switch",
+      "old": "    switched=0\n    if ck_cl_sf_get \"$name\"; then",
+      "new": "    switched=0\n    if false; then"
+    },
+    {
+      "name": "append takes no lock",
+      "old": "    lock_on\n    ck_cl_dir_set\n    switched=0",
+      "new": "    ck_cl_dir_set\n    switched=0"
+    },
+    {
+      "name": "switch moves an existing record",
+      "old": "      printf 'already switched %s at %s offset %s\\n' \"$name\" \"$CK_CL_SF_AT\" \"$CK_CL_SF_OFF\"\n      exit 0",
+      "new": "      :"
+    },
+    {
+      "name": "switch --offset without --at",
+      "old": "    ((have_off == have_at)) || usage",
+      "new": "    :"
+    },
+    {
+      "name": "switch takes a bad --at",
+      "old": "      [[ $at =~ $CK_CL_TIME_RE ]] || ck_die 65",
+      "new": "      true || ck_die 65"
+    },
+    {
+      "name": "switch takes a bad --offset",
+      "old": "      ck_cl_offset_ok \"$off\" || ck_die 65 \"--offset",
+      "new": "      true || ck_die 65 \"--offset"
+    },
+    {
+      "name": "switch takes a file with no final LF",
+      "old": "      if ((CK_CL_SIZE > 0)) && ! ck_cl_lf_at \"$CK_CL_PATH\" $((CK_CL_SIZE - 1)); then\n        ck_die 65",
+      "new": "      if false; then\n        ck_die 65"
+    },
+    {
+      "name": "switch records without --yes",
+      "old": "    if ((! yes)); then\n      printf 'would switch",
+      "new": "    if false; then\n      printf 'would switch"
+    },
+    {
+      "name": "scan takes a bad --from",
+      "old": "      ck_cl_offset_ok \"$from\" || ck_die 65",
+      "new": "      true || ck_die 65"
+    },
+    {
+      "name": "share records without --record",
+      "old": "    if ((record)); then\n      lock_on",
+      "new": "    record=1\n    if ((record)); then\n      lock_on"
+    },
+    {
+      "name": "share skips the configured outboxes",
+      "old": "names=(\"${CK_CL_NAMES[@]}\"); fi",
+      "new": ":; fi"
+    },
+    {
+      "name": "an unknown subverb is check",
+      "old": "  *) usage ;;\nesac",
+      "new": "  *) exit 0 ;;\nesac"
+    },
+    {
+      "name": "append prints no id",
+      "old": "    printf 'appended %s %s\\n' \"$name\" \"$CK_CL_LID\"",
+      "new": "    printf 'appended %s\\n' \"$name\""
+    },
+    {
+      "name": "share never reads the switch record",
+      "old": "      if ck_cl_sf_get \"$n\"; then ck_cl_sf_bind \"$n\"; fi\n",
+      "new": ""
+    },
+    {
+      "name": "share --record never checks the share rows first",
+      "old": "      ck_cl_rows_check \"$n\"\n",
+      "new": ""
+    },
+    {
+      "name": "share --record never checks the cursor first",
+      "old": "        ck_cl_cursor_get \"$n\"\n",
+      "new": ""
+    },
+    {
+      "name": "share --record never compares the cursor path",
+      "old": "        ck_cl_cur_bind \"$n\"\n",
+      "new": ""
+    },
+    {
+      "name": "share --record never checks for a NUL byte first",
+      "old": "        ck_cl_nulfree \"$CK_CL_PATH\"\n        ck_cl_cursor_get",
+      "new": "        ck_cl_cursor_get"
+    },
+    {
+      "name": "append never checks the switch path",
+      "old": "      ck_cl_sf_bind \"$name\"\n      switched=1",
+      "new": "      switched=1"
+    }
+  ]
+}

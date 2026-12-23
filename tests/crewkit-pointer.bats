@@ -389,6 +389,39 @@ authdb() { cat "$HOME/.local/state/crewkit/holder/ntfy_auth" 2>/dev/null; }
   none -q -F "$pw" "$HOME/.local/state/crewkit/holder/ntfy_auth"
 }
 
+# Fails if: the wait for ntfy's new database counts loop passes and not time. Here `sleep` is a stub that
+# returns at once, so 40 passes take a few milliseconds; a slow runner (kcov) starts `ntfy serve` later than
+# that and the command exits 1 with "ntfy did not create its user database".
+@test "holder tokens: a database that appears a second after ntfy serve starts is still waited for" {
+  user_setting "nodes.homebox.node_id: n-abc12"
+  rm -f "$BATS_TEST_TMPDIR/bin/ntfy"
+  cat > "$BATS_TEST_TMPDIR/bin/ntfy" << EOF
+#!/usr/bin/env bash
+[[ \$1 == serve ]] && command -p sleep 1
+exec "$REPO/tests/stubs/ntfy" "\$@"
+EOF
+  chmod 755 "$BATS_TEST_TMPDIR/bin/ntfy"
+  run tokens --yes
+  [ "$status" -eq 0 ]
+  [[ $output == *"nodes.hub.pointer_token: tk_stub1"* ]]
+}
+
+@test "holder tokens: the ntfy server never holds the lock file open" {
+  [ -d /proc/self/fd ] || skip "no /proc here"
+  user_setting "nodes.homebox.node_id: n-abc12"
+  rm -f "$BATS_TEST_TMPDIR/bin/ntfy"
+  cat > "$BATS_TEST_TMPDIR/bin/ntfy" << EOF
+#!/usr/bin/env bash
+[[ \$1 == serve ]] && ls -l /proc/\$\$/fd > "$BATS_TEST_TMPDIR/serve-fds"
+exec "$REPO/tests/stubs/ntfy" "\$@"
+EOF
+  chmod 755 "$BATS_TEST_TMPDIR/bin/ntfy"
+  run tokens --yes
+  [ "$status" -eq 0 ]
+  [ -s "$BATS_TEST_TMPDIR/serve-fds" ]
+  none -q 'holder-tokens\.flock' "$BATS_TEST_TMPDIR/serve-fds"
+}
+
 @test "holder tokens: a re-run kills the old token and prints a new one" {
   user_setting "nodes.homebox.node_id: n-abc12"
   run tokens --yes

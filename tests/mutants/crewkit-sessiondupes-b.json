@@ -1,0 +1,60 @@
+{
+  "target": "libexec/ck/sessiondupes.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-doctor.bats"
+  ],
+  "mutants": [
+    {
+      "name": "one wake.map session id is a duplicate",
+      "old": "(($# > 1)) && echo \"wake.map gives",
+      "new": "(($# > 0)) && echo \"wake.map gives"
+    },
+    {
+      "name": "the wake.map id is shown whole",
+      "old": "${sid:0:8}",
+      "new": "${sid}"
+    },
+    {
+      "name": "the process id is shown whole",
+      "old": "${id:0:8}",
+      "new": "${id}"
+    },
+    {
+      "name": "wake.map comment lines are read",
+      "old": "[[ ${w[0]} == '#'* ]] && continue",
+      "new": "false && continue"
+    },
+    {
+      "name": "the - placeholder counts as a session id",
+      "old": "if [[ $sid =~ ^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$ ]]; then",
+      "new": "if true; then"
+    },
+    {
+      "name": "the macOS note is dropped",
+      "old": "proc_note='process view not checked on macOS'",
+      "new": "proc_note=''"
+    },
+    {
+      "name": "a herdr that cannot be read is a FAIL",
+      "old": "printf 'warn\\t%s\\n' \"$herdr_warn\"",
+      "new": "printf 'FAIL\\t%s\\n' \"$herdr_warn\""
+    },
+    {
+      "name": "a finding is only a warn",
+      "old": "printf 'FAIL\\t%s\\n' \"$d\"",
+      "new": "printf 'warn\\t%s\\n' \"$d\""
+    },
+    {
+      "name": "the process view runs on any platform",
+      "old": "if [[ $os == Linux ]]; then",
+      "new": "if true; then"
+    },
+    {
+      "name": "herdr's absence skips the other views",
+      "old": "    herdr_warn=$hout\n",
+      "new": "    herdr_warn=$hout\n    printf 'warn\\t%s\\n' \"$hout\"; return 0\n"
+    }
+  ]
+}

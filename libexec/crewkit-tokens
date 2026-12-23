@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# crewkit tokens [--hours N] [--json]
+#
+# Print the tokens this host's Claude Code sessions used in the last N hours, from the usage
+# fields of their transcripts: input + cache write + output, with cache reads apart, one count
+# per API message. Counts only; no message text is read out. Reads only, changes nothing.
+#
+# The settings are user-only (docs/settings.md#token-counts): tokens.projects_dir (default
+# ~/.claude/projects), tokens.window_hours (default 1), and the sessions left out:
+# tokens.exclude_titles, tokens.exclude_sessions, tokens.exclude_projects.
+#
+# Exit: 0, 64 usage, 78 a bad setting or no projects folder, 1 the counter failed.
+set -euo pipefail
+: "${CK_ROOT:?crewkit-tokens is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# settings-keys: tokens.projects_dir tokens.window_hours tokens.exclude_titles
+# settings-keys: tokens.exclude_sessions tokens.exclude_projects
+
+usage() { ck_die 64 "usage: crewkit tokens [--hours N] [--json]"; }
+
+# A window of 1 to 8760 hours (a year), written without a leading zero.
+hours_ok() { [[ $1 =~ ^[1-9][0-9]{0,3}$ ]] && ((10#$1 <= 8760)); }
+
+hours='' json=()
+while (($#)); do
+  case $1 in
+    --hours) (($# >= 2)) || usage; hours=$2; hours_ok "$hours" || usage; shift ;;
+    --json) json=(--json) ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+if [[ -z $hours ]]; then
+  hours=$(crew_setting tokens.window_hours 1)
+  hours_ok "$hours" || ck_die 78 "tokens.window_hours must be a whole number of hours, 1 to 8760"
+fi
+
+dir=$(crew_setting tokens.projects_dir "$HOME/.claude/projects")
+# A leading ~/ is this user's home.
+case $dir in \~/*) dir=$HOME/${dir#??} ;; esac
+[[ $dir == /* ]] || ck_die 78 "tokens.projects_dir must be an absolute path or start with ~/"
+[[ -d $dir ]] || ck_die 78 "tokens.projects_dir is not a directory (no transcripts to count)"
+command -v python3 >/dev/null 2>&1 || ck_die 78 "python3 is required"
+
+exec python3 -I "$CK_ROOT/libexec/ck/tokens.py" --root "$dir" --hours "$hours" ${json[@]+"${json[@]}"} \
+  --exclude-titles="$(crew_setting tokens.exclude_titles)" \
+  --exclude-sessions="$(crew_setting tokens.exclude_sessions)" \
+  --exclude-projects="$(crew_setting tokens.exclude_projects)"

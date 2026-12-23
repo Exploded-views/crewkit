@@ -1,2 +1,6 @@
 sha256:cf71a44ed40e3c24e6f8dc98d26744685f2e502cc870258a76a049255589417f  long-hex  debian:bookworm-slim base image digest in holder/Dockerfile
 sha256:7f5da72ffe4dfe896206fe9daca2e9f100bb2e64bc7e5e60c906e9bbb932105d  long-hex  the crewkit-app commit the vendored owner API bodies come from
+sha256:ff0676295e8e08610fc50299d0106d6e08ae680743d988d02bcb52680390725a  uuid  made-up Claude session id in tests/crewkit-wake.bats
+sha256:4c8a5b1eae91bf82cbd08a83d3a8742f45b9149b85303fe3fa77b290dd8f8c98  uuid  made-up Claude session id in tests/crewkit-wake.bats
+sha256:f30a248e622adfb4789585a782b625f9826c4c8aea80462273fd74c2e1b1eb35  uuid  made-up Claude session id in tests/crewkit-wake.bats
+literal:ssh-mldsa44-ed25519@openssh.com  email  OpenSSH key type name, ssh -Q key

@@ -1,0 +1,15 @@
+{
+  "target": "lib/settings.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-doctor.bats"
+  ],
+  "mutants": [
+    {
+      "name": "net.* not user-only (a project could switch a node's tailnet mode or socket)",
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* fileroute.* hands.* tokens.*'"
+    }
+  ]
+}

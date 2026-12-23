@@ -3,8 +3,8 @@
 #
 #   tools/holder-image-test.sh
 #
-# A heavy job: run it under the heavy lock (crew-heavy run), never in CI. It needs docker and
-# gitleaks. Steps:
+# A heavy job: run it under the heavy lock, never in CI, with your own wrapper that runs one heavy job at a time
+# (called heavyq.sh here): heavyq.sh <secs> tools/holder-image-test.sh. It needs docker and gitleaks. Steps:
 #   1. build the image from the pins (pins/ntfy.env, pins/tailscale.env);
 #   2. layer scan: nothing secret in `docker history`, `docker inspect`, or the image's
 #      filesystem (gitleaks over the exported root);

@@ -1,0 +1,55 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "encoding check: a bad header only printed, not a finding",
+      "old": "pushed; make it again with i18n.commitEncoding unset\"; findings=1",
+      "new": "pushed; make it again with i18n.commitEncoding unset\""
+    },
+    {
+      "name": "encoding check: never refuses",
+      "old": "    if [[ -n $n ]]; then\n      say \"a commit's encoding header",
+      "new": "    if false; then\n      say \"a commit's encoding header"
+    },
+    {
+      "name": "encoding check: case-sensitive",
+      "old": "{ e = tolower(substr($0, index($0, \" \") + 1)) }",
+      "new": "{ e = substr($0, index($0, \" \") + 1) }"
+    },
+    {
+      "name": "encoding check: the header's own spaces trimmed (awk $2)",
+      "old": "{ e = tolower(substr($0, index($0, \" \") + 1)) }",
+      "new": "{ e = tolower($2) }"
+    },
+    {
+      "name": "encoding check: utf8 not accepted",
+      "old": "e != \"\" && e != \"utf-8\" && e != \"utf8\" {",
+      "new": "e != \"\" && e != \"utf-8\" {"
+    },
+    {
+      "name": "encoding check: an empty header (or none) refused",
+      "old": "e != \"\" && e != \"utf-8\" && e != \"utf8\" {",
+      "new": "e != \"utf-8\" && e != \"utf8\" {"
+    },
+    {
+      "name": "encoding check: a git log failure ignored",
+      "old": "encs=$(g log --format='%h %e' --stdin <<<\"$revs\") || fatal \"git log failed on the encoding headers for $ref\"",
+      "new": "encs=$(g log --format='%h %e' --stdin <<<\"$revs\")"
+    },
+    {
+      "name": "encoding check: only the first commit",
+      "old": "encs=$(g log --format='%h %e' --stdin <<<\"$revs\")",
+      "new": "encs=$(g log -1 --format='%h %e' --stdin <<<\"$revs\")"
+    },
+    {
+      "name": "encoding check: an awk failure ignored",
+      "old": "<<<\"$encs\") ||\n      fatal \"awk failed on the encoding headers for $ref\"\n",
+      "new": "<<<\"$encs\")\n"
+    }
+  ]
+}

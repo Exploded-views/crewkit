@@ -4,6 +4,7 @@
     "python3",
     "-m",
     "unittest",
+    "-f",
     "tests.test_mutate",
     "tests.test_heavy_lock"
   ],
@@ -245,7 +246,7 @@
     },
     {
       "name": "bitc: a missing record accepted",
-      "old": "    if want is None:\n        return None, f\"install.sh's record (~/.local/share/crewkit/bitc.sha256) is missing, unreadable or malformed; {REINSTALL}\"\n",
+      "old": "    if want is None:\n        return None, f\"install.sh's record (~/.local/share/crewkit/bitc.sha256) is missing, unreadable or malformed; {reinstall_advice()}\"\n",
       "new": "    if want is None:\n        want = hashlib.sha256(open(path, \"rb\").read()).hexdigest()\n"
     },
     {
@@ -312,6 +313,396 @@
       "name": "bitc: the config checks skipped entirely",
       "old": "    if check_config:   # decided here, not from bitc's stderr",
       "new": "    if False:"
+    },
+    {
+      "name": "queue: the slot try made blocking (the head blocks in flock on the slot, no polling)",
+      "old": "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            return fd\n",
+      "new": "            fcntl.flock(fd, fcntl.LOCK_EX)\n            return fd\n"
+    },
+    {
+      "name": "queue: the slot flock dropped (the head takes a slot without locking it, jobs overlap)",
+      "old": "            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            return fd\n",
+      "new": "            return fd\n"
+    },
+    {
+      "name": "queue: the slot descriptor not inherited by the runner",
+      "old": "        os.set_inheritable(held, True)\n",
+      "new": "        pass\n"
+    },
+    {
+      "name": "queue: O_NOFOLLOW dropped from the slot open",
+      "old": "        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)\n",
+      "new": "        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)\n"
+    },
+    {
+      "name": "queue: the regular-file check on the slot dropped",
+      "old": "        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():\n",
+      "new": "        if st.st_uid != os.getuid():\n"
+    },
+    {
+      "name": "queue: the test-flag guard on the CREWKIT_HEAVY_QUEUE seam dropped",
+      "old": "    if os.environ.get(TEST_FLAG) == \"1\" and os.environ.get(\"CREWKIT_HEAVY_QUEUE\"):\n",
+      "new": "    if os.environ.get(\"CREWKIT_HEAVY_QUEUE\"):\n"
+    },
+    {
+      "name": "queue: the SECS check loosened (zero accepted)",
+      "old": "    if not re.fullmatch(r\"0*[1-9][0-9]*\", text):   # plain decimal digits, not all zero\n",
+      "new": "    if not re.fullmatch(r\"[0-9]+\", text):\n"
+    },
+    {
+      "name": "queue: the absolute-runner check dropped",
+      "old": "    if len(args) < 2 or args[0] != \"--runner\" or not os.path.isabs(args[1]):\n",
+      "new": "    if len(args) < 2 or args[0] != \"--runner\":\n"
+    },
+    {
+      "name": "queue: the no-command check dropped",
+      "old": "    if len(rest) < 2:\n        return queue_say(64, f\"no command to run; {usage}\")\n",
+      "new": "    if False:\n        return queue_say(64, f\"no command to run; {usage}\")\n"
+    },
+    {
+      "name": "queue: exit 127 (runner cannot be run) changed to 75",
+      "old": "        return 127\n",
+      "new": "        return 75\n"
+    },
+    {
+      "name": "queue: exit 64 (usage) changed to 75",
+      "old": "        return queue_say(64, f\"--runner must be given, with an absolute path; {usage}\")\n",
+      "new": "        return queue_say(75, f\"--runner must be given, with an absolute path; {usage}\")\n"
+    },
+    {
+      "name": "queue: the default slot's home taken from HOME, not the password database",
+      "old": "    lock = configured or default_lock()\n",
+      "new": "    lock = configured or os.path.join(os.environ.get(\"HOME\", \"\"), \".local\", \"state\", \"crew\", \"heavy.lock\")\n"
+    },
+    {
+      "name": "queue: the heavy_lock setting's directory ignored",
+      "old": "    lock = configured or default_lock()\n",
+      "new": "    lock = default_lock()\n"
+    },
+    {
+      "name": "queue: a failed heavy_lock lookup falls back to the default (the `if err:` refusal dropped)",
+      "old": "    if err:\n        raise QueueError(err)\n",
+      "new": "    if False:\n        raise QueueError(err)\n"
+    },
+    {
+      "name": "queue: the no-home refusal dropped",
+      "old": "    if not lock:\n        raise QueueError(\"no home directory, so no place for the heavy slot\")\n",
+      "new": "    if False:\n        raise QueueError(\"no home directory, so no place for the heavy slot\")\n"
+    },
+    {
+      "name": "queue: the missing crew state directory refusal dropped",
+      "old": "    if not os.path.isdir(os.path.dirname(lock)):\n",
+      "new": "    if False:\n"
+    },
+    {
+      "name": "queue: the owner half of the slot's regular-file check dropped",
+      "old": "        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():\n",
+      "new": "        if not stat.S_ISREG(st.st_mode):\n"
+    },
+    {
+      "name": "queue: exit 64 for a bad SECS changed to 75",
+      "old": "        return queue_say(64, f\"SECS must be a positive whole number; {usage}\")\n",
+      "new": "        return queue_say(75, f\"SECS must be a positive whole number; {usage}\")\n"
+    },
+    {
+      "name": "queue: exit 64 for no command changed to 75",
+      "old": "        return queue_say(64, f\"no command to run; {usage}\")\n",
+      "new": "        return queue_say(75, f\"no command to run; {usage}\")\n"
+    },
+    {
+      "name": "queue: the slot-is-the-lock refusal by name dropped",
+      "old": "    if lock and os.path.abspath(path) == os.path.abspath(lock):\n",
+      "new": "    if False:\n"
+    },
+    {
+      "name": "queue: the guard-is-the-lock refusal by name dropped (the slot's stays)",
+      "old": "    if lock and os.path.abspath(path) == os.path.abspath(lock):\n",
+      "new": "    if what == \"slot\" and lock and os.path.abspath(path) == os.path.abspath(lock):\n"
+    },
+    {
+      "name": "queue: the guard-is-the-lock refusal by inode dropped (the slot's stays)",
+      "old": "    if lid == (st.st_dev, st.st_ino):\n",
+      "new": "    if what == \"slot\" and lid == (st.st_dev, st.st_ino):\n"
+    },
+    {
+      "name": "queue: the slot-is-the-lock refusal by inode dropped",
+      "old": "    if lid == (st.st_dev, st.st_ino):\n",
+      "new": "    if False:\n"
+    },
+    {
+      "name": "queue: exit 130 (interrupted while waiting) changed to 1",
+      "old": "        return queue_say(130, \"interrupted while waiting for the heavy slot\")\n",
+      "new": "        return queue_say(1, \"interrupted while waiting for the heavy slot\")\n"
+    },
+    {
+      "name": "queue: the run cap on SECS dropped (3601 and over wait for the slot)",
+      "old": "    if len(digits) > 4 or int(digits) > RUN_CAP_SECS:\n",
+      "new": "    if False:\n"
+    },
+    {
+      "name": "queue: the waiting line printed on every poll, not once (killed by the says-so-once test)",
+      "old": "        if not told:\n            told = True\n",
+      "new": "        if True:\n            told = True\n"
+    },
+    {
+      "name": "queue: the digit-count check on SECS dropped (killed by the 5000 nines subtest)",
+      "old": "    if len(digits) > 4 or int(digits) > RUN_CAP_SECS:\n",
+      "new": "    if int(digits) > RUN_CAP_SECS:\n"
+    },
+    {
+      "name": "queue: the leading-zero strip on SECS dropped (killed by the 5000 zeros then 60 subtest)",
+      "old": "    digits = text.lstrip(\"0\")\n",
+      "new": "    digits = text\n"
+    },
+    {
+      "name": "queue: the slot-is-the-lock check back on identity() (killed by the lock without read access test)",
+      "old": "        lid = stat_identity(lock)   # before the slots are opened: a lock that does not exist cannot match\n",
+      "new": "        lid = identity(lock)   # before the slots are opened: a lock that does not exist cannot match\n"
+    },
+    {
+      "name": "queue: the head-only check removed (any waiter tries the slots)",
+      "old": "        if head:\n",
+      "new": "        if True:\n"
+    },
+    {
+      "name": "queue: the shortcut (a slot tried before the head check, past a waiter ahead)",
+      "old": "    told = told_blocker = False\n    while True:\n",
+      "new": "    told = told_blocker = False\n    first = take_slot(slots)\n    if first is not None:\n        return first\n    while True:\n"
+    },
+    {
+      "name": "queue: the waiting line printed on an immediate admit too",
+      "old": "    told = told_blocker = False\n    while True:\n",
+      "new": "    told = told_blocker = False\n    print(f\"heavy_lock: waiting for the heavy slot ({shown})\", file=sys.stderr, flush=True)\n    while True:\n"
+    },
+    {
+      "name": "queue: the own ticket not removed on admit",
+      "old": "        drop_place(mine)   # the ticket is gone before the exec, so the next ticket is the head\n",
+      "new": "        pass\n"
+    },
+    {
+      "name": "queue: the own ticket not removed on Ctrl-C",
+      "old": "    except KeyboardInterrupt:\n",
+      "new": "    except KeyboardInterrupt:\n        mine.pop(\"ticket\", None)\n"
+    },
+    {
+      "name": "queue: the own ticket not removed when the queue refuses after the ticket is made (exit 75; killed by the slot lock that fails after the ticket exists test)",
+      "old": "    except QueueError as e:\n        return queue_say(75, str(e))\n    except KeyboardInterrupt:",
+      "new": "    except QueueError as e:\n        mine.pop(\"ticket\", None)\n        return queue_say(75, str(e))\n    except KeyboardInterrupt:"
+    },
+    {
+      "name": "queue: a dead ticket ahead treated as live (the line is not the head for a poll)",
+      "old": "        if state in (\"live\", \"unprobeable\") and not passed:\n",
+      "new": "        if state in (\"live\", \"unprobeable\", \"dead\") and not passed:\n"
+    },
+    {
+      "name": "queue: a dead ticket not removed",
+      "old": "            os.unlink(path)   # nobody holds it: its owner is gone\n",
+      "new": "            pass\n"
+    },
+    {
+      "name": "queue: an unprobeable ticket ahead skipped like a dead one",
+      "old": "        if state in (\"live\", \"unprobeable\") and not passed:\n",
+      "new": "        if state in (\"live\",) and not passed:\n"
+    },
+    {
+      "name": "queue: an unprobeable ticket removed like a dead one",
+      "old": "    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():\n        return \"unprobeable\"\n",
+      "new": "    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():\n        try:\n            os.unlink(path)\n        except OSError:\n            pass\n        return \"dead\"\n"
+    },
+    {
+      "name": "queue: the pid tie-break sorted as text, not as a number",
+      "old": "        return (number, len(pid), pid, name)",
+      "new": "        return (number, pid, name)"
+    },
+    {
+      "name": "queue: the number taken before the guard is held (the stamp read outside the guard)",
+      "old": "        fcntl.flock(guard, fcntl.LOCK_EX)\n        return publish_ticket(directory, guard, mine, lid, kind)\n",
+      "new": "        stamp = time.monotonic_ns()\n        fcntl.flock(guard, fcntl.LOCK_EX)\n        real = time.monotonic_ns\n        time.monotonic_ns = lambda: stamp\n        try:\n            return publish_ticket(directory, guard, mine, lid, kind)\n        finally:\n            time.monotonic_ns = real\n"
+    },
+    {
+      "name": "queue: the ticket number is the bare clock, not above the highest ticket (killed by the stopped clock test)",
+      "old": "max(time.monotonic_ns(), highest + 1)",
+      "new": "time.monotonic_ns()"
+    },
+    {
+      "name": "queue: the runner inherits every slot descriptor, not only the one it took (killed by the inherits-only-the-slot-it-took test; the close loop alone is covered by CLOEXEC)",
+      "old": "        for i, s in enumerate(slots):   # the runner inherits the one slot it took, and nothing else\n            if s != held:\n                os.close(s)\n                slots[i] = None\n",
+      "new": "        for i, s in enumerate(slots):\n            os.set_inheritable(s, True)\n"
+    },
+    {
+      "name": "queue: leftover temporary files not removed under the guard",
+      "old": "    remove_leftover_temps(directory, lid)\n",
+      "new": "    pass\n"
+    },
+    {
+      "name": "queue: a temporary file that is the heavy lock's own file removed",
+      "old": "            if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) != lid:\n",
+      "new": "            if stat.S_ISREG(st.st_mode):\n"
+    },
+    {
+      "name": "queue: a ticket that is the heavy lock's own file probed (and removed)",
+      "old": "    if (st.st_dev, st.st_ino) == lid:\n        return \"lock\"\n",
+      "new": ""
+    },
+    {
+      "name": "queue: a lost place not exit 75 (the own-ticket check dropped)",
+      "old": "        if not own_place_kept(directory, name, fd):\n",
+      "new": "        if False:\n"
+    },
+    {
+      "name": "queue: a replaced own ticket not noticed (only a missing one is a lost place)",
+      "old": "    return (named.st_dev, named.st_ino) == (own.st_dev, own.st_ino)\n",
+      "new": "    return True\n"
+    },
+    {
+      "name": "queue: the test-flag guard on the poll and slot-count settings dropped",
+      "old": "    if os.environ.get(TEST_FLAG) != \"1\":\n        return poll, count, None\n",
+      "new": "    if False:\n        return poll, count, None\n"
+    },
+    {
+      "name": "queue: the test-flag guard on CREWKIT_HEAVY_QUEUE_POLL dropped",
+      "old": "    if os.environ.get(TEST_FLAG) != \"1\":\n        return poll, count, None\n",
+      "new": "    if os.environ.get(TEST_FLAG) != \"1\":\n        raw = os.environ.get(\"CREWKIT_HEAVY_QUEUE_POLL\")\n        return (float(raw) if raw else poll), count, None\n"
+    },
+    {
+      "name": "queue: the test-flag guard on CREWKIT_HEAVY_QUEUE_SLOTS dropped",
+      "old": "    if os.environ.get(TEST_FLAG) != \"1\":\n        return poll, count, None\n",
+      "new": "    if os.environ.get(TEST_FLAG) != \"1\":\n        raw = os.environ.get(\"CREWKIT_HEAVY_QUEUE_SLOTS\")\n        return poll, (int(raw) if raw else count), None\n"
+    },
+    {
+      "name": "queue: stat_identity lets an OSError escape (a missing lock; kill depends on a test with the lock missing)",
+      "old": "        st = os.stat(path)\n    except OSError:\n",
+      "new": "        st = os.stat(path)\n    except ValueError:\n"
+    },
+    {
+      "name": "guard: the bitc state dir not looked at (killed by test_only_bitcs_state_dir_enforces_the_check)",
+      "old": "os.path.lexists(os.path.join(h, \".local\", \"state\", \"bitc\"))",
+      "new": "False"
+    },
+    {
+      "name": "guard: the bitc host file not looked at (killed by test_only_bitcs_host_file_enforces_the_check)",
+      "old": "os.path.lexists(os.path.join(h, \".config\", \"bitc\", \"bitc.toml\"))",
+      "new": "False"
+    },
+    {
+      "name": "guard: the bitc state dir looked at with isdir, not lexists (killed by test_anything_that_exists_at_either_path_counts_even_a_dangling_link)",
+      "old": "os.path.lexists(os.path.join(h, \".local\", \"state\", \"bitc\"))",
+      "new": "os.path.isdir(os.path.join(h, \".local\", \"state\", \"bitc\"))"
+    },
+    {
+      "name": "guard: the bitc host file looked at with exists, not lexists (killed by test_anything_that_exists_at_either_path_counts_even_a_dangling_link)",
+      "old": "os.path.lexists(os.path.join(h, \".config\", \"bitc\", \"bitc.toml\"))",
+      "new": "os.path.exists(os.path.join(h, \".config\", \"bitc\", \"bitc.toml\"))"
+    },
+    {
+      "name": "guard: a failed bitc check with none of the dirs passes as unguarded (killed by test_a_failed_bitc_check_with_none_of_the_dirs_is_a_refusal_with_the_reason)",
+      "old": "                if BITC_WHY:   # a bitc job",
+      "new": "                if False:   # a bitc job"
+    },
+    {
+      "name": "bitc: the short pool does not count (killed by test_a_short_pool_holder_passes_and_light_still_does_not)",
+      "old": "BITC_POOLS = (\"heavy\", \"gate\", \"bench\", \"short\")",
+      "new": "BITC_POOLS = (\"heavy\", \"gate\", \"bench\")"
+    },
+    {
+      "name": "cli: SIGCHLD not reset (killed by test_a_failed_settings_lookup_still_refuses_the_check_when_sigchld_is_ignored)",
+      "old": "    signal.signal(signal.SIGCHLD, signal.SIG_DFL)   # first: ",
+      "new": "    pass   # first: "
+    },
+    {
+      "name": "lane: the boundary 120 goes short (killed by test_the_lane_follows_the_declared_time_119_is_short_120_is_heavy_none_is_heavy)",
+      "old": "expect < SHORT_LANE_SECS",
+      "new": "expect <= SHORT_LANE_SECS"
+    },
+    {
+      "name": "lane: no --expect goes short (killed by test_the_lane_follows_the_declared_time_119_is_short_120_is_heavy_none_is_heavy)",
+      "old": "short = expect is not None and expect < SHORT_LANE_SECS",
+      "new": "short = expect is None or expect < SHORT_LANE_SECS"
+    },
+    {
+      "name": "lane: the cap not applied, SECS as given (killed by test_the_short_runner_gets_short_and_the_smaller_of_secs_and_120)",
+      "old": "str(min(secs, SHORT_LANE_SECS))",
+      "new": "str(secs)"
+    },
+    {
+      "name": "lane: the cap taken as --expect (killed by test_the_short_runner_gets_short_and_the_smaller_of_secs_and_120)",
+      "old": "str(min(secs, SHORT_LANE_SECS))",
+      "new": "str(min(expect, SHORT_LANE_SECS))"
+    },
+    {
+      "name": "lane: the word run used for a short job (killed by test_the_short_runner_gets_short_and_the_smaller_of_secs_and_120)",
+      "old": "[runner, \"short\", str(",
+      "new": "[runner, \"run\", str("
+    },
+    {
+      "name": "lane: the short lane uses the heavy slot (killed by test_the_lane_follows_the_declared_time_119_is_short_120_is_heavy_none_is_heavy)",
+      "old": "[path + \".short\"] if short else slot_paths(path, count)",
+      "new": "slot_paths(path, count)"
+    },
+    {
+      "name": "lane: the short lane's slot count follows the heavy count (killed by test_one_short_job_runs_beside_the_heavy_lane_whatever_the_slot_count)",
+      "old": "[path + \".short\"] if short",
+      "new": "slot_paths(path + \".short\", count) if short"
+    },
+    {
+      "name": "lane: a waiter looks at the tickets of both lanes (killed by test_a_live_heavy_ticket_does_not_hold_up_a_short_job)",
+      "old": "    for n in ticket_order(os.listdir(directory), kind):",
+      "new": "    for n in ticket_order(os.listdir(directory), \"t\") + ticket_order(os.listdir(directory), \"s\"):"
+    },
+    {
+      "name": "lane: the highest ticket number taken from the waiter's own lane only (killed by test_a_short_ticket_number_is_above_the_highest_ticket_of_both_lanes)",
+      "old": "m = TICKET_NAME.fullmatch(n) or SHORT_TICKET_NAME.fullmatch(n)",
+      "new": "m = LANES[kind].fullmatch(n)"
+    },
+    {
+      "name": "lane: the --expect range check dropped (killed by test_a_bad_expect_is_a_usage_error_before_any_ticket)",
+      "old": "        expect = parse_secs(rest[1])[0] if len(rest) > 1 else None\n",
+      "new": "        expect = int(rest[1]) if len(rest) > 1 and rest[1].isdigit() else None\n"
+    },
+    {
+      "name": "status: a dead ticket removed (killed by test_status_counts_what_runs_and_what_waits_and_changes_nothing)",
+      "old": "    return False   # nobody holds it: a dead ticket, left in place\n",
+      "new": "    os.unlink(path)\n    return False\n"
+    },
+    {
+      "name": "status: a dead ticket counted as waiting (killed by test_status_counts_what_runs_and_what_waits_and_changes_nothing)",
+      "old": "    return False   # nobody holds it: a dead ticket, left in place\n",
+      "new": "    return True\n"
+    },
+    {
+      "name": "status: a ticket that cannot be probed not counted (killed by test_status_counts_what_runs_and_what_waits_and_changes_nothing)",
+      "old": "    if fd is None:\n        return st == \"odd\"\n",
+      "new": "    if fd is None:\n        return False\n"
+    },
+    {
+      "name": "bitc pin: a malformed tag given as it is (killed by test_an_unreadable_or_malformed_pin_reads_as_unknown)",
+      "old": "return m.group(1) if m else \"unknown\"",
+      "new": "return m.group(1) if m else (tags[-1] if tags else \"unknown\")"
+    },
+    {
+      "name": "bitc pin: an unreadable pin file crashes (killed by test_an_unreadable_or_malformed_pin_reads_as_unknown)",
+      "old": "    except OSError:\n        return \"unknown\"\n",
+      "new": "    except OSError:\n        raise\n"
+    },
+    {
+      "name": "bitc advice: the pinned version left out (killed by test_a_missing_record_is_a_refusal_that_names_the_pinned_version)",
+      "old": "{pinned_bitc_version()}",
+      "new": "unknown"
+    },
+    {
+      "name": "bitc advice: not said that the installed one was not run (killed by test_a_missing_record_is_a_refusal_that_names_the_pinned_version)",
+      "old": "the installed one was not run ",
+      "new": ""
+    },
+    {
+      "name": "bitc advice: the downgrade refusal left out (killed by test_a_mismatching_record_is_a_refusal)",
+      "old": "\"the pin; install.sh refuses a downgrade unless --allow-downgrade is given\")",
+      "new": "\"the pin\")"
+    },
+    {
+      "name": "bitc advice: a mismatch gets none (killed by test_a_mismatching_record_is_a_refusal)",
+      "old": "does not match install.sh's record; {reinstall_advice()}\"",
+      "new": "does not match install.sh's record\""
     }
   ]
 }

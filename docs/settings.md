@@ -30,7 +30,7 @@ A few keys describe your machine rather than a project, and are **user-only**: t
 only from `~/.claude/crewkit.md` (layer 4), never from the environment or a project's
 `.claude/crewkit.md` or `.claude/crewkit.local.md`, so a repository or a lane's worktree can't
 widen, shrink or redirect them. `lib/settings.sh` declares them in a third list,
-`CREW_USER_ONLY` (today `nodes.*`, `registry.*`, `limits.*`, `push_gate.*` and `owner_api.*`); `crew_keys`
+`CREW_USER_ONLY` (today `nodes.*`, `registry.*`, `limits.*`, `push_gate.*`, `owner_api.*`, `crewline.*`, `staterow.*`, `wake.*`, `checkin.*`, `net.*`, `fileroute.*`, `hands.*` and `tokens.*`); `crew_keys`
 lists them only from the user file too, and the lint fails unless every entry is also file-only
 and names a documented key.
 
@@ -211,6 +211,10 @@ them gates a merge.
 | `nodes.idle_statuses` | `idle,done` | pane-ask | Comma- or space-separated herdr `agent_status` values that mean ready. Anything else (`working`, `blocked`, `unknown`) is busy; `blocked` is refused without waiting. |
 | `nodes.read_lines` | `80` | pane-ask | Lines `--read` prints. `--lines` overrides it. |
 | `nodes.scan_lines` | `1000` | pane-ask | Lines read back after a reply to find the sent message. `--lines` overrides it. |
+| `net.coordinator` | none | crewkit doctor | The tailnet's coordinator: `headscale` or `tailscale`. Unset: `crewkit doctor` reports the tailnet as not configured and checks nothing else about it. User file only. |
+| `net.mode` | `userspace` | crewkit doctor, net join | How this node's tailscale client joins. `userspace`: a crewkit-run tailscaled with userspace networking and no TUN device. `system`: the system's own tailscaled, with a TUN device. `container`: a tailscaled in a sidecar container, with no TUN device. Anything else is a doctor FAIL. User file only. |
+| `net.socket` | userspace: `~/.local/state/crewkit/tailnet/tailscaled.sock`; container: not used | crewkit doctor | The client's tailscaled socket, passed as `--socket` in `userspace` mode (`system` uses the client's default socket; `container` mode ignores it, the client is the node stack's sidecar). An absolute path, or one starting with `~/` for the home directory; anything else is a doctor FAIL (not checked in `container` mode). Never printed by the doctor or net client; `net client` does not read it and always writes the default path. User file only. |
+| `net.login_server` | none | crewkit net join | The coordinator's `https://` URL (host and optional port and path; no userinfo, no query) that `crewkit net join` passes to `tailscale up --login-server`. Unset or any other form: join exits 78. User file only. |
 
 ### Registry
 
@@ -254,11 +258,30 @@ one line naming the key and exit 78 (the token is never printed).
 | `owner_api.token_file` | none (required with the url) | crewkit | Absolute path (or `~/`) of the file holding the read-only bearer token: a file of yours, not empty, mode `0600` (any group or world permission bit is exit 78). The token goes only in the `Authorization` header to the url's host, never in an argument. |
 | `owner_api.walled` | none | crewkit | Codenames separated by commas (no spaces) of the clients whose effective level for this token is counts: the lower of the server's level for the client and the token's ceiling. They show `unknown` blocked, because the server has no item rows for them and `0` would be a guess. A name that no client has changes nothing. |
 
+### Token counts
+
+`crewkit tokens` reads these. They describe the machine, so every `tokens.*` key is user-only.
+A list is comma-separated; a title matches whole, or by prefix when it ends in `*`, without
+regard to case. A session's title is its last custom title, else its agent name, else the first
+eight characters of its id, and its subagents count with it.
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `tokens.projects_dir` | `~/.claude/projects` | crewkit | The transcripts folder: absolute, or starting with `~/`. |
+| `tokens.window_hours` | `1` | crewkit | The window when `--hours` is not given, 1 to 8760. |
+| `tokens.exclude_titles` | none | crewkit | Titles of sessions to leave out. |
+| `tokens.exclude_sessions` | none | crewkit | Session id prefixes to leave out. |
+| `tokens.exclude_projects` | none | crewkit | Project folder names to leave out. |
+
 ### Heavy lock
 
 `heavy_lock` is user-only: read only from `~/.claude/crewkit.md`, so no repository, worktree or
 environment can point the heavy-lock check (`tools/heavy_lock.py`) at a different lock. It moves
-the lock; it can't switch the check off, which holds while `~/.local/state/crew` exists.
+the lock; it can't switch the check off, which holds while `~/.local/state/crew` exists or where
+bitc keeps slots for the user (`~/.local/state/bitc` or `~/.config/bitc/bitc.toml` exists). No
+environment variable (`BITC_DIR`, `BITC_CONFIG`, `BITC`, `HOME`, `XDG_*`, `CI`, `GITHUB_ACTIONS`)
+turns the check off. Where none of those exists the check passes as unguarded, unless the run
+carries a `BITC_JOB` whose bitc check failed: then it is refused with the bitc reason.
 
 | Key | Default | Used by | Meaning |
 |---|---|---|---|
@@ -275,6 +298,130 @@ upper and lower case included.
 | Key | Default | Used by | Meaning |
 |---|---|---|---|
 | `watch.trusted_authors` | none | crewkit | GitHub logins, separated by spaces or commas, whose free text `crewkit watchline` may pass on, and the only ones: an author association never grants a text ([crewkit.md](crewkit.md#the-content-free-watcher)). |
+
+### Crewline
+
+`crewkit crewline` checks and counts the lines of crew outbox files. Every `crewline.*` key is
+user-only, like `nodes.*`: it is read only from `~/.claude/crewkit.md`, so no repository,
+worktree or environment can point the verb at another file or move the share target. None of
+them gates a merge. A bad value is exit 78 naming the key, and the value is never printed.
+
+`switch` records the outbox's path with its offset and time. If `crewline.outboxes` later points
+that name at another file, `append`, `scan` and `share` refuse with exit 65 and write nothing; two
+names on one path are exit 78, as a duplicate name is. A damaged state file is exit 1, and so is a
+state file or directory that cannot be read (the crewkit state directory above the crewline one
+included), and so is a dangling symlink in place of a state file; no path is printed. An outbox
+that cannot be read is exit 65, with no path printed. Paths are compared as written:
+`~/out/a.log` and `~/out//a.log` are different files to crewline.
+`share --record` counts lines per day of the run, so it is meant to run once a day, from a
+schedule. Its cursor holds the name, the offset and the path the offset belongs to, and it
+refuses a name that now points at another path (exit 65, before anything is counted or written).
+To move an outbox to another file, give it a new name in `crewline.outboxes`: the old name's
+records stay, and a repointed name is refused with 65. To move back, give the outbox a new name
+again. `switch` on a repointed name that is already switched prints "already switched" and exits 0;
+the next `append` is 65. If the outbox is shorter than the cursor, `share --record` prints
+`shrank; cursor kept` and exits 0, on every run, until the file grows past the cursor. If the cursor is inside the file but not at a line start,
+it prints `cursor not at a line start; cursor kept`, counts nothing and exits 0, on every run,
+until the cursor is fixed by hand. A crash
+between writing the share row and moving the cursor can count those lines twice. `append` is safe only when every writer of that outbox uses it: its symlink check and its
+write are separate steps, and a writer that does not take the crewline lock can interleave with it.
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `crewline.outboxes` | none | `crewkit crewline` | The outbox files, as `name=path` pairs separated by spaces or commas (so a path holds neither). A name is a lowercase letter, then lowercase letters, digits and `-`, 40 characters at most; a path is absolute or starts with `~/`. Each file must be a regular file and not a symlink (exit 65 otherwise). The order is the order of `share`. |
+| `crewline.id_prefix` | none | `crewkit crewline` | A prefix that marks an id relayed from another host: with `ab`, an `ob-` or `th-` id may also be written `ab:ob-12`. 1 to 8 lowercase letters (exit 78 otherwise); unset, no prefix is taken. |
+| `crewline.share_target` | `95` | `crewkit crewline share` | The percent of a day's non-blank lines that must be strict for the day to count: a whole number, 1 to 100. |
+| `crewline.share_days` | `7` | `crewkit crewline share` | The run of qualifying days that makes an outbox ready: a whole number, 1 to 30. |
+
+### Wake
+
+`crewkit wake` ([crewkit.md](crewkit.md#the-bus-waker)) follows the crew bus for the sessions of
+this host's herdr server and prompts their panes when news comes in. Every `wake.*` key is
+user-only, like `nodes.*`: read only from `~/.claude/crewkit.md`, so no repository, worktree or
+environment can point the waker at other panes, another map or another token. None of them gates
+a merge. A bad value is exit 78 naming the key.
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `wake.map` | `~/.config/crewkit/wake.map` | `crewkit wake` | The map from bus session to pane: one `<bus-session> <claude-session-id or -> <herdr-agent-name or ->` line each. The session id is matched first (herdr's `agent_session`, kept across restarts); the name is the fallback. An absolute path or `~/...`. |
+| `wake.env` | `~/.config/crewkit/wake.env` | `crewkit wake` | `YH_BUS_URL=` and `YH_BUS_TOKEN=` lines and nothing else; a regular file you own, mode 600 or 400, else exit 78. The values go to yo-human's environment only and are never printed. |
+| `wake.yo_human` | `yo-human` | `crewkit wake` | The yo-human binary (one with `inbox --hosted`): an absolute path, or a command name looked up on `PATH`. A service's `PATH` is short, so give an absolute path there. |
+| `wake.alert_from` | none | `crewkit wake` | The bus session the missing-pane and blocked-pane alerts are written as. Alerts are sent only when `wake.alert_from`, `wake.alert_prefix` and `wake.alert_to` are all set. |
+| `wake.alert_prefix` | none | `crewkit wake` | `wake.alert_from`'s id prefix (1 to 8 lowercase letters). Alert ids are `<prefix>-900001` and up, kept apart from the session's own low ids. |
+| `wake.alert_to` | none | `crewkit wake` | The bus session told when a mapped session has had no pane for `wake.missing_minutes`, or its pane has been held by a dialog for `wake.blocked_minutes`. |
+| `wake.missing_minutes` | `10` | `crewkit wake` | Minutes a session with pending news may have no live pane before the one alert: a whole number, 1 to 9999. |
+| `wake.blocked_minutes` | `15` | `crewkit wake` | Minutes a mapped session's pane may be held by a dialog before an alert, repeated at most hourly while it lasts: a whole number, 1 to 9999. |
+| `wake.checkin_dir` | `${XDG_STATE_HOME:-~/.local/state}/crewkit/checkin` | `crewkit wake` | The directory of the crew-checkin hook's stamps (one file per Claude session id) this host's waker reads to find a stalled session. An absolute path or `~/...`; never another host's. |
+| `wake.stall_gap_minutes` | `60` | `crewkit wake` | Minutes a session may stay overdue after it was typed the `checkin due:` line (or, a working pane never typed, after it was first seen overdue) before the alert to `wake.alert_to` (when the alert settings are set), repeated at most hourly: a whole number, 1 to 9999. One prompt per stall; after the gap, the alert (if alert settings are set). A working pane past its `next_by` is not prompted, but this alert still fires, worded as not woken; when an open news notice held the prompt back, it says so instead. |
+| `wake.resume` | `on` | `crewkit wake` | `on` or `off`. When `on`, a session mapped with a Claude session id that has no live agent is resumed (`herdr agent start <name> --kind claude --pane <pane> -- --resume <id>`) in the pane it was last seen in, only when herdr restored that pane (a new terminal under the same pane id), it is a shell in the same directory, and it is still so on a second look 30 seconds or more later (herdr resumes agents on restore itself by default; this is the fallback). Never typed twice into one terminal: a Claude that exits in its own terminal, or an attempt that may have typed, is not resumed there again; a restored shell where a program runs (herdr's `agent_pane_busy`) is in use, and the restore is used up; only a refusal that typed nothing and says nothing about the pane is retried, every 10 minutes for an hour after the restore at most. It never opens a pane and never starts an agent in a pane another agent holds. Anything else is exit 78. |
+| `wake.listen` | `off` | `crewkit bus listen`, `crewkit wake` | `on` or `off`. When `on` (Linux only), the SessionStart hook's `crewkit bus listen start --session-id ID` starts one detached listener per Claude process, which delivers a notice the waker hands it to that process's own messaging socket; and the waker offers a due batch of news to the session's listener instead of typing it, typing only when no listener qualifies, the pane is not idle or done, the offer fails, or the notice shows no sign of being taken up. Off (the default), the waker never looks at a listener and types as it always did. For `start`, anything other than `on` is off: it exits 0 and starts nothing, so a hook never fails. For the waker, any other value is exit 78. |
+| `wake.listen_versions` | `2.1.346` | `crewkit wake` | The Claude Code versions whose sockets the waker will offer a notice to: version names (as in `.../claude/versions/<v>`) separated by spaces or commas. A listener of another version never qualifies, so its session is typed to. Add a version only after the scratch demo has passed on it. An empty or malformed list is exit 78. |
+
+### Check-in
+
+The [crew-checkin](../plugins/crew-checkin/README.md) plugin's hook reminds a crew session when
+its hourly check-in to its lead is due. Every `checkin.*` key is user-only, like `nodes.*`: read
+only from `~/.claude/crewkit.md`, so no repository, worktree or environment can silence or
+redirect the reminder. None of them gates a merge. A bad value falls back to the default (a hook
+never fails a call).
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `checkin.minutes` | `55` | crew-checkin hook | How old the last check-in (or, with none yet, the session's first accepted bus send) may get before the reminder: a whole number, 1 to 1440. |
+| `checkin.idle_minutes` | `240` | crew-checkin hook | How far ahead a check-in that holds the word `idle` sets the session's `next_by`, so a declared-idle session is not chased hourly: a whole number, 1 to 1440. |
+| `checkin.prefix` | `checkin:` | crew-checkin hook | An accepted bus send whose body starts with this text is a check-in. |
+| `checkin.send_tools` | `mcp__*yo-human-bus__send` | crew-checkin hook | The MCP tools that send on the bus, as names or globs (letters, digits, `_`, `-` and `*`), space-separated: what your bus's MCP server is registered as. A Bash call of `yo-human send --hosted` always counts. |
+| `checkin.to` | none | crew-checkin hook | The lead's bus name, named in the reminder's text (letters, digits, `.`, `_` and `-`); unset, the text says "your lead". |
+
+### Staterow
+
+`crewkit staterow` checks crew state rows and reports the rows that wait on the owner. Every
+`staterow.*` key is user-only, like `nodes.*`: it is read only from `~/.claude/crewkit.md`, so no
+repository, worktree or environment can change whose rows are exempt. None of them gates a merge. A
+bad value is exit 78 naming the key, and the value is never printed. `check` reads only
+`staterow.human`; `staterow.wait_hours` is read by `waits` only. `waits --record` keeps its stamps in
+`<state_dir>/staterow/first-seen.tsv` (directory mode 700, file mode 600); a first-seen path that exists
+and is not a regular file (a directory, a symlink) is exit 1 and nothing is moved into it. `--record`
+takes no lock: the last writer wins, so run it from one schedule. The state file PATH must be absolute
+(exit 64 otherwise, before any setting is read), and a NUL byte in it is exit 65.
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `staterow.human` | none | `crewkit staterow` | The owner's name: a letter, then letters, digits and `-`, 40 characters at most. A row owned by the name, naming it as a whole word in the status, or saying in its next text that the name runs, reruns, types, says, decides or stores something is exempt from `check`, and `waits` lists the rows that wait on it. Unset or empty: `check` has no exemption and `waits` is exit 78. |
+| `staterow.wait_hours` | `48` | `crewkit staterow waits` | A row is listed once it has waited more than this many whole hours: an integer from 1 to 720. Empty is the default. |
+
+### Fileroute
+
+`crewkit fileroute` ([crewkit.md](crewkit.md#fileroute)) records owner approvals that a relay
+passed on. `fileroute.relays` is user-only, like `nodes.*`: it is read only from
+`~/.claude/crewkit.md`, so no repository, worktree or environment can add a relay. It does not gate
+a merge. An entry that is not a plain session name is exit 78 naming the key, and the entry is never
+printed.
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `fileroute.relays` | none | `crewkit fileroute add` | The sessions that may relay an owner approval, separated by spaces or commas, for example `fileroute.relays: lead, coordinator`. Each is a letter or digit, then letters, digits, `.`, `_`, `:` and `-`, 80 characters at most. Unset or empty, every `add` is refused (65). |
+
+### Hands
+
+`crewkit hands` ([crewkit.md](crewkit.md#hands)) checks the running agent processes under one
+folder and starts new ones restricted. Every `hands.*` key is user-only, like `nodes.*`, so a
+worktree cannot loosen the restrictions on the session working in it. The values of `hands.env.<name>`
+and `hands.flag.<name>` are never printed, but they are given to herdr as arguments, which other
+users of the host can read: put no secret in them.
+
+| Key | Default | Used by | Meaning |
+|---|---|---|---|
+| `hands.root` | none (required) | `crewkit hands` | The folder whose processes are hands: it and everything below it. An absolute path, or `~/`. |
+| `hands.flag.<name>` | none | `crewkit hands` | A flag every hand needs, without its `--`. The value is what `start` gives it; empty for a flag that takes none. `check` looks for the flag, not its value. |
+| `hands.env.<name>` | none | `crewkit hands` | A variable every hand needs, with this value. At least one `hands.flag.<name>` or `hands.env.<name>` must be set. |
+| `hands.forbidden_env` | none | `crewkit hands check` | Variables no hand may have, added to `GH_TOKEN` and `GITHUB_TOKEN`, which are always forbidden. Separated by spaces or commas. |
+| `hands.empty_dirs` | none | `crewkit hands` | Folders that must exist and be empty, such as an empty `GH_CONFIG_DIR`. Separated by spaces or commas. |
+| `hands.process_names` | `claude` | `crewkit hands` | A process is a hand when its name, or the file name of its first argument, is one of these. |
+| `hands.workspace` | none (required by `start`) | `crewkit hands start` | The herdr workspace for the new tab. |
+| `hands.kind` | `claude` | `crewkit hands start` | The herdr agent kind. |
+| `hands.models` | none (any) | `crewkit hands start` | The models `start` accepts. |
+| `hands.start_wait_seconds` | `30` | `crewkit hands start` | How long `start` waits to see the new process. |
 
 ### Owner send
 
@@ -305,10 +452,16 @@ denylist, a different gitleaks or a different log. A leading `~/` is your home.
 |---|---|---|---|
 | `push_gate.denylist` | `~/.config/crewkit/denylist.txt` | push gate | The private denylist: one case-insensitive extended regex per line; `#` lines and blank lines are ignored. Missing, empty or invalid blocks every push to a gated remote. The same file as the scrub's default. |
 | `push_gate.exempt` | `~/.config/crewkit/push-gate-exempt` | push gate | Push URLs that skip checks: a regex line skips the denylist (gitleaks still runs); `skip-all <regex>` skips every check. Missing means nothing is exempt. Anchor each pattern (`^https://github\.com/owner/`): it matches the whole URL. `--doctor` reports its counts and fingerprint. |
+| `push_gate.vendored` | `~/.config/crewkit/push-gate-vendored` | push gate | The owner's pins for vendored public test vectors: one `<dir> <sha256> <url-regex>` line each (`#` lines and blank lines ignored). A file the directory's `SOURCE` lists is left out of the gitleaks scans, for matching push URLs, only when its bytes match the listed sha256 in that commit and `SOURCE` has the pinned sha256. The denylist still reads those files. Missing relaxes nothing; unreadable or an invalid line refuses every push to a gated remote and fails `--doctor`. Formats: [push-gate.md](push-gate.md#vendored-public-test-vectors). |
 | `push_gate.gitleaks` | `~/.local/share/crewkit/gitleaks/gitleaks` | push gate | The gitleaks binary. It must match the sha256 that `install.sh --only gitleaks` recorded beside it (`<path>.sha256`), and the copy of it the gate recorded at `push-gate.sh install`, or every push is refused: after a new gitleaks, run `install` again. |
 | `push_gate.log` | `~/.local/state/crewkit/push-gate.log` | push gate | One line per push: time, PASS/BLOCKED/SKIP, repository, URL. A log failure never blocks. |
 | `push_gate.root` | none | push gate `--doctor` | The directory whose repositories (up to 4 levels down) `--doctor` checks for a `core.hooksPath` (as git reads it in each checkout) that isn't the gate and lacks the shim. Unset is a FAIL. |
 | `push_gate.notify_command` | none | push gate `doctor-watch` | The command for the scheduled doctor's pointer (`push-gate: 1 FAIL: repo:~/code/x`), its last argument; sent only when the set of FAIL checks changes. A failed notify isn't recorded, so the next run sends it again. Unset: the pointer goes to the schedule's log. Use the owner's notice path (not a page). |
+
+Two files of the push gate's tools are read from `~/.config/crewkit` under the passwd home and are
+not settings (no key moves them): `gh-target-board` (the `gh` target hook) and
+`run-approved-packet-ledger` (the packet runner). See
+[push-gate.md](push-gate.md#the-board-file-and-the-ledger-file).
 
 ### Timing
 
@@ -316,5 +469,5 @@ denylist, a different gitleaks or a different log. A leading `~/` is your home.
 |---|---|---|---|
 | `poll_seconds` | `60` | landers | Seconds between CI polls. |
 | `poll_max` | `90` | landers | Polls before giving up (exit 75, try again later). |
-| `lock_wait_seconds` | `3600` | landers; `crewkit` verbs (default `30`) | How long to wait for a lock: the landing lock, or a `crewkit` lock under `state_dir` (then exit 75). A lock whose holder has died is taken over at once. One key serves both: a value set for landing (default 3600) also applies to `crewkit` verbs. |
+| `lock_wait_seconds` | `3600` | landers; `crewkit` verbs (default `30`) | How long to wait for a lock: the landing lock, or a `crewkit` lock under `state_dir` (then exit 75). A `crewkit` lock is an `flock`, which the kernel releases when its holder dies ([how those locks work](campaign-state.md#crewkits-own-locks)). One key serves both: a value set for landing (default 3600) also applies to `crewkit` verbs. |
 | `stale_seconds` | `7200` | land-batch | Age after which leftover batch branches are swept. |

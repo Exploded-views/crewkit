@@ -3,15 +3,21 @@
 #
 # Each mutant below breaks one safety line. The bats suite must fail on every one ("killed").
 # A mutant the suite still passes ("survived") means a key line has no test that guards it.
+# A mutant named "downgrade: ..." meets the one test it names first, then the downgrade tests, since they come
+# last in the suite and are the ones that catch it; only when they all pass does it meet the full suite.
 # Exit 0 = all killed, 1 = a mutant survived or didn't apply.
 set -euo pipefail
 # A mutation run is a heavy job: refuse without the heavy lock (tools/heavy_lock.py).
 python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heavy_lock.py" tools/mutate.sh || exit 1
+# Every suite run is confined (tools/signal_scope.py: it can signal only itself and what it starts),
+# and there is no way to run unconfined. Refuse now where that can't be set, before anything else.
+scope="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/signal_scope.py"
+python3 -I "$scope" --check || exit 1
 root=$(git rev-parse --show-toplevel)
 src="$root/install.sh"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-# name@@exact text in install.sh@@replacement
+# name@@exact text in install.sh@@replacement, and for a downgrade mutant @@the name of the test that kills it
 # shellcheck disable=SC2016  # the mutants are literal code, not expansions
 mutants=(
   'sha256 compare always passes@@[[ $got == "$2" ]] ||@@true ||'
@@ -121,20 +127,124 @@ fi'
   'cli: Homebrew bash never offered@@    if bash44_ok "$hv"; then@@    if false; then'
   'cli: a too-old Homebrew bash is offered@@    if bash44_ok "$hv"; then@@    if [[ -n $hv ]]; then'
   'cli: old-bash message drops brew install bash@@On macOS: brew install bash, and put it first on PATH, then@@On macOS: get a newer bash, and put it first on PATH, then'
+  'downgrade: a newer installed tool is replaced@@  if version_newer "$installed" "$against"; then@@  if false; then@@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: an unreadable version is replaced@@((allow_downgrade)) || die "the installed $tool version@@true || die "the installed $tool version@@downgrade, bitc: an unreadable version is refused; --allow-downgrade replaces it'
+  'downgrade: --allow-downgrade ignored@@--allow-downgrade) allow_downgrade=1 ;;@@--allow-downgrade) : ;;@@downgrade, bitc: --allow-downgrade replaces a newer one and says so in one line'
+  'downgrade: allowed without the flag@@allow_downgrade=0@@allow_downgrade=1@@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: --yes alone lets a newer one through@@((allow_downgrade)) || die "the installed $tool is@@((allow_downgrade || yes)) || die "the installed $tool is@@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: bitc not checked@@  guard_downgrade bitc @@  : guard_downgrade bitc @@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: gitleaks not checked@@  guard_downgrade gitleaks @@  : guard_downgrade gitleaks @@downgrade, gitleaks: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: memsync not checked@@  guard_downgrade memsync @@  : guard_downgrade memsync @@downgrade, memsync: a newer installed one is refused before its bootstrap; nothing downloaded'
+  'downgrade: herdr not checked@@  guard_downgrade herdr @@  : guard_downgrade herdr @@downgrade, herdr: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: rtk not checked@@  guard_downgrade rtk @@  : guard_downgrade rtk @@downgrade, rtk: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: checked only after the download@@  guard_downgrade bitc "$bin/bitc" "${pin_tag#v}" "${pin_tag#v}" '"'"'"release":true'"'"' "\"version\":\"$version_re\"" version --json
+  ((yes)) || return 0
+  workdir
+  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"@@  ((yes)) || return 0
+  workdir
+  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
+  guard_downgrade bitc "$bin/bitc" "${pin_tag#v}" "${pin_tag#v}" '"'"'"release":true'"'"' "\"version\":\"$version_re\"" version --json@@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
+  'downgrade: not checked in a dry run@@  [[ -e $bin || -L $bin ]] || return 0@@  ((yes)) || return 0
+  [[ -e $bin || -L $bin ]] || return 0@@downgrade, bitc: the dry run prints the plan line and the refusal, and exits 1'
+  'downgrade: a dangling link counts as nothing installed@@  [[ -e $bin || -L $bin ]] || return 0@@  [[ -e $bin ]] || return 0@@downgrade: a dangling link or a non-executable file is unreadable, for each of the five'
+  'downgrade: bitc release flag not required@@"${pin_tag#v}" '"'"'"release":true'"'"' @@"${pin_tag#v}" '"'"''"'"' @@downgrade: a bitc with release false is unreadable, whatever its version'
+  'downgrade: a failed version command is believed@@  wait "$pid" || rc=$?@@  wait "$pid" || true@@downgrade: a failing version command or odd output is unreadable'
+  'downgrade: no time limit@@limit=50 nap=0.1@@limit=100000 nap=0.1@@downgrade: a version command that hangs is unreadable and is killed'
+  'downgrade: a hung command is not killed@@kill -KILL "$pid" || true@@:@@downgrade: a version command that hangs is unreadable and is killed'
+  'downgrade: a hung command only gets TERM@@kill -KILL "$pid"@@kill -TERM "$pid"@@downgrade: a hanging version command that ignores TERM is killed too'
+  'downgrade: versions compared as text@@  if ((${#a} > ${#b})); then order=1
+  elif ((${#a} < ${#b})); then order=-1@@  if false; then order=1
+  elif false; then order=-1@@downgrade: versions are ordered by semver precedence, without overflow'
+  'downgrade: leading zeros not dropped@@  a=${a#"${a%%[!0]*}"}@@  :@@downgrade: an older installed tool is replaced, for each of the five'
+  'downgrade: a release is not above its pre-release@@  [[ -n $ap ]] || return 0@@  [[ -n $ap ]] || return 1@@downgrade: versions are ordered by semver precedence, without overflow'
+  'downgrade: more pre-release fields not higher@@    [[ -n $bp ]] || return 0@@    [[ -n $bp ]] || return 1@@downgrade: versions are ordered by semver precedence, without overflow'
+  'downgrade: a numeric identifier above an alphanumeric one@@elif [[ $x =~ ^[0-9]+$ ]]; then order=-1@@elif [[ $x =~ ^[0-9]+$ ]]; then order=1@@downgrade: versions are ordered by semver precedence, without overflow'
+  'downgrade: herdr build line missing after the download@@if ((unknown_build)) && ! cmp -s "$tmp/herdr/herdr" "$bin/herdr"; then@@if false; then@@downgrade, herdr: an equal base version with a different file installs, saying the build can'"'"'t be compared'
+  'downgrade: herdr build line for an identical file@@if ((unknown_build)) && ! cmp -s "$tmp/herdr/herdr" "$bin/herdr"; then@@if ((unknown_build)); then@@downgrade, herdr: an identical file gets no build-number line'
+  'downgrade: herdr build line missing in a dry run@@if ((!yes && unknown_build)); then@@if false; then@@downgrade, herdr: a dry run can'"'"'t compare files, so an equal base version gets the line'
+  'downgrade: an installed pre-release compared with the base@@if [[ $installed == *-* ]]; then against=$pin; else against=$base; fi@@against=$base@@downgrade, herdr: a pre-release is compared with the tag, a bare version with the base'
+  'downgrade: a bare version compared with the tag@@if [[ $installed == *-* ]]; then against=$pin; else against=$base; fi@@against=$pin@@downgrade, herdr: an equal base version with a different file installs, saying the build can'"'"'t be compared'
+  'downgrade: the herdr base keeps the pre-release part@@base=${pin_version:-${base%%-*}}@@base=${pin_version:-$base}@@downgrade, herdr: a pre-release is compared with the tag, a bare version with the base'
+  'downgrade: HERDR_VERSION not the herdr base@@base=${pin_version:-${base%%-*}}@@base=${base%%-*}@@downgrade, herdr: a pre-release is compared with the tag, a bare version with the base'
+  'downgrade: a build is never unknown@@unknown_build=1@@:@@downgrade, herdr: an equal base version with a different file installs, saying the build can'"'"'t be compared'
+  'downgrade: a build unknown under a tag with no pre-release@@$installed == "$base" && $pin == *-* ]]@@$installed == "$base" ]]@@downgrade, herdr: no build-number line for an older base, or without HERDR_VERSION'
+  'downgrade: the directory check dropped@@[[ ! -d $bin ]] || die@@true || die@@downgrade: a directory, or a link to one, is refused for each of the five, with --allow-downgrade too'
+  'downgrade: --allow-downgrade lets a directory through@@[[ ! -d $bin ]] || die@@[[ ! -d $bin ]] || ((allow_downgrade)) || die@@downgrade: a directory, or a link to one, is refused for each of the five, with --allow-downgrade too'
+  'downgrade: the version command not killed on exit@@kill -KILL "$version_pid" || true@@:@@downgrade: a TERM to the installer while it asks a version kills that command too'
+  'downgrade: the version command pid not recorded@@version_pid=$pid@@:@@downgrade: a TERM to the installer while it asks a version kills that command too'
+  'downgrade: the sleep fallback dropped@@else nap=1 limit=5@@else polls=$((polls + 1))@@downgrade: where sleep takes no fractions, a tool that needs a while is still read'
+  'downgrade: no limit where sleep takes no fractions@@nap=1 limit=5@@nap=1 limit=100000@@downgrade: where sleep takes no fractions, a hanging version command is still limited and killed'
 )
 
 
 # The suite is tests/install.bats, the one that runs install.sh (the whole bats run takes
 # minutes per mutant). --abort stops a killed mutant at its first failing test.
 bats=$("$root/tools/get-bats.sh")
-suite() { "$bats" --abort "$root/tests/install.bats" >/dev/null 2>&1; }
+# The launcher's exit 97 means "not contained, the suite did not run", and its 126 and 127 (or bash's
+# own, python3 missing) mean the suite could not be started: each stops the script with an error. None
+# is ever a kill (a baseline or a mutant that "failed" for that reason proves nothing).
+# suite [BATS ARG...], suite_run [BATS ARG...]: the TAP output is in $tmp/suite.out.
+suite() { python3 -I "$scope" -- "$bats" --abort --formatter tap "$@" "$root/tests/install.bats" >"$tmp/suite.out" 2>"$tmp/suite.err"; }
+suite_run() {
+  suite_rc=0
+  suite "$@" || suite_rc=$?
+  if ((suite_rc == 97)); then
+    echo "mutate: the suite was not contained (exit 97 from signal_scope.py), so nothing ran: $(tail -n 1 "$tmp/suite.err")" >&2
+    exit 1
+  elif ((suite_rc == 126 || suite_rc == 127)); then
+    echo "mutate: the suite could not be started (exit $suite_rc: not executable or not found), so nothing ran: $(tail -n 1 "$tmp/suite.err")" >&2
+    exit 1
+  fi
+}
+
+first=(--filter '^downgrade')   # the first set: the tests a downgrade mutant meets first
+
+# first_set NAME BATS_ARG...: run only the tests the arguments pick on the mutant; succeed when one of them
+# failed (a kill). When all passed, fail, and the caller goes on to more tests. No test run, or a failed run without a failing test (a
+# filter that matches nothing, a crash), proves nothing: stop with an error.
+first_set() {
+  local mutant=$1; shift
+  INSTALL_SH="$tmp/install.sh" suite_run "$@"
+  if ((suite_rc != 0)) && grep -q '^not ok ' "$tmp/suite.out"; then return 0; fi
+  if ((suite_rc == 0)) && grep -q '^ok ' "$tmp/suite.out"; then return 1; fi
+  echo "mutate: the downgrade tests, run first for '$mutant', exited $suite_rc without a passing or a failing result: that proves nothing" >&2
+  exit 1
+}
+
+# only TEST: a filter that matches the test of exactly this name.
+# shellcheck disable=SC2001  # a class of characters, each kept behind a backslash
+only() { printf '^%s$' "$(sed 's/[][\.*^$+?(){}|]/\\&/g' <<<"$1")"; }
+
+# named_test NAME TEST: the test a mutant names must be there and pass alone on the unmutated install.sh, for the
+# same reason as the first set below; else stop with an error. Once per test. A name that is wrong in any other way
+# only costs time: the mutant passes that test and goes on to the first set.
+checked=$'\n'
+named_test() {
+  [[ $checked != *$'\n'"$2"$'\n'* ]] || return 0
+  suite_run --filter "$(only "$2")"
+  { ((suite_rc == 0)) && grep -q '^ok ' "$tmp/suite.out"; } || {
+    echo "mutate: the test '$2', named by '$1', fails alone on the unmutated install.sh, or is not there (exit $suite_rc)" >&2
+    exit 1
+  }
+  checked+=$2$'\n'
+}
+
+# The first set must pass on its own, unmutated: a downgrade test that needs one outside the set would fail there
+# for every downgrade mutant, and each would count as killed.
+suite_run "${first[@]}"
+if ((suite_rc != 0)) || ! grep -q '^ok ' "$tmp/suite.out"; then
+  echo "mutate: the downgrade tests alone fail on the unmutated install.sh, or none ran (exit $suite_rc); fix them first" >&2
+  exit 1
+fi
 
 # Baseline: a broken suite would "kill" every mutant, so it must pass unmutated first.
-suite || { echo "mutate: the unmutated suite fails; fix it first"; exit 1; }
+suite_run
+((suite_rc == 0)) || { echo "mutate: the unmutated suite fails; fix it first"; exit 1; }
 
 survived=0
 for m in "${mutants[@]}"; do
-  name=${m%%@@*}; rest=${m#*@@}; old=${rest%%@@*}; new=${rest#*@@}
+  name=${m%%@@*}; rest=${m#*@@}; old=${rest%%@@*}; new=${rest#*@@}; by=
+  if [[ $new == *@@* ]]; then by=${new#*@@}; new=${new%%@@*}; fi
   python3 - "$src" "$tmp/install.sh" "$old" "$new" <<'PY' || { echo "  NOT APPLIED  $name"; survived=1; continue; }
 import sys
 src, dst, old, new = sys.argv[1:]
@@ -148,7 +258,15 @@ PY
   if ! bash -n "$tmp/install.sh" 2>/dev/null; then
     echo "  INVALID      $name (not valid bash; fix the mutant)"; survived=1; continue
   fi
-  if INSTALL_SH="$tmp/install.sh" suite; then
+  if [[ -n $by ]]; then
+    named_test "$name" "$by"
+    if first_set "$name" --filter "$(only "$by")"; then echo "  killed       $name"; continue; fi
+  fi
+  if [[ $name == "downgrade: "* ]] && first_set "$name" "${first[@]}"; then
+    echo "  killed       $name"; continue
+  fi
+  INSTALL_SH="$tmp/install.sh" suite_run
+  if ((suite_rc == 0)); then
     echo "  SURVIVED     $name"; survived=1
   else
     echo "  killed       $name"

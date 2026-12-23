@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# crewkit crewline check LINE
+# crewkit crewline append NAME LINE
+# crewkit crewline switch NAME [--offset N --at UTC] [--yes]
+# crewkit crewline scan NAME [--from OFFSET]
+# crewkit crewline share [NAME...] [--record]
+#
+# The strict-envelope switch for crew outbox files. `check` judges one line: it prints `strict full`
+# or `strict short` (exit 0), or one `not strict: <reason>` line (exit 65). `append` adds one line to
+# an outbox under the crewline lock; once an outbox is switched to strict, a line that is not strict
+# is refused (65) and the file is left as it was, and before the switch it is written with a warning.
+# On success `append` prints `appended NAME ID`, ID being the first token of the line when it is a
+# valid <id>@<rev> (its crewline.id_prefix kept as written), else `-`; nothing else goes to stdout.
+# `switch` records, per outbox, the offset from which every line must be strict (without --yes it only
+# says what it would do, and a switch already recorded is never moved). `scan` lists each non-blank
+# complete line from an offset as `<offset> strict|tolerated|malformed`. `share` reports, per outbox,
+# whether the share of strict lines has held at the target for the days that make a run, and with
+# --record first counts the lines added since its cursor. The library, libexec/ck/crewline.sh, holds
+# the rules; the settings are the user-only crewline.* keys (docs/settings.md).
+#
+# Nothing ever prints the text of a line, the value of a setting or a configured path: only names,
+# offsets, keys, counts and fixed words.
+#
+# Exit (docs/exit-codes.md): 0 ok, 1 a state file cannot be written or is damaged, 64 usage, 65 a bad
+# line, name, offset or file (and a refused line, and an outbox that now points at another file than
+# its switch record or its share cursor), 75 the crewline lock is held, 78 a bad setting (a duplicate name or path too).
+set -euo pipefail
+: "${CK_ROOT:?crewkit-crewline is run by bin/crewkit}"
+export LC_ALL=C
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/crewline.sh"
+# settings-keys: crewline.outboxes crewline.id_prefix crewline.share_target crewline.share_days
+
+usage() { ck_die 64 "usage: crewkit crewline check LINE | append NAME LINE | switch NAME [--offset N --at UTC] [--yes] | scan NAME [--from OFFSET] | share [NAME...] [--record]"; }
+
+# lock_on: take the crewline lock for the rest of the run; any exit releases it.
+lock_on() {
+  ck_lock crewline
+  trap 'ck_unlock crewline' EXIT
+}
+
+(($# >= 1)) || usage
+sub=$1
+shift
+ck_cl_id_prefix
+
+case $sub in
+  check)
+    (($# == 1)) || usage
+    if ck_cl_judge "$1"; then
+      printf 'strict %s\n' "$CK_CL_FORM"
+      exit 0
+    fi
+    printf 'not strict: %s\n' "$CK_CL_WHY"
+    exit 65
+    ;;
+
+  append)
+    (($# == 2)) || usage
+    name=$1 line=$2
+    ck_cl_name_ok "$name" || ck_die 64 "bad outbox name"
+    ck_cl_outboxes
+    ck_cl_pick "$name"
+    if [[ -z $line || $line == *$'\n'* || $line == *$'\r'* ]]; then
+      ck_die 65 "the line is empty or holds a line feed or a carriage return"
+    fi
+    lock_on
+    ck_cl_dir_set
+    switched=0
+    if ck_cl_sf_get "$name"; then
+      ck_cl_sf_bind "$name"
+      switched=1
+    fi
+    if ! ck_cl_judge "$line"; then
+      if ((switched)); then
+        printf 'crewline: refused: not strict: %s\n' "$CK_CL_WHY" >&2
+        exit 65
+      fi
+      printf 'crewline: warning: not strict: %s\n' "$CK_CL_WHY" >&2
+    fi
+    ck_cl_pick "$name"
+    ck_cl_append_line "$CK_CL_PATH" "$line" || ck_die 1 "cannot write the outbox $name"
+    ck_cl_line_id "$line"
+    printf 'appended %s %s\n' "$name" "$CK_CL_LID"
+    ;;
+
+  switch)
+    pos=() off='' at='' yes=0 have_off=0 have_at=0
+    while (($#)); do
+      case $1 in
+        --yes) yes=1; shift ;;
+        --offset)
+          (($# >= 2)) || usage
+          ((! have_off)) || usage
+          off=$2 have_off=1
+          shift 2 ;;
+        --at)
+          (($# >= 2)) || usage
+          ((! have_at)) || usage
+          at=$2 have_at=1
+          shift 2 ;;
+        -*) usage ;;
+        *) pos+=("$1"); shift ;;
+      esac
+    done
+    ((${#pos[@]} == 1)) || usage
+    ((have_off == have_at)) || usage
+    name=${pos[0]}
+    ck_cl_name_ok "$name" || ck_die 64 "bad outbox name"
+    ck_cl_outboxes
+    ck_cl_pick "$name"
+    if ((yes)); then lock_on; fi
+    ck_cl_dir_set
+    if ck_cl_sf_get "$name"; then
+      printf 'already switched %s at %s offset %s\n' "$name" "$CK_CL_SF_AT" "$CK_CL_SF_OFF"
+      exit 0
+    fi
+    ck_cl_size "$CK_CL_PATH"
+    if ((have_off)); then
+      [[ $at =~ $CK_CL_TIME_RE ]] || ck_die 65 "--at must be a UTC time like 2026-11-04T09:30Z"
+      ck_cl_offset_ok "$off" || ck_die 65 "--offset must be a plain number at the start of a line, no further than the end of the file"
+      off=$((10#$off))
+    else
+      if ((CK_CL_SIZE > 0)) && ! ck_cl_lf_at "$CK_CL_PATH" $((CK_CL_SIZE - 1)); then
+        ck_die 65 "the outbox does not end in a line feed: name a line start with --offset and --at"
+      fi
+      off=$CK_CL_SIZE
+      iso=$(ck_iso "$(ck_now)")
+      at=${iso:0:16}Z
+    fi
+    if ((! yes)); then
+      printf 'would switch %s at offset %s; run again with --yes\n' "$name" "$off"
+      exit 0
+    fi
+    ck_cl_dir_make
+    ck_cl_sf_put "$name" "$off" "$at" "$CK_CL_PATH"
+    printf 'switched %s at %s offset %s\n' "$name" "$at" "$off"
+    ;;
+
+  scan)
+    pos=() from='' have_from=0
+    while (($#)); do
+      case $1 in
+        --from)
+          (($# >= 2)) || usage
+          ((! have_from)) || usage
+          from=$2 have_from=1
+          shift 2 ;;
+        -*) usage ;;
+        *) pos+=("$1"); shift ;;
+      esac
+    done
+    ((${#pos[@]} == 1)) || usage
+    name=${pos[0]}
+    ck_cl_name_ok "$name" || ck_die 64 "bad outbox name"
+    ck_cl_outboxes
+    ck_cl_pick "$name"
+    ck_cl_dir_set
+    ck_cl_size "$CK_CL_PATH"
+    ck_cl_nulfree "$CK_CL_PATH"
+    start=0
+    if ((have_from)); then
+      ck_cl_offset_ok "$from" || ck_die 65 "--from must be a plain number at the start of a line, no further than the end of the file"
+      start=$((10#$from))
+    fi
+    ck_cl_scan_run "$name" "$start"
+    ;;
+
+  share)
+    names=() record=0
+    while (($#)); do
+      case $1 in
+        --record) record=1 ;;
+        -*) usage ;;
+        *) names+=("$1") ;;
+      esac
+      shift
+    done
+    for n in ${names[@]+"${names[@]}"}; do
+      ck_cl_name_ok "$n" || ck_die 64 "bad outbox name"
+    done
+    ck_cl_outboxes
+    ck_cl_share_settings
+    if ((${#names[@]} == 0)) && ((${#CK_CL_NAMES[@]} > 0)); then names=("${CK_CL_NAMES[@]}"); fi
+    for n in ${names[@]+"${names[@]}"}; do
+      ck_cl_pick "$n"
+    done
+    ck_cl_dir_set
+    # Read every state file of every name before anything is counted or written.
+    for n in ${names[@]+"${names[@]}"}; do
+      ck_cl_pick "$n"
+      if ck_cl_sf_get "$n"; then ck_cl_sf_bind "$n"; fi
+      ck_cl_rows_check "$n"
+      if ((record)); then
+        ck_cl_size "$CK_CL_PATH"
+        ck_cl_nulfree "$CK_CL_PATH"
+        ck_cl_cursor_get "$n"
+        ck_cl_cur_bind "$n"
+      fi
+    done
+    if ((record)); then
+      lock_on
+      ck_cl_dir_make
+    fi
+    for n in ${names[@]+"${names[@]}"}; do
+      ck_cl_pick "$n"
+      if ((record)); then ck_cl_record "$n"; fi
+      ck_cl_report "$n" "$CK_CL_TARGET" "$CK_CL_DAYS"
+    done
+    ;;
+
+  *) usage ;;
+esac

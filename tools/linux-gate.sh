@@ -18,7 +18,7 @@
 # secrets scan covers every ref the clone holds, so a leak on any other local branch of the source
 # checkout fails this gate too. LINUX_GATE_TOOLS (tests only) must be absolute. On INT, TERM or HUP,
 # and whenever it exits, the gate kills its named containers before it removes its work directory.
-# Then install.sh under bash 3.2 (the bash32 step: ci.yml's bash32 job's four checks, in the image
+# Then install.sh under bash 3.2 (the bash32 step: ci.yml's bash32 job's five checks, in the image
 # pinned there, read from the gate's own ci.yml and never pulled at gate time: `--build-images`
 # pulls it; the clone mounted read-only, no network), and crewkit-ubuntu
 # (docker/crewkit-ubuntu.Dockerfile: ubuntu 24.04 by digest; CI pins ubuntu-26.04, so the two differ) with no
@@ -30,8 +30,9 @@
 # `head BRANCH SHA`, and copies in only the container's own steps' lines and logs.
 #
 # It is a heavy job: it refuses unless it holds the heavy lock (tools/heavy_lock.py), so run it as
-#   crew-heavy gate <secs> tools/linux-gate.sh BRANCH OUTDIR [SPEC...]
-# A whole gate is never one `crew-heavy run` hold (a `run` hold's time cap is shorter than a gate's): use `crew-heavy gate`,
+#   heavyq.sh --mode gate <secs> tools/linux-gate.sh BRANCH OUTDIR [SPEC...]
+# (That is your own wrapper that runs one heavy job at a time (called heavyq.sh here).)
+# A whole gate is never one run hold (a `run` hold's time cap is shorter than a gate's): use `--mode gate`,
 # or split the run across claims (LINUX_GATE_MUTANTS_ONLY, docs/testing.md).
 # Every bats test in the container, and under kcov with FULL=1, stops after
 # LINUX_GATE_TEST_TIMEOUT seconds (default 300; BATS_TEST_TIMEOUT), so a hung test fails the
@@ -304,7 +305,7 @@ cp -R "$src/.cache/bats-v1.14.0" "$work/repo/.cache/bats-v1.14.0" 2>/dev/null
 # which can have moved).
 head=$(git -C "$work/repo" rev-parse HEAD) || exit 1
 headline=$(printf '%-28s %s %s' head "$branch" "$head")
-full_steps=(image-locale python lint-skills check-workflows bats perf-strict perf-ci-headroom)
+full_steps=(image-locale python board-tests lint-skills check-workflows bats perf-strict perf-ci-headroom)
 
 # MUTANTS_ONLY: the base can't be this run's own summary, which a refusal below would overwrite too.
 if [[ -n $mutants_only ]]; then
@@ -402,6 +403,16 @@ step() { local name=$1; shift; local t0=$SECONDS
 if [[ -z ${MUTANTS_ONLY:-} ]]; then
 step image-locale sh -c 'locale -a | grep -qix "en_US.utf8" && echo "en_US.UTF-8 present"'
 step python python3 -m unittest discover -s tests -p 'test_*.py'
+# One discover per folder: each test file imports its tool by bare name, so two folders in one run could clash.
+step board-tests sh -c 'n=0; rc=0
+  for d in tools/board/*/; do
+    set -- "${d}"test_*.py
+    [ -e "$1" ] || continue
+    n=$((n + 1))
+    python3 -I -m unittest discover -s "$d" -p "test_*.py" || rc=1
+  done
+  [ "$n" -gt 0 ] || { echo "no tools/board/*/test_*.py found"; rc=1; }
+  exit $rc'
 step lint-skills python3 tools/lint-skills.py
 step check-workflows python3 tools/check-workflows.py
 step bats tests/run.sh
@@ -443,12 +454,13 @@ limited() {
 run_native() {
   # The same three commands over the same files as ci.yml's shell job (tests/test_shellcheck_parity.py
   # fails when the two lists drift), with --norc: the list lives here, in the gate's own copy, never in
-  # the branch under test. A libexec glob that matches nothing is fine, as in ci.yml (compgen); the other
-  # globs (evals/*.sh, libexec/ck/*.sh) fail on an empty directory exactly as in ci.yml, so change them
-  # on both sides or neither. All three commands run, and the step fails if any does.
+  # the branch under test. The plugin and libexec lists keep only files with a bash shebang (a verb in
+  # another language, such as a Python one, is left out), and a list that matches nothing is fine, as in
+  # ci.yml; the other globs (evals/*.sh, libexec/ck/*.sh) fail on an empty directory exactly as in ci.yml,
+  # so change them on both sides or neither. All three commands run, and the step fails if any does.
   # shellcheck disable=SC2016  # expanded by the inner bash
   limited shellcheck bash -c 'mapfile -t plugin_sh < <(grep -l "^#!/usr/bin/env bash" plugins/crew-*/bin/* 2>/dev/null || true)
-    mapfile -t libexec_sh < <(compgen -G "libexec/crewkit-*" || true)
+    mapfile -t libexec_sh < <(grep -l "^#!/usr/bin/env bash" libexec/crewkit-* 2>/dev/null || true)
     rc=0
     shellcheck --norc -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/hooks/_dispatch || rc=1
     shellcheck --norc -s sh push-gate/shim.sh || rc=1
@@ -477,10 +489,10 @@ run_kcov() {
   printf '%-28s rc=%s %4ss  %s\n' kcov "$rc" "$((SECONDS - t0))" "$(grep -E 'tests passed|failed' "$out/kcov.log" | tail -1)" | tee -a "$out/summary.txt"
 }
 
-# install.sh under bash 3.2, as ci.yml's bash32 job runs it: the same four checks, in the pinned image
+# install.sh under bash 3.2, as ci.yml's bash32 job runs it: the same five checks, in the pinned image
 # (read from ci.yml, `bash32_image`) that must be local already (--build-images pulls it; nothing is
 # pulled here), offline and read-only, each container named and killed at the time limit. On the host
-# nothing of the branch runs: the clone is only mounted. rc is 0 only if all four checks pass.
+# nothing of the branch runs: the clone is only mounted. rc is 0 only if all five checks pass.
 # (Checks a to c mount the clone, which holds .cache here; CI's checkout has none. install.sh doesn't read it.)
 run_bash32() {
   local t0=$SECONDS image bad=0 reasons='' dead='' tree=$work/bash32 b32out=$work/b32.out b32_rc=0 h t
@@ -541,6 +553,8 @@ run_bash32() {
   else
     bad=1; reasons+="bash32: can't write pins/memsync.env"$'\n'
   fi
+  [[ -z $dead ]] || return 0
+  b32 0 "$work/repo" bash tools/downgrade-cases.sh 3.2
   # A timeout wrote its own line (limited); no bash32 line then, so the end check names it missing.
   [[ -z $dead ]] || return 0
   printf '%s' "$reasons" >> "$out/bash32.log"

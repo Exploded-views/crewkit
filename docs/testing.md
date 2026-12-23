@@ -7,8 +7,8 @@ makes it pass. Key safety lines also get a mutation check, and coverage can only
 
 ```bash
 tests/run.sh                                          # bats suite for install.sh
-python3 -m unittest discover -s tests -p 'test_*.py'  # tests for the repo's Python tools
-tools/mutate.sh                                       # mutation check (runs the suite once per mutant)
+python3 -m unittest discover -s tests -p 'test_*.py'  # tests for the repo's Python tools (tests/test_repo_names.py runs the export's repo-name rule on the working tree, in seconds)
+tools/mutate.sh                                       # mutation check (the suite, or for a downgrade mutant the test it names first, once per mutant)
 tools/coverage.sh                                     # coverage under kcov, in its container
 tools/coverage-floors.py --report .cache/coverage/bats.*/coverage.json
 python3 tools/lint-skills.py                          # skills, manifests, hooks, evals, pins, setup pages
@@ -17,19 +17,28 @@ python3 tools/status-brief.py CONFIG.json [NOW]       # render the redacted stat
 python3 -I tools/token-prefix-scan.py DIR             # provider token prefixes in a tree (the export checklist runs it; exempt list: .github/secret_scanning.yml)
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate-check-workflows.py   # the workflow lint's mutants
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate.py tests/mutants/*.json   # mutation checks (heavy: under the lock)
-crew-heavy run 3600 python3 tools/mutate.py --slice 1/4 tests/mutants/export.json   # one interleaved slice of a spec
-crew-heavy run 3600 python3 tools/mutate.py --baseline SPEC.json...   # only each spec's unmutated suite
+heavyq.sh 3600 python3 tools/mutate.py --slice 1/4 tests/mutants/export.json   # one interleaved slice of a spec (your own wrapper that runs one heavy job at a time (called heavyq.sh here))
+heavyq.sh 3600 python3 tools/mutate.py --baseline SPEC.json...   # only each spec's unmutated suite
 ```
+
+Each `tools/board/<name>/` folder's own tests (`test_*.py`) run in their own `python3 -I -m unittest discover -s tools/board/<name>`, one discover per folder, in CI and in `tools/linux-gate.sh` (its `board-tests` step); the step fails if any folder fails or none is found.
 
 The suite needs GNU tools (`sed -i`, `sha256sum`), so run it on Linux. CI dry-runs the
 installer under bash 3.2 (macOS's stock `/bin/bash`) on every PR, in the `bash:3.2` image pinned
 by digest (job `bash32`); on a public repo it also dry-runs it on macOS itself.
+Both jobs end with `tools/downgrade-cases.sh 3.2`, which dry-runs the rtk step with a fake
+installed rtk that is older, newer, slow or hanging, since a dry run with nothing installed never
+reaches the downgrade check. In `bash32` that shows bash 3.2, not macOS's own `sleep` and `ps`.
 
 `tests/run.sh` fetches the pinned bats-core release into `.cache/` the first time
 (`tools/get-bats.sh` checks its sha256 before unpacking). `tools/coverage.sh` needs Docker: it
 runs the bats suites under kcov, as your user, unprivileged, with no network and the repo
 mounted read-only, and covers `install.sh` and the plugins' bash scripts. `docs.bats` and
 `settings.bats` are left out, because kcov's trace hook breaks under `bash -u -c`.
+
+`tests/run.sh` sets `umask 022` itself, and `tools/coverage.sh` sets it inside the kcov container
+(a container does not inherit the caller's umask), so a shell with umask 0002 runs the suite fine. Running bats directly (not through `tests/run.sh`) under 0002 makes the
+permission tests fail, because the files they make are group-writable.
 
 ## Writing bats assertions
 
@@ -139,7 +148,7 @@ type, tag or tagger line (a `mergetag` carries a whole tag); commit and annotate
 ref, tags of tags followed); author, committer and tagger identities; and ref and tag names. It
 prints rule, place and count only: a file's content is named by its blob SHA
 (`history:blob <sha>`), never by a path that could hold a term. A full SHA of one of the repo's
-own objects and GitHub's merge identity (exactly `noreply@github.com`) are allowed; a
+own objects and GitHub's merge identity (exactly the local part `noreply` at the domain `github.com`) are allowed; a
 path-based exemption (a pin file, `tools/scrub-known-versions.txt`) applies to a blob only if
 every path it ever had qualifies. Versions of `tools/scrub.sh` itself are exempt from its own
 rules only when their blob SHA is in `tools/scrub-known-versions.txt` (the lint checks the
@@ -185,7 +194,7 @@ sha256:<64 lowercase hex>  <rule>  <short reason>
 ```
 
 The columns are separated by exactly two spaces; `#` comment lines and blank lines are allowed. The
-rule must be `long-hex` or `uuid`, the two whose values (128 bits or more) can't be recovered from a
+rule in this form must be `long-hex` or `uuid`, the two whose values (128 bits or more) can't be recovered from a
 published hash. Any other rule, credential or private (a phone number, an address, a path, an
 email, a token), is refused with the reason code `rule-not-allowed`: a low-entropy value's hash
 can be brute-forced back, and a credential must never be exemptible. A
@@ -195,6 +204,35 @@ under another rule or one character changed. The denylist can never be allowlist
 `denylist` is refused. A malformed line (bad prefix, a hash that isn't 64 lowercase hex, an unknown
 rule, a missing reason, other separators, a NUL byte) fails the scrub with exit 1, naming the line
 number and never printing the line.
+
+An email address is listed as itself, in a second form that takes the `email` rule only:
+
+```text
+literal:<address>  email  <short reason>
+```
+
+The value is one exact address, case-sensitive, that fully matches the email rule's own pattern. A
+wildcard (`*@host.test`), a bare domain or an empty value is refused as malformed, so there is no
+domain-wide allow, and the `sha256:` form still refuses `email`. A match is exempt only if it equals
+a listed literal byte for byte; counting stays per match. The denylist still wins: a literal holding
+a denylisted term trips the denylist everywhere. The address is visible in the reviewed diff by
+design. A listed address is exempt only when its boundaries are real. On the left, the byte before
+it must not be one of ``! # $ & ' * / = ? ^ ` { | } ~`` or a byte at or above 0x80 or a NUL, address
+characters the email pattern leaves out: a listed address preceded by an apostrophe, equals sign,
+slash, a non-ASCII byte or another such character still counts, because the match is then a longer
+address than the listed one. On the right, the byte after it must not be `_`, `-`, a digit, a NUL or a byte
+at or above 0x80, and not a `.` followed by a letter, digit, `_`, `-` or a byte at or above 0x80: a
+listed address followed by an underscore, hyphen, digit, NUL, non-ASCII byte, or a dot and a word
+character or non-ASCII byte still counts. The two sides are checked separately, so one byte can count as both the right side of one address and the left side of the next. Punctuation attached to a listed address counts, by design: a `-` right after it (prose such as `<address>-based`) or a `.` right before it (then the match is a longer address). When a listed address and the same address with one more domain label are both listed, every occurrence of the longer one counts, because the dot and letter after the shorter one are a bad right boundary. Such a match counts even though listed, so `email=<address>` counts, while
+`email: <address>` and `email = <address>` are exempt. The cases are in `tests/scrub-allow.bats`
+(the "email literal:" tests). A listed address is exempt in
+every file, `.scrub-allow` included. There is no
+self-exemption for the allow file: an address the current list does not hold counts wherever it is,
+in a reason, a comment, a file under another name or directory, or an old literal line that
+`--history` reads from a version since changed.
+
+The locale tests in `tests/scrub-allow.bats` need a UTF-8 locale. In CI (`CI` non-empty) a host with no
+UTF-8 locale fails those tests instead of skipping them.
 
 Decisions:
 
@@ -246,7 +284,7 @@ macOS itself until the repo is public. A land ask says so.
 
 ## Trimming the hosted CI
 
-The hosted bill is mostly the coverage shards, the `install.sh` mutation check (about 27 minutes a
+The hosted bill is mostly the coverage shards, the `install.sh` mutation check (about 40 minutes a
 run) and the bats suites, so the first job, `scope`, decides what the rest need
 (`tools/ci-scope.py`, inputs by environment only). On a pull request the scope job runs the BASE
 commit's copy of that script (`git show "$BASE:tools/ci-scope.py"` into `$RUNNER_TEMP`, then
@@ -298,20 +336,101 @@ mutation check.
 links in an archive, source the pin file, and so on) and runs the suite against each mutant.
 Every mutant must fail the suite. It runs the unmutated suite first and stops if that fails, so
 a broken suite can't count as "every mutant killed", and it rejects a mutant that doesn't parse
-(`bash -n`), which would fail every test for the wrong reason. `tools/mutate-check-workflows.py`
-does the same for the workflow lint.
+(`bash -n`), which would fail every test for the wrong reason. A mutant named `downgrade: ...` names,
+as its last part, the test that kills it. It meets that test first, then all the tests whose names start
+with `downgrade`, and the full suite only when those all pass: they come last in the file, so the full
+run would cost minutes per mutant. A name that went stale costs time and hides nothing. A named test
+that is not there, or fails alone on the unmutated `install.sh`, stops the script with an error, and so
+does a first set that runs no test: neither is ever a kill. The script starts with that set on the unmutated
+`install.sh` and stops unless it passes on its own: a test in it that needs one outside it would count
+every downgrade mutant as killed. `tools/mutate-check-workflows.py` does the same as `tools/mutate.sh`
+for the workflow lint, without a first set.
 
 A mutation run is a heavy job, and `tools/mutate.py`, `tools/mutate.sh` and
 `tools/mutate-check-workflows.py` refuse to start unless they hold the
 machine's heavy lock: run it as `flock ~/.local/state/crew/heavy.lock python3 tools/mutate.py
-<spec>` (or `crew-heavy run <secs> …`, which holds the lock shared plus a slot; `bench` and a raw
-flock hold it exclusively). Where `~/.local/state/crew` doesn't exist (GitHub-hosted runs, the
+<spec>` (or `heavyq.sh <secs> …`, your wrapper that runs one heavy job at a time, as does
+`heavyq.sh --mode bench <secs> …`; a raw flock holds the lock exclusively). Where `~/.local/state/crew` doesn't exist (GitHub-hosted runs, the
 Linux gate's container, public installs) nothing shares a lock and the check passes. The default
 lock's `~` is the home directory in the password database, not `$HOME`; the user-only
 `heavy_lock` setting moves it. The check is advisory: it stops a heavy job started by mistake
 without the lock, not one meant to get past it (an open, unlocked descriptor passes while someone
 else holds the lock; `CREWKIT_HEAVY_LOCK` works only with `CREWKIT_HEAVY_LOCK_TEST=1`, which the
 tests set).
+
+A mutation run also confines its suites. A mutant can break a guard in front of a process launch,
+and a suite that then signals a process group it never started can end every process of the user.
+So `tools/mutate.py`, `tools/mutate.sh` and `tools/mutate-check-workflows.py` start every suite run
+(the baseline too) through `tools/signal_scope.py`: Linux Landlock's signal scope (ABI 6, kernel 6.12
+or later, no privilege needed) is set in the suite's process before it executes, and from then on the
+suite and what it starts can signal only themselves; the runner, outside the scope, can still end the
+suite. The suite, and everything it starts, also runs with `no_new_privs` (Landlock needs it), so
+`sudo` and other setuid programs gain no rights there. There is no way to run unconfined. Where the
+scope cannot be set (macOS, an older kernel, no Landlock) the runner prints why and exits 1 before it
+copies anything (`mutate.py: refusing to run: ...`). A `mutate.py` whose own parent is init is not
+refused: it runs, and each suite is confined with `mutate.py` as its parent (only the launcher form
+below refuses a parent of pid 1; a `mutate.py` that is itself pid 1 is refused). Both Python runners set a SIGCHLD inherited as ignored back to its
+default first (with it ignored, `subprocess` reads every suite result as 0). A launch that fails later (refused in the child, or an
+OS error such as a missing suite command) ends the run with its own line, which adds the likely reason
+from a second scope check, never as a kill or a survivor. `tools/mutate.sh` stops with an error when a
+suite run exits 97, 126 or 127 (not contained, not executable, not found). The tests prove containment with signal 0 only, which delivers
+nothing; the spec `tests/mutants/signal-scope.json` is the launcher's mutation check.
+
+`tools/signal_scope.py` is also a tool of its own, from any directory and with nothing else from the
+repository: `python3 -I tools/signal_scope.py --check` exits 0 or 97, and
+`python3 -I tools/signal_scope.py -- CMD [ARG...]` confines itself, then execs CMD (which runs with
+`no_new_privs`, as does all it starts: `sudo` and other setuid programs gain no rights) with the
+environment it was started with (so the pid, descriptors, working directory and environment pass
+through). Exit 97 means not contained and CMD was not started (every refusal, a Python without
+`_ctypes` or a libc that cannot be opened (the exception's text is the reason), any unexpected error
+before the exec and every usage error, whatever state stderr is in; the last stderr line, when it can
+be written, starts `signal_scope: not contained:`; an interpreter that cannot start at all is outside
+the contract), 127 CMD was not found, 126 it could not
+be executed, anything else is CMD's own code or signal. `--check` proves the machine, not the
+caller's parent: where the launcher's parent is pid 1 or another user's process, `--check` exits 0
+and `-- CMD` from the same place exits 97. A heavy run puts the launcher below the queue
+wrapper and around one run or one suite, never around a whole gate that starts its own slot wrappers:
+`heavyq.sh <secs> python3 -I tools/signal_scope.py -- python3 tools/mutate.py SPEC.json`.
+
+The scope confines a suite; the code refuses on its own side too. A mock used as an int is 1, so
+`os.killpg(<mock>, SIGKILL)` is `kill(-1)`. `tools/safe_kill.py` is the one way to send a signal:
+`kill_process(pid, sig)` and `kill_group(pgid, sig)` call `os.kill` / `os.killpg` only when the target
+is a real int above 1 (`type(x) is int and x > 1`). A mock, a bool, a float, a str, `None`, an int
+subclass, 0, 1 or a negative raises `UnsafeTarget` (a `ValueError` that names the type and value) and
+sends nothing; OS errors pass through unchanged. `tools/mutate.py` and the direct `os.kill` /
+`os.killpg` calls in the tests' own code go through it (`Popen.send_signal`, `Popen.kill` and code in
+strings are not covered), and `UnsafeTarget` is not caught in `stop_group` or `sweep_group`.
+`python3 tools/lint-kill.py [PATH...]` (the `lint` job runs it on the tracked `.py` files) refuses any
+use of `os.kill` or `os.killpg` (also through `posix`) outside `tools/safe_kill.py`, which is the
+guard, and `tools/signal_scope.py` (frozen: it sends only signal 0 to a checked parent pid), and a
+function or class that mocks `Popen` or the whole `subprocess` module without also patching a kill on
+`os` or `safe_kill` in the same scope. Its docstring lists what it cannot see (code in strings,
+`getattr`, patches split over `setUp` and a test). Every test that passes a mock, 0, 1 or a negative
+target patches `os.kill` and `os.killpg` first and asserts that neither was called. The mutation checks are
+`tests/mutants/safe-kill.json` and `tests/mutants/lint-kill.json`, and `tests/mutants/mutate.json`
+holds the call sites.
+
+To keep heavy jobs from running side by side, start one as
+`python3 tools/heavy_lock.py --queue --runner <abs path to crew-heavy> <secs> <cmd>`. It runs
+`crew-heavy run <secs> <cmd>` once it holds a single slot file (`heavy.queue`, beside the heavy
+lock; the crew state directory must already exist, the queue never makes it): one job runs at a
+time per user, more may wait, and a waiting one says so on stderr. Waiters are admitted in arrival
+order: each makes a ticket file beside the slot, and only the oldest live ticket tries the slot (a
+ticket whose owner has died is removed). A job that loses its place (its ticket is removed) exits
+75, and so does one whose ticket cannot be made or whose guard file is the heavy lock; Ctrl-C while
+waiting for the guard or the slot is 130. A runner that checks the slot itself can
+refuse a `--queue` job; start jobs with your own wrapper (`heavyq.sh` here) then.
+A short lane sits beside it: `--expect SECS` (after `--runner`'s value, before SECS; 1 to 3600) below 120
+sends the job to its own single slot (`heavy.queue.short`, with its own tickets, first come first served
+within the lane); with no `--expect`, or 120 and more, the job takes the heavy lane. So one short job
+can run beside the heavy lane, and neither lane holds up the other. The runner is called as
+`short <cap> <cmd>` (cap: the smaller of SECS and 120) for a short job, and ends it at that limit; a job
+that outruns its declaration is not moved to the heavy lane. `python3 tools/heavy_lock.py --queue-status`
+prints `heavy: running=N waiting=N` and `short: running=N waiting=N` and changes nothing. The heavy-lock check also
+applies where bitc keeps slots for the user (`~/.local/state/bitc` or `~/.config/bitc/bitc.toml`
+exists), and the command line resets an ignored SIGCHLD to its default first.
+The job's exit code is the caller's; the exit codes are in [exit-codes.md](exit-codes.md), and the
+limits are in the script's docstring.
 
 New scripts use `tools/mutate.py` with a spec in `tests/mutants/<name>.json` (target, suite,
 and mutants as exact old/new text, which may span lines). It copies the tracked tree to a temp
@@ -324,6 +443,15 @@ mutant too. Every suite run in a mutation check, the baseline included, gets
 behavior hang some test, and bats's watchdog then kills it in seconds instead of after a bats
 file's own default or the gate's 300. A test too slow for the limit fails the baseline, which
 stops the run; it never counts as a kill.
+Both `tools/mutate.py` and `tools/mutate-check-workflows.py` also run every suite with
+`PYTHONDONTWRITEBYTECODE=1` and a new, empty `PYTHONPYCACHEPREFIX` directory per run (removed
+when the check ends, or after the run in `mutate-check-workflows.py`): cached bytecode is keyed
+by the source's mtime in whole seconds and its size, so two same-size mutants of an imported
+module written in the same second would otherwise share it, and a survivor could be reported
+killed. `tools/mutate.py` also deletes the target's own `.pyc` in its temp tree before each run,
+for a suite child that ignores the environment (`python3 -I`/`-E`, a reset environment). Not
+covered: a suite child that sets its own cache prefix, or one that ignores the environment and
+imports the target through a link in another directory.
 
 In CI each spec runs as its own job (the `mutants` matrix in `.github/workflows/ci.yml`), so a
 slow suite can't time out the others. The job has 90 minutes (`timeout-minutes`), and mutate.py runs
@@ -331,9 +459,33 @@ its mutants one at a time, so a spec that would take over an hour is sliced: a m
 `NAME.json@KofN` runs `tools/mutate.py --slice K/N tests/mutants/NAME.json`, the Kth of N interleaved
 slices (every Nth mutant from the Kth, by the spec's mutant order; the baseline still runs in each
 slice, and the summary names it: `slice 2/4: all 46 mutants killed`). A sliced spec is listed as all
-`@1ofN` to `@NofN` for one N, the smallest N that keeps one slice under an hour, which is its baseline
-plus its share of the mutants at the measured time per mutant. A plain `--slice` run is the same as
-the matrix job's, so a slice can be run locally: `crew-heavy run 3600 python3 tools/mutate.py --slice
+`@1ofN` to `@NofN` for one N. One rule sizes every spec: its largest slice, the baseline plus
+ceil(M/N) mutants at the measured seconds a mutant (M is the spec's mutant count, N its slice count,
+1 when it is listed whole), multiplied by `ci_headroom` (`perf-budgets.json`), must not exceed the
+job's `timeout-minutes` x 60. `tests/mutant-times.json` holds the measurements, one entry per spec file
+name (`baseline_s`, `per_mutant_s`, `mutants_measured`, `machine` as a class such as "Apple-silicon
+laptop" and never a host or session name, `measured` as a date, `source`), and `python3
+tools/mutant-budget.py` checks the rule in the lint job: a spec over budget fails and the output names
+the smallest N that fits. A spec with no entry is judged by a bound (the table's largest baseline and
+slowest mutant; a planning aid only: it assumes the spec is no slower than the measured ones and is
+not proof of fit) and is listed as "cleared by bound" or "needs measuring"; until the measurements land
+those don't fail the check (`--strict` makes both an error, since the bound is not proof, and, when
+any spec lacks a measurement, ends with a stderr line counting them; CI runs without it until the table
+is filled). To measure a spec, run a baseline and five mutants, which is cheap, and copy the baseline
+and per-mutant figures of the `timing:` line into the table:
+`heavyq.sh 3600 python3 tools/mutate.py --first 5 [--slice 1/N] tests/mutants/<spec>.json`
+(`first 5 of 242: all 5 mutants killed`, then `timing: baseline 12.3 s; 5 mutants in 61.0 s, 12.2 s a
+mutant (max 15.1 s)`). `--first K` runs only the first K mutants of the selection (after `--slice`),
+checks only those, and can't be combined with `--baseline`; a TIMEOUT counts at its limit in the line.
+If an outer `timeout` (a handled SIGTERM, SIGHUP or SIGINT: one not ignored when the run started)
+ends the run after the baseline, the line is still printed for the mutants that finished and ends
+`; cut short by signal N` (the mutant running at the time is not counted; the exit status is still
+128 + N; if the output pipe is closed, the cut line is dropped and the exit is still 128 + N). A signal
+before the baseline finished, or under `--baseline`, prints no timing line. If a signal lands while the
+normal timing line is being written, a second timing line with the cut marker may follow: the last
+timing line wins.
+A plain `--slice` run is the same as
+the matrix job's, so a slice can be run locally: `heavyq.sh 3600 python3 tools/mutate.py --slice
 2/4 tests/mutants/export.json`. Bad slices (K above N, N below 1, no spec, junk) exit 2.
 `tools/mutate.py --baseline SPEC.json...` runs only each spec's unmutated suite and the up-front
 checks (each `old` text occurs once and the mutant parses), never a mutant: exit 0 if every baseline
@@ -499,13 +651,13 @@ carries them because the job passes `--timing`); a Mac's times differ a lot. Tim
 `time tests/run.sh tests/NEW.bats` on a Linux runner or the Linux gate. `python3 tools/bats-shards.py
 totals 4` shows each shard's seconds.
 
-Shard 1 also does work that is not a bats file: in the `tests` job the Python unit tests and
+Shard 1 also does work that is not a bats file: in the `tests` job the `ck_lock` race loop, the Python unit tests and
 `tools/perf.py`, in the coverage.py run the Python unit tests under coverage. `tests/shard-extra.json` holds
-that time, in seconds, for each job (`{"tests": {"1": 150}, "coverage-py": {"1": 650}}`), and
+that time, in seconds, for each job (`{"tests": {"1": 690}, "coverage-py": {"1": 1900}}`), and
 `tests/run.sh --shard` and `tools/coverage-py.sh --shard` start that shard with it (`--extra K=SECONDS` of
 `tools/bats-shards.py`), so the bats files go to the other shards until the totals are even. When the extra is
 longer than an even share, the shard gets no bats files and only does its extra work (the coverage.py
-shard 1 today: its 650 is above an even share, so `tools/coverage-py.sh --shard 1/4` runs no bats files). For
+shard 1 today: its 1900 is above an even share, so `tools/coverage-py.sh --shard 1/4` runs no bats files). For
 `tests/run.sh --shard`, an empty shard passes, runs nothing and says so only when that shard has a row in the
 table; any other empty shard is exit 64. A shard that other jobs use without extra work (the kcov shards)
 passes none.
@@ -518,35 +670,24 @@ and a report that can't be read is said in one line and fails nothing.
 
 To refresh the extra from a CI run, take each shard's duration D (the job's step times, in seconds) and the
 bats seconds each shard was dealt (`python3 tools/bats-shards.py totals 4 --extra 1=<the extra in the table>`,
-whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The table's seconds are not
-hosted seconds: on the hosted runners one table second of bats takes a rate r of hosted seconds. Measure r from
+whose shard 1 line is the extra plus its bats seconds, so subtract the extra there). The table can come from
+another machine: on the hosted runners one table second of bats then takes a rate r of hosted seconds. Measure r from
 shards 2 to 4 as the mean of (D minus the setup that every shard pays) over that shard's bats seconds (the setup
-is the job's steps before the bats step), or take the observed 1.3 to 1.4 instead, then:
+is the job's steps before the bats step), then:
 
 ```text
 overhead = mean(D2 - r*bats2, D3 - r*bats3, D4 - r*bats4)
 extra    = (D1 - overhead - r*bats1) / r      (table seconds)
 ```
 
-With r left at 1 the formula gives hosted seconds, which only equal table seconds if the runners match the table;
-they did not, and the split does not change that. Worked from the first run, before the extra existed (`tests`
-job; bats seconds 210, 209, 209, 209; durations 10.1, 4.2, 4.2 and 5.5 minutes, which is 606, 252, 252 and 330 s),
-with r taken as 1 because no rate had been measured: overhead = mean(43, 43, 121) = 69, extra = 606 - 69 - 210 =
-327, first set as 330. Worked from the run of the pull request that added the extra, with 330 in the table:
-the shards took 4.0, 7.0, 7.1 and 6.9 minutes, which is 240, 420, 426 and 414 s, for bats seconds 0, 279, 279 and
-279. The rate was about 1.35 (shards 2 to 4 gave 1.35, 1.37 and 1.33 against the first run's 43 s of setup), so
-overhead = mean(420 - 377, 426 - 377, 414 - 377) = 43 and extra = (240 - 43 - 0) / 1.35 = about 146, which is why
-150 was chosen. (With r left at 1 the formula would have given 240 - 141 = 99, the wrong way.) Refresh it again
-from the next run with the formula above.
+The table and both extras are hosted seconds today, added up from the per-test times that `--timing` prints in the
+logs of hosted runs, so r is 1. The `tests` value is the race loop (up to 215 s), the unit tests (about 430 s) and
+`tools/perf.py` (about 45 s) of shard 1. When the table is refreshed from another kind of machine, measure r first.
 
-The `coverage-py` value is in seconds of the coverage run, but the planner adds it to the table's plain bats
-seconds, and under coverage the bats files run slower (about 1.7 times in the first run: the other three shards
-took a mean of 7.0 minutes, of which about a minute was setup, for 209 table seconds each). To use the formula
-for coverage.py, take the bats part of D1 to be `ratio * bats1`, and divide the result by that ratio to get table
-seconds. This does not matter while the value, in table seconds (650 / 1.7 is about 380), is above the even
-share (the table's total plus the extra, over 4: about 300): shard 1 then gets no bats files whichever way it is
-counted, and the extra only needs to stay above that. Convert it before refreshing if the unit tests become
-fast enough that this stops being true. `python3 tools/bats-shards.py check` validates the file, and `totals 4
+The `coverage-py` value is the time of shard 1 in a run where it also had some bats files, so it is on the high side.
+That does not matter while it is above the even share (the table's total plus the extra, over 4): shard 1 then gets no
+bats files. If the unit tests become fast enough that this stops being true, measure shard 1 alone.
+`python3 tools/bats-shards.py check` validates the file, and `totals 4
 --extra 1=SECONDS` shows the split.
 
 The kcov shards need the derived image (git, jq, procps, openssh-client), built from a dated Debian
@@ -618,12 +759,12 @@ skill is the eval run without the plugin: the baseline should miss what the skil
 
 ## RED records
 
-[docs/tdd/](tdd/) keeps the failing runs that came before each change.
+[docs/tdd/](tdd/) keeps failing runs that came before a change. A record says what was run and what failed, and nothing else.
 
 ## The Linux gate
 
 `tools/linux-gate.sh` runs what CI runs, on your machine, in a pinned Linux container, from a
-fresh clone of a branch: `crew-heavy gate <secs> tools/linux-gate.sh BRANCH OUTDIR
+fresh clone of a branch: `heavyq.sh --mode gate <secs> tools/linux-gate.sh BRANCH OUTDIR
 [SPEC.json...]` (a whole gate is one hold in the `gate` pool, never a `run` hold; or split it
 across claims, as below). It is the evidence for a branch while the repository has no CI runners. Its
 images are built from `docker/` (`tools/linux-gate.sh --build-images`, once, and after any change
@@ -633,11 +774,11 @@ CI's coverage job builds too). The gate runs only those local builds: its contai
 `--pull never`, there is no image override, and it checks that `crewkit-kcov` exists before
 `tools/coverage.sh` (which would otherwise pull a missing image by that name). The `bash32` step,
 in every mode (after the native checks and kcov, before the container; required in a mutants-only
-base, so it is in the base's steps and in the end check), runs the four checks of ci.yml's `bash32`
+base, so it is in the base's steps and in the end check), runs the five checks of ci.yml's `bash32`
 job: install.sh's full dry run (exit 1, the cli refusal, a plan for each other step), every step
-but cli (exit 0), `bin/crewkit --version` (exit 78) and the memsync-pinned dry run (exit 0, on a
+but cli (exit 0), `bin/crewkit --version` (exit 78), the memsync-pinned dry run (exit 0, on a
 copy of the clone's tracked files, taken with `git ls-files` so `.gitattributes` can't drop any, with
-ci.yml's pins). The copy keeps symlinks as links and the gate refuses a branch whose `pins` or
+ci.yml's pins) and `tools/downgrade-cases.sh 3.2` (exit 0, on the clone). The copy keeps symlinks as links and the gate refuses a branch whose `pins` or
 `pins/memsync.env` is one (by path, as a failing bash32 line), then writes the pins file with
 noclobber, so a branch can't steer that write out of the tree. After a timeout the step does no more
 host work. It uses the image pinned in the gate's own

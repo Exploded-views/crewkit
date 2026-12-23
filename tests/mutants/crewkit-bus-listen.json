@@ -1,0 +1,55 @@
+{
+  "target": "libexec/crewkit-bus-listen",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-bus-listen.bats"
+  ],
+  "mutants": [
+    {
+      "name": ".taking is removed before the receipt is written (killed by: the listener's order: at every moment one of .req, .taking or .rcpt exists for the offer)",
+      "old": "  # 3. the receipt, atomically; the writer's frame is only a type and a reason class\n  now=$(bl_now)\n",
+      "new": "  rm -f -- \"$tk\"\n  # 3. the receipt, atomically; the writer's frame is only a type and a reason class\n  now=$(bl_now)\n"
+    },
+    {
+      "name": "a mode file reading bypassPermissions no longer holds the notice (killed by: a mode file reading bypassPermissions: receipt held-mode)",
+      "old": "  if [[ $mode == bypassPermissions ]]; then\n",
+      "new": "  if false; then\n"
+    },
+    {
+      "name": "a settings file with defaultMode bypassPermissions is not a held setting (killed by: defaultMode bypassPermissions in the user settings file: held-setting)",
+      "old": "if ((.permissions? | objects | .defaultMode? | strings) // \"\") == \"bypassPermissions\"",
+      "new": "if false"
+    },
+    {
+      "name": "crossSessionInbound false reads as unset (killed by: crossSessionInbound false (a boolean is any other value): held-setting)",
+      "old": "or (type == \"object\" and has(\"crossSessionInbound\") and .crossSessionInbound != null",
+      "new": "or ((.crossSessionInbound? // null) != null"
+    },
+    {
+      "name": "the user settings file ignores CLAUDE_CONFIG_DIR (killed by: CLAUDE_CONFIG_DIR moves the user settings file)",
+      "old": "  for f in \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\" \\\n",
+      "new": "  for f in \"$HOME/.claude/settings.json\" \\\n"
+    },
+    {
+      "name": "the writer runs with no outer timeout (killed by: a writer that stalls is killed by the outer timeout (8 s): the receipt is an error)",
+      "old": "    if type -P timeout > /dev/null 2>&1; then tmo=(timeout -k 2 8); fi\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "crossSessionInbound is judged by its first line only (killed by: a newline inside crossSessionInbound cannot make it read as accept)",
+      "old": "and .crossSessionInbound != \"accept\")",
+      "new": "and (.crossSessionInbound | tostring | split(\"\\n\")[0]) != \"accept\")"
+    },
+    {
+      "name": "a relative CLAUDE_CONFIG_DIR is read from the listener's directory (killed by: a relative CLAUDE_CONFIG_DIR is held-setting)",
+      "old": "  if [[ -n ${CLAUDE_CONFIG_DIR:-} && $CLAUDE_CONFIG_DIR != /* ]]; then return 0; fi\n",
+      "new": ""
+    },
+    {
+      "name": ".taking is never removed after the receipt (killed by: a request is taken, written to the socket as two lines, and answered with an ok receipt; .taking is gone)",
+      "old": "  # 4. and only then .taking goes\n  rm -f -- \"$tk\"\n",
+      "new": "  # 4. and only then .taking goes\n"
+    }
+  ]
+}

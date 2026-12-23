@@ -1,0 +1,75 @@
+{
+  "target": "libexec/ck/netmodel.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-net.bats"
+  ],
+  "mutants": [
+    {
+      "name": "netmodel homelab check removed",
+      "old": "select(startswith(\"homelab\"))",
+      "new": "select(false)"
+    },
+    {
+      "name": "netmodel node-in-two-crews check removed",
+      "old": "if . != [] then \"node \\(.[0]) is in two crews\"",
+      "new": "if false then \"node \\(.[0]) is in two crews\""
+    },
+    {
+      "name": "netmodel lead-in-crew check removed",
+      "old": "select($n[.].role != \"member\")",
+      "new": "select(false)"
+    },
+    {
+      "name": "netmodel unknown top-level key check removed",
+      "old": "if . != [] then \"unknown top-level key",
+      "new": "if false then \"unknown top-level key"
+    },
+    {
+      "name": "netmodel unknown node key check removed",
+      "old": "select($x != []) | \"node \\(.key): unknown key",
+      "new": "select(false) | \"node \\(.key): unknown key"
+    },
+    {
+      "name": "netmodel name anchor z changed to dollar",
+      "old": "{0,30}\\\\z\");",
+      "new": "{0,30}$\");"
+    },
+    {
+      "name": "netmodel owner pattern check removed",
+      "old": " or (test(\"\\\\A[^\\\\s@:*]+@[^\\\\s@:*]*\\\\z\") | not)",
+      "new": ""
+    },
+    {
+      "name": "netmodel link_user root refusal removed",
+      "old": "if .link_user == \"root\" then",
+      "new": "if false then"
+    },
+    {
+      "name": "netmodel more-than-one-lead check removed",
+      "old": "if length > 1 then \"at most one node is the lead\"",
+      "new": "if false then \"at most one node is the lead\""
+    },
+    {
+      "name": "netmodel job-on-non-rented-node check removed",
+      "old": "select(.value.role != \"rented\" and (.value | has(\"job\")))",
+      "new": "select(false)"
+    },
+    {
+      "name": "netmodel empty-targets check removed",
+      "old": "or (.value.targets | type) != \"array\" or (.value.targets | length) == 0)",
+      "new": "or (.value.targets | type) != \"array\")"
+    },
+    {
+      "name": "netmodel bad-mode check removed",
+      "old": "select(.value.mode | IN(\"userspace\", \"system\", \"container\") | not)",
+      "new": "select(false)"
+    },
+    {
+      "name": "netmodel rented-in-a-crew check removed",
+      "old": "select($n[.].role != \"member\")",
+      "new": "select($n[.].role == \"lead\")"
+    }
+  ]
+}

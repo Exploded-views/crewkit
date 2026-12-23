@@ -1,0 +1,98 @@
+{
+  "crewkit-crewline-settings.json": {
+    "baseline_s": 69.0,
+    "per_mutant_s": 94.6,
+    "mutants_measured": 1,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "crewkit-doctor-net-settings.json": {
+    "baseline_s": 137.9,
+    "per_mutant_s": 109.3,
+    "mutants_measured": 1,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "crewkit-fileroute-settings.json": {
+    "baseline_s": 9.1,
+    "per_mutant_s": 47.9,
+    "mutants_measured": 1,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "crewkit-hands-settings.json": {
+    "baseline_s": 9.3,
+    "per_mutant_s": 50.4,
+    "mutants_measured": 1,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "crewkit-staterow-settings.json": {
+    "baseline_s": 34.1,
+    "per_mutant_s": 80.1,
+    "mutants_measured": 1,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "crewkit-tokens.json": {
+    "baseline_s": 1.7,
+    "per_mutant_s": 1.7,
+    "mutants_measured": 6,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "crewkit-watchline-usersettings.json": {
+    "baseline_s": 10.7,
+    "per_mutant_s": 50.6,
+    "mutants_measured": 1,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "pane-ask-settings.json": {
+    "baseline_s": 26.4,
+    "per_mutant_s": 49.0,
+    "mutants_measured": 2,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "push-gate-merge.json": {
+    "baseline_s": 50.4,
+    "per_mutant_s": 71.5,
+    "mutants_measured": 48,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-23",
+    "source": "timing line of a run of the whole spec"
+  },
+  "push-gate-refs.json": {
+    "baseline_s": 130.5,
+    "per_mutant_s": 72.3,
+    "mutants_measured": 11,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  },
+  "settings.json": {
+    "baseline_s": 4.1,
+    "per_mutant_s": 48.0,
+    "mutants_measured": 7,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of 7 of the spec's mutants"
+  },
+  "tokens-count.json": {
+    "baseline_s": 1.7,
+    "per_mutant_s": 1.7,
+    "mutants_measured": 19,
+    "machine": "x86-64 virtual machine",
+    "measured": "2026-12-22",
+    "source": "timing line of a run of the whole spec"
+  }
+}

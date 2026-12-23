@@ -1,11 +1,11 @@
-# pane-ask sends to the resolved pane_id (issue 38): the new test, run against the unfixed pane-ask
+# pane-ask sends to the resolved pane_id: the new test, run against the unfixed pane-ask
 # (the stub herdr gained rename_after_get and sent_pane.<n>). bats-core 1.14.0.
 
 1..1
 not ok 1 the send goes to the pane that was checked, even if the typed name is renamed onto a lead before the prompt
 # (in test file tests/pane-ask.bats, line 220)
 #   `[ "$(cat "$PSTUB/sent_pane.1")" = "w2:p2" ]' failed
-# pane-ask resolved-pane follow-up (issue 38 review): new bats tests run against the unfixed wait, read and pane_id guard. bats-core 1.14.0.
+# pane-ask resolved-pane follow-up: new bats tests run against the unfixed wait, read and pane_id guard. bats-core 1.14.0.
 
 1..2
 not ok 1 the idle wait and the reply read use the checked pane too, not the renamed typed name

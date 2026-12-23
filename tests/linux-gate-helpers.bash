@@ -36,8 +36,8 @@ if [[ $1 == image ]]; then
   [[ $3 == bash:* ]] && exit "${BASH32_INSPECT_RC:-0}"
   exit "${IMAGE_INSPECT_RC:-0}"
 fi
-# The bash 3.2 runs (the container is named ...-bash32): which of the four checks it is comes from its
-# command (no --only: the full dry run; one --only: memsync pinned; bin/crewkit: the version; else the
+# The bash 3.2 runs (the container is named ...-bash32): which of the five checks it is comes from its
+# command (no --only: the full dry run; one --only: memsync pinned; bin/crewkit: the version; tools/downgrade-cases.sh: the fifth; else the
 # --only list). BASH32_RC_N and BASH32_OUT_N (printf %b) set check N's status and output; BASH32_SLEEP
 # hangs it. The memsync run's tree (its files and pins) is copied now, as the work dir is gone later.
 if [[ $1 == run && " $* " == *"-bash32 "* ]]; then
@@ -45,6 +45,7 @@ if [[ $1 == run && " $* " == *"-bash32 "* ]]; then
   for a; do
     [[ $a == --only ]] && n=$((n + 1))
     [[ $a == bin/crewkit ]] && k=3
+    [[ $a == tools/downgrade-cases.sh ]] && k=5
     [[ $a == *:/w:ro ]] && tree=${a%:/w:ro}
   done
   [[ -n $k ]] || case $n in 0) k=1 ;; 1) k=4 ;; *) k=2 ;; esac
@@ -73,7 +74,7 @@ done
 if [[ -n $out ]]; then
   if [[ -n ${DOCKER_SUMMARY+x} ]]; then printf "%b" "$DOCKER_SUMMARY" >> "$out/steps.txt"
   else
-    steps=(image-locale python lint-skills check-workflows bats perf-strict perf-ci-headroom)
+    steps=(image-locale python board-tests lint-skills check-workflows bats perf-strict perf-ci-headroom)
     ((mo)) && steps=()
     for s in ${specs[@]+"${specs[@]}"}; do n=${s/.json@/@}; steps+=("mutants-${n%.json}"); done
     ((full)) && steps+=(install-mutants)

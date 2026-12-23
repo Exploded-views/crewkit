@@ -1,0 +1,252 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "-f",
+    "^merge text:",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the step is not run",
+      "old": "\n    merges\n",
+      "new": "\n"
+    },
+    {
+      "name": "list: merges of two parents left out",
+      "old": "--min-parents=2 \"${NODIFF[@]}\"",
+      "new": "--min-parents=3 \"${NODIFF[@]}\""
+    },
+    {
+      "name": "list: a git failure ignored",
+      "old": "|| fatal \"git log failed on the merges for $ref\"",
+      "new": "|| true"
+    },
+    {
+      "name": "list: any :: line taken as a path's record",
+      "old": "raw='^::+[0-7]{6}( [0-7]{6})+( ([0-9a-f]{40}|[0-9a-f]{64}))+ [A-Z]+$'",
+      "new": "raw='^::'"
+    },
+    {
+      "name": "list: an unknown record skipped",
+      "old": "      fatal \"the list of merged files for $ref has a record the gate can't read\"",
+      "new": "      :"
+    },
+    {
+      "name": "list: a missing path ignored",
+      "old": "IFS= read -r -d '' path && [[ -n $path ]] || fatal \"the list of merged files for $ref is cut short\"",
+      "new": "IFS= read -r -d '' path || :"
+    },
+    {
+      "name": "list: a half record at the end ignored",
+      "old": "[[ -z $rec ]] || fatal \"the list of merged files for $ref is cut short\"",
+      "new": ":"
+    },
+    {
+      "name": "list: only the last merge is read",
+      "old": "[[ -z $c ]] || merge_text\n      c=$path",
+      "new": "c=$path"
+    },
+    {
+      "name": "list: the last merge is not read",
+      "old": "  [[ -z $c ]] || merge_text\n}",
+      "new": "}"
+    },
+    {
+      "name": "a merge's parents: a git failure ignored",
+      "old": "parents=$(g rev-list --parents --max-count=1 \"$c\") ||\n    fatal",
+      "new": "parents=$(g rev-list --parents --max-count=1 \"$c\") ||\n    true"
+    },
+    {
+      "name": "lines: a line new to any parent is kept",
+      "old": "if (++seen[d, ln] == P) {",
+      "new": "if (++seen[d, ln] == 1) {"
+    },
+    {
+      "name": "lines: one parent too many",
+      "old": "-v P=\"$((${#parents[@]} - 1))\"",
+      "new": "-v P=\"${#parents[@]}\""
+    },
+    {
+      "name": "lines: line numbers shared between files",
+      "old": "seen[d, ln]",
+      "new": "seen[ln]"
+    },
+    {
+      "name": "lines: the old side's line number",
+      "old": "split($3, r, /[+,]/)",
+      "new": "split($2, r, /[-,]/)"
+    },
+    {
+      "name": "lines: only the first group of paths",
+      "old": "i += MERGE_GROUP",
+      "new": "i += ${#paths[@]}"
+    },
+    {
+      "name": "lines: paths read as patterns",
+      "old": "g --literal-pathspecs diff-tree",
+      "new": "g diff-tree"
+    },
+    {
+      "name": "lines: no --text",
+      "old": "--submodule=short \"${NODIFF[@]}\" \"$c\"",
+      "new": "--submodule=short \"$c\""
+    },
+    {
+      "name": "lines: a NUL byte dropped, not a line break",
+      "old": "gsub(/\\001/, \"\\n+\")",
+      "new": "gsub(/\\001/, \"\")"
+    },
+    {
+      "name": "output: no header",
+      "old": "if (!shown) { printf \"%s\", head; out += k; shown = 1 }",
+      "new": "if (!shown) { shown = 1 }"
+    },
+    {
+      "name": "output: a shortened index line",
+      "old": "--no-color --full-index \\\n      --no-renames",
+      "new": "--no-color \\\n      --no-renames"
+    },
+    {
+      "name": "output: no hunk line",
+      "old": "{ print \"@@ +\" ln \" @@\"; out++ }",
+      "new": "{ }"
+    },
+    {
+      "name": "step: a failing git, tr or awk ignored",
+      "old": ">\"$mwork/part\" ||\n      fatal \"git, tr or awk failed",
+      "new": ">\"$mwork/part\" ||\n      true \"git, tr or awk failed"
+    },
+    {
+      "name": "step: an incomplete output accepted",
+      "old": "lines=$(wc -l <\"$mwork/part\") && ((lines == n + 1)); } ||\n      fatal",
+      "new": "lines=$(wc -l <\"$mwork/part\") && ((lines == n + 1)); } ||\n      true"
+    },
+    {
+      "name": "step: the count not compared",
+      "old": "((lines == n + 1))",
+      "new": "true"
+    },
+    {
+      "name": "step: a failing sed ignored",
+      "old": ">>\"$mwork/merge\" ||\n      fatal",
+      "new": ">>\"$mwork/merge\" ||\n      true"
+    },
+    {
+      "name": "step: a failing append to the log ignored",
+      "old": ">>\"$logf\" ||\n    fatal \"the text of merge",
+      "new": ">>\"$logf\" ||\n    true \"the text of merge"
+    },
+    {
+      "name": "denylist: the new text not read",
+      "old": "n=$(grep -Eic -f \"$pats\" \"$mwork/merge\"); rc=$?",
+      "new": "n=0 rc=0"
+    },
+    {
+      "name": "denylist: a hit does not refuse",
+      "old": "(text the merge adds): $n line(s)\"; findings=1",
+      "new": "(text the merge adds): $n line(s)\""
+    },
+    {
+      "name": "denylist: a grep error ignored",
+      "old": "((rc <= 1)) || fatal \"grep failed on merge $short\"",
+      "new": ":"
+    },
+    {
+      "name": "message: a path with a term printed",
+      "old": "((rc == 1)) || p='(a path that holds a term)'",
+      "new": ":"
+    },
+    {
+      "name": "message: control characters printed",
+      "old": "out+=\"${out:+, }${p//[[:cntrl:]]/?}\"",
+      "new": "out+=\"${out:+, }$p\""
+    },
+    {
+      "name": "message: every path named",
+      "old": "((++k <= 5))",
+      "new": "((++k <= 999))"
+    },
+    {
+      "name": "long line: the merge not named",
+      "old": "in the commits for $ref$n: the scan",
+      "new": "in the commits for $ref: the scan"
+    },
+    {
+      "name": "long line: a commit's line named as a merge's",
+      "old": "mine && h && length($0) > W + 1",
+      "new": "h && length($0) > W + 1"
+    },
+    {
+      "name": "GIT_DIFF_OPTS read from the environment",
+      "old": "unset GIT_DIFF_OPTS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS\n",
+      "new": "unset GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS\n"
+    },
+    {
+      "name": "pathspec variables read from the environment",
+      "old": "unset GIT_DIFF_OPTS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS\n",
+      "new": "unset GIT_DIFF_OPTS\n"
+    },
+    {
+      "name": "lines: a context line accepted",
+      "old": "      h && !/^[-+\\\\]/ { bad = 1; exit }\n",
+      "new": ""
+    },
+    {
+      "name": "lines: a file git doesn't show accepted",
+      "old": "for (i in want) if (got[i] < want[i] * P) bad = 1",
+      "new": ""
+    },
+    {
+      "name": "lines: a file shown against one parent is enough",
+      "old": "for (i in want) if (got[i] < want[i] * P) bad = 1",
+      "new": "for (i in want) if (got[i] < want[i]) bad = 1"
+    },
+    {
+      "name": "list: a file with one parent's content must be shown too",
+      "old": "((held)) || { paths+=",
+      "new": "{ paths+="
+    },
+    {
+      "name": "message: git's own words about a path printed",
+      "old": "\"${group[@]}\" 2>/dev/null |",
+      "new": "\"${group[@]}\" |"
+    },
+    {
+      "name": "message: no hint for a merge's lines",
+      "old": "; for a line a merge itself adds: git show -m --text <merge>, the same way)",
+      "new": ")"
+    },
+    {
+      "name": "list: a parent's submodule id taken for content",
+      "old": "[[ ${f[j]} != 160000 && ${f[p + 1 + j]} == \"${f[2 * p + 1]}\" ]] && held=1",
+      "new": "[[ ${f[p + 1 + j]} == \"${f[2 * p + 1]}\" ]] && held=1"
+    },
+    {
+      "name": "list: a submodule must be shown too",
+      "old": "[[ ${f[p]} != 160000 && ${f[p]} != 000000 ]] || continue",
+      "new": "[[ ${f[p]} != 000000 ]] || continue"
+    },
+    {
+      "name": "list: a removed path must be shown too",
+      "old": "[[ ${f[p]} != 160000 && ${f[p]} != 000000 ]] || continue",
+      "new": "[[ ${f[p]} != 160000 ]] || continue"
+    },
+    {
+      "name": "list: a . part accepted",
+      "old": "[[ /$path/ != */./* && /$path/ != */../* ]] ||",
+      "new": "[[ /$path/ != */../* ]] ||"
+    },
+    {
+      "name": "list: a .. part accepted",
+      "old": "[[ /$path/ != */./* && /$path/ != */../* ]] ||",
+      "new": "[[ /$path/ != */./* ]] ||"
+    },
+    {
+      "name": "lines: one name shown twice accepted",
+      "old": "if (r[2] !~ /^0+$/ && ++shows[d] > P) bad = 1",
+      "new": ""
+    }
+  ]
+}

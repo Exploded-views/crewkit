@@ -1,0 +1,41 @@
+{
+  "target": "libexec/crewkit-tokens",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_tokens"
+  ],
+  "mutants": [
+    {
+      "name": "hours above a year pass",
+      "old": "((10#$1 <= 8760))",
+      "new": "true"
+    },
+    {
+      "name": "the window setting is not checked",
+      "old": "hours_ok \"$hours\" || ck_die 78",
+      "new": "true || ck_die 78"
+    },
+    {
+      "name": "a relative projects folder passes",
+      "old": "[[ $dir == /* ]] || ck_die 78",
+      "new": "true || ck_die 78"
+    },
+    {
+      "name": "a missing projects folder is a zero",
+      "old": "[[ -d $dir ]] || ck_die 78",
+      "new": "true || ck_die 78"
+    },
+    {
+      "name": "~ is not expanded",
+      "old": "case $dir in \\~/*) dir=$HOME/${dir#??} ;; esac",
+      "new": ":"
+    },
+    {
+      "name": "the window setting is ignored",
+      "old": "hours=$(crew_setting tokens.window_hours 1)",
+      "new": "hours=1"
+    }
+  ]
+}

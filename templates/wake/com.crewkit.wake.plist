@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- crewkit wake as a launchd agent (macOS), under the herdr server's user. Fill the @...@ values
+     (docs/crewkit.md, "The bus waker"): @BASH@ a bash 4.4 or newer (Homebrew's: macOS ships 3.2),
+     @CREWKIT@ bin/crewkit of a checkout at a landed commit, @PATH@ with that bash's directory first,
+     @HOME@ the user's home, @LOG@ the log file. launchd can't skip a restart on exit 78 (a config
+     error) the way systemd does, so ThrottleInterval keeps such a retry to once per 5 minutes;
+     run `crewkit wake check` after any change. The bus credentials stay in wake.env, never here. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.crewkit.wake</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@BASH@</string>
+    <string>@CREWKIT@</string>
+    <string>wake</string>
+    <string>run</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>300</integer>
+  <key>WorkingDirectory</key><string>@HOME@</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>@PATH@</string></dict>
+  <key>StandardOutPath</key><string>@LOG@</string>
+  <key>StandardErrorPath</key><string>@LOG@</string>
+</dict>
+</plist>

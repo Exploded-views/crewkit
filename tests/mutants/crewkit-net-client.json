@@ -1,0 +1,40 @@
+{
+  "target": "libexec/crewkit-net-client",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-net.bats"
+  ],
+  "mutants": [
+    {
+      "name": "net client HOME guard removed",
+      "old": "[[ $state =~ ^/[A-Za-z0-9_./+-]+$ ]] || ck_die 78 \"HOME must be a plain path (letters, digits and _./+-) for the client text\"",
+      "new": "true"
+    },
+    {
+      "name": "net client HOME guard allows a semicolon",
+      "old": "[A-Za-z0-9_./+-]+$",
+      "new": "[A-Za-z0-9_./+\\;-]+$"
+    },
+    {
+      "name": "net client system lead gets the ProxyCommand",
+      "old": "userspace|container) proxy=",
+      "new": "userspace|container|system) proxy="
+    },
+    {
+      "name": "net client container lead loses the ProxyCommand",
+      "old": "userspace|container)",
+      "new": "userspace)"
+    },
+    {
+      "name": "net client container lead gets the unit",
+      "old": "[[ $mode == userspace && $(uname -s 2>/dev/null) != Darwin ]]",
+      "new": "[[ $mode != system && $(uname -s 2>/dev/null) != Darwin ]]"
+    },
+    {
+      "name": "net client prints the unit on Darwin",
+      "old": "!= Darwin ]]",
+      "new": "!= Nonesuch ]]"
+    }
+  ]
+}

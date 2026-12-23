@@ -1,0 +1,96 @@
+{
+  "target": "tools/safe_kill.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_safe_kill"
+  ],
+  "mutants": [
+    {
+      "name": "process target 1 accepted (killed by the bound test and the refusal test)",
+      "old": "    if not (type(pid) is int and pid > 1):",
+      "new": "    if not (type(pid) is int and pid > 0):"
+    },
+    {
+      "name": "process target 1 accepted by an inclusive bound (killed by the bound test and the refusal test)",
+      "old": "    if not (type(pid) is int and pid > 1):",
+      "new": "    if not (type(pid) is int and pid >= 1):"
+    },
+    {
+      "name": "group target 1 accepted (killed by the bound test and the refusal test)",
+      "old": "    if not (type(pgid) is int and pgid > 1):",
+      "new": "    if not (type(pgid) is int and pgid > 0):"
+    },
+    {
+      "name": "group target 1 accepted by an inclusive bound (killed by the bound test and the refusal test)",
+      "old": "    if not (type(pgid) is int and pgid > 1):",
+      "new": "    if not (type(pgid) is int and pgid >= 1):"
+    },
+    {
+      "name": "process target checked with isinstance, so a bool or an int subclass passes (killed by the refusal test)",
+      "old": "    if not (type(pid) is int and pid > 1):",
+      "new": "    if not (isinstance(pid, int) and pid > 1):"
+    },
+    {
+      "name": "group target checked with isinstance, so a bool or an int subclass passes (killed by the refusal test)",
+      "old": "    if not (type(pgid) is int and pgid > 1):",
+      "new": "    if not (isinstance(pgid, int) and pgid > 1):"
+    },
+    {
+      "name": "process target type not checked (killed by the refusal test)",
+      "old": "    if not (type(pid) is int and pid > 1):",
+      "new": "    if not (pid > 1):"
+    },
+    {
+      "name": "group target type not checked (killed by the refusal test)",
+      "old": "    if not (type(pgid) is int and pgid > 1):",
+      "new": "    if not (pgid > 1):"
+    },
+    {
+      "name": "process refusal dropped (killed by the refusal test)",
+      "old": "    if not (type(pid) is int and pid > 1):\n        raise _refusal(pid)\n    os.kill(pid, sig)",
+      "new": "    os.kill(pid, sig)"
+    },
+    {
+      "name": "group refusal dropped (killed by the refusal test)",
+      "old": "    if not (type(pgid) is int and pgid > 1):\n        raise _refusal(pgid)\n    os.killpg(pgid, sig)",
+      "new": "    os.killpg(pgid, sig)"
+    },
+    {
+      "name": "UnsafeTarget is not a ValueError (killed by the value error test)",
+      "old": "class UnsafeTarget(ValueError):",
+      "new": "class UnsafeTarget(Exception):"
+    },
+    {
+      "name": "refusal message without the type (killed by the message test)",
+      "old": "{type(target).__name__} {target!r}",
+      "new": "{target!r}"
+    },
+    {
+      "name": "refusal message without the value (killed by the message test)",
+      "old": "{type(target).__name__} {target!r}",
+      "new": "{type(target).__name__}"
+    },
+    {
+      "name": "process form signals a group (killed by the send test)",
+      "old": "    os.kill(pid, sig)",
+      "new": "    os.killpg(pid, sig)"
+    },
+    {
+      "name": "group form signals a process (killed by the send test)",
+      "old": "    os.killpg(pgid, sig)",
+      "new": "    os.kill(pgid, sig)"
+    },
+    {
+      "name": "process form drops the signal (killed by the send test)",
+      "old": "    os.kill(pid, sig)",
+      "new": "    os.kill(pid, 0)"
+    },
+    {
+      "name": "group form drops the signal (killed by the send test)",
+      "old": "    os.killpg(pgid, sig)",
+      "new": "    os.killpg(pgid, 0)"
+    }
+  ]
+}

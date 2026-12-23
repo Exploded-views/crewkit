@@ -1,0 +1,90 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "remote config: receivepack not asked",
+      "old": "config_set \"remote.$remote.receivepack\" || config_set \"remote.$remote.vcs\"",
+      "new": "config_set \"remote.$remote.vcs\""
+    },
+    {
+      "name": "remote config: vcs not asked",
+      "old": "config_set \"remote.$remote.receivepack\" || config_set \"remote.$remote.vcs\"",
+      "new": "config_set \"remote.$remote.receivepack\""
+    },
+    {
+      "name": "remote config: a redirected local push skipped",
+      "old": "push_redirected && return 1",
+      "new": ":"
+    },
+    {
+      "name": "remote config: a redirected push trusts the listing",
+      "old": "if push_redirected || listing_redirected; then",
+      "new": "if listing_redirected; then"
+    },
+    {
+      "name": "remote config: a helper URL trusted",
+      "old": ")?:: ]] && return 0",
+      "new": ")?:: ]] && :"
+    },
+    {
+      "name": "remote config: any two colons taken for a helper",
+      "old": "=~ ^([[:alnum:]][[:alnum:]+.-]*)?:: ]]",
+      "new": "=~ :: ]]"
+    },
+    {
+      "name": "remote config: the repository's ssh command not asked",
+      "old": "repo_ssh_command && return 0",
+      "new": ":"
+    },
+    {
+      "name": "remote config: the worktree's ssh command trusted",
+      "old": "[[ $s == local$'\\t'* || $s == worktree$'\\t'* ]]",
+      "new": "[[ $s == local$'\\t'* ]]"
+    },
+    {
+      "name": "remote config: an ssh command of any scope is doubt",
+      "old": "[[ $s == local$'\\t'* || $s == worktree$'\\t'* ]]",
+      "new": "[[ -n $s ]]"
+    },
+    {
+      "name": "remote config: a git without scopes trusted",
+      "old": "((rc == 129)) && { config_set core.sshCommand; return; }",
+      "new": "((rc == 129)) && return 1"
+    },
+    {
+      "name": "remote config: a failing single-key question read as not set",
+      "old": "(($? != 1))",
+      "new": "(($? == 0))"
+    },
+    {
+      "name": "remote config: a failing scope question trusted",
+      "old": "((rc == 0)) || return 0\n  [[ $s ==",
+      "new": "((rc == 0)) || return 1\n  [[ $s =="
+    },
+    {
+      "name": "remote config: GIT_CONFIG left to choose the single key's file",
+      "old": "unset GIT_CONFIG; git config --get \"$1\"",
+      "new": "git config --get \"$1\""
+    },
+    {
+      "name": "remote config: GIT_CONFIG left to choose the ssh command's file",
+      "old": "unset GIT_CONFIG; git config --show-scope",
+      "new": "git config --show-scope"
+    },
+    {
+      "name": "remote config: a local path taken for ssh",
+      "old": "[[ $url != *:* || ${url%%:*} == */* ]] && return 1",
+      "new": ":"
+    },
+    {
+      "name": "remote config: http, https, git and file taken for ssh",
+      "old": "case $url in http://* | https://* | git://* | file://*) return 1 ;; esac",
+      "new": ":"
+    }
+  ]
+}

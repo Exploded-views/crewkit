@@ -40,6 +40,23 @@ Every lock is a `flock` on a file in `<state_dir>/locks/`, except the campaign s
 Each waits up to `lock_wait_seconds` and then exits 75 (try again later). A lock is never
 inherited by a child process, so a helper that lingers can't hold it.
 
+### crewkit's own locks
+
+The `crewkit` verbs (the registry, the outbox, the settings writers and the like) take their locks
+with `ck_lock`, an `flock` on `<state_dir>/locks/NAME.flock`, held on a file descriptor.
+
+- **The kernel releases it** when its holder dies, so there is nothing to take over or remove. The
+  lock file stays; that it exists doesn't mean the lock is held.
+- **`flock` is required** (util-linux, or `brew install flock` on a Mac); without it `ck_lock` exits 78.
+- **A child that inherits the descriptor** shares the lock. `ck_unlock` releases it for every
+  sharer, but if the holder dies without unlocking while a child still has the descriptor, the lock
+  stays held until that child exits.
+- **Mixed versions (an upgrade in progress).** The `NAME.lock` links and the `NAME.reap` and
+  `NAME.lock` directories of earlier versions are ignored and never touched, so an old and a new
+  crewkit don't exclude each other during an upgrade.
+- **Not a regular file.** Anything else at `NAME.flock` (a directory, a symlink, a FIFO) is refused
+  with exit 78 and never opened.
+
 ## Schema
 
 ### Top level

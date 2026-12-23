@@ -42,6 +42,7 @@ if [[ -n $shard ]]; then
     exit 0
   fi
 fi
+umask 022 # a caller's 0002 makes permission-sensitive tests fail
 bats=$("$root/tools/get-bats.sh")
 target=("$root/tests")
 for a in ${args[@]+"${args[@]}"}; do

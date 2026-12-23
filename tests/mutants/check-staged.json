@@ -1,0 +1,60 @@
+{
+  "target": "tools/check-staged.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/install-hooks.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the scrub left out",
+      "old": "(cd \"$tmp\" && GIT_DIR=\"$gd\" GIT_WORK_TREE=\"$tmp\" bash \"$tmp/tools/scrub.sh\")\n",
+      "new": ""
+    },
+    {
+      "name": "the lint left out",
+      "old": "(cd \"$tmp\" && GIT_DIR=\"$gd\" GIT_WORK_TREE=\"$tmp\" python3 \"$tmp/tools/lint-skills.py\")\n",
+      "new": ""
+    },
+    {
+      "name": "markdownlint left out",
+      "old": "\"$root/tools/lint-markdown.sh\"\n",
+      "new": ""
+    },
+    {
+      "name": "the scrub run against the working tree instead of the staged copy",
+      "old": "(cd \"$tmp\" && GIT_DIR=\"$gd\" GIT_WORK_TREE=\"$tmp\" bash \"$tmp/tools/scrub.sh\")",
+      "new": "bash \"$root/tools/scrub.sh\""
+    },
+    {
+      "name": "the skills lint run against the working tree instead of the staged copy",
+      "old": "(cd \"$tmp\" && GIT_DIR=\"$gd\" GIT_WORK_TREE=\"$tmp\" python3 \"$tmp/tools/lint-skills.py\")",
+      "new": "python3 \"$root/tools/lint-skills.py\""
+    },
+    {
+      "name": "a relative GIT_INDEX_FILE left relative",
+      "old": "if [[ -n ${GIT_INDEX_FILE:-} && $GIT_INDEX_FILE != /* ]]; then export GIT_INDEX_FILE=\"$PWD/$GIT_INDEX_FILE\"; fi\n",
+      "new": ""
+    },
+    {
+      "name": "GIT_INDEX_FILE ignored: the real index read",
+      "old": "if [[ -n ${GIT_INDEX_FILE:-} && $GIT_INDEX_FILE != /* ]]; then export GIT_INDEX_FILE=\"$PWD/$GIT_INDEX_FILE\"; fi\n",
+      "new": "unset GIT_INDEX_FILE\n"
+    },
+    {
+      "name": "the temp dir not removed",
+      "old": "trap 'rm -rf \"$tmp\"' EXIT",
+      "new": "true"
+    },
+    {
+      "name": "symlinks checked out as links",
+      "old": "git -c core.symlinks=false checkout-index",
+      "new": "git checkout-index"
+    },
+    {
+      "name": "the staged scrub run by its own mode",
+      "old": "bash \"$tmp/tools/scrub.sh\"",
+      "new": "\"$tmp/tools/scrub.sh\""
+    }
+  ]
+}

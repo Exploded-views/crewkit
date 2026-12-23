@@ -95,6 +95,11 @@
       "name": "tokens token not read from ntfy",
       "old": "token=${BASH_REMATCH[1]}",
       "new": "token=tk_fixed"
+    },
+    {
+      "name": "tokens wait for the database counts passes, not time",
+      "old": "while ((SECONDS < deadline)); do",
+      "new": "for _ in $(seq 40); do"
     }
   ]
 }

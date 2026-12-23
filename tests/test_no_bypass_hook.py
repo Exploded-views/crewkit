@@ -53,6 +53,26 @@ def load_hook():
     return mod
 
 
+class RawAmScanIsLinear(unittest.TestCase):
+    """raw_git_am_n reads plain text the hook can't split. Each git word once scanned forward over
+    the option words after it, so a run of "git -c" took time quadratic in its length."""
+
+    def timed(self, text):
+        scan = load_hook().raw_git_am_n
+        started = time.monotonic()
+        found = scan(text)
+        return found, time.monotonic() - started
+
+    def test_a_run_of_git_and_options_is_read_in_linear_time(self):
+        for text, want in (("it's " + "git -c " * 20000, False), ("it's " + "git -C x " * 20000 + "am -n p", True),
+                           ("it's " + "git " * 40000 + "am -n p", True), ("it's " + "git -n " * 20000, False),
+                           ("it's " + "git am p " * 20000 + "-n", True)):
+            with self.subTest(text=text[:20], want=want):
+                found, took = self.timed(text)
+                self.assertEqual(found, want)
+                self.assertLess(took, 1.0)
+
+
 class MessageLineDoesNotBacktrack(unittest.TestCase):
     """GIT_MESSAGE_LINE had two ways to read a value flag (-C DIR): as one item with its value, or as
     two plain options, so a run of them backtracked exponentially. Each option word has one reading now.
@@ -345,6 +365,174 @@ BLOCKED = [
     # the substitution's output as the command), so what follows it is read afresh
     'git status "$(true)" git commit -n -m x',
 ]
+# The git commands beyond commit and push that take --no-verify (merge, am, rebase, pull; checked
+# against git's own help), each with --no-verify or an abbreviation git accepts, and git commit's -n
+# inside a short-flag cluster: the rule is not scoped to commit and push. git am's own
+# -n is pinned below, in AM_N_REFUSED.
+VERBS_PINNED = [
+    "git merge --no-verify b", "git merge --no-ff --no-verify -m msg b", "git am --no-verify p.patch",
+    "git am --no-veri p.patch", "git rebase --no-verify main", "git rebase -i --no-verify main",
+    "git pull --no-verify origin main", "git pull --rebase --no-verify", "git -C r merge --no-verify b",
+    "sudo git rebase --no-verify main", "bash -c 'git am --no-verify p'",
+    "git commit -nm x", "git commit -vnm x", "git commit -qnm x", "git commit -s -nm x",
+]
+# git am's -n is its short --no-verify (git am -h): alone, inside a cluster of am's short flags
+# (-3n, -sn, -n3, -qsn), after another flag or the patch, and in the forms the hook reads
+# through (git -C, sudo, bash -c, a nested word it can't split).
+AM_N_REFUSED = [
+    "git am -n p.patch", "git am -3n p.patch", "git am -sn p.patch", "git am -n3 p.patch",
+    "git am -qsn p.patch", "git am -k -n p.patch", "git am p.patch -n", "git -C r am -n p.patch",
+    "sudo git am -n p.patch", "bash -c 'git am -3n p.patch'", "ssh host \"git am -n it's\"", "ssh host \"sudo git am -sn it's\"",
+    # a global option before am in a nested word the hook can't split
+    "ssh host \"git -C r am -n it's\"", "ssh host \"git -c a=b --git-dir g am -sn it's\"",
+    # plain text: a git stuck to ( ` or $(, and a git am -n after an earlier git am without it
+    "bash <<'X'\n(git am -n p)\necho it's\nX", "bash <<'X'\n`git am -n p`\necho it's\nX",
+    "bash <<'X'\nx=$(git am -n p)\necho it's\nX", "bash <<'X'\ngit am p\ngit am -n q\necho it's\nX",
+    # plain text: a substitution or a redirect holding & between am and -n does not end git am
+    "bash <<'X'\ngit am $(ls p) -n\necho it's\nX", "bash <<'X'\ngit am `ls p` -n\necho it's\nX",
+    "bash <<'X'\ngit am <(cat p) -n\necho it's\nX", "bash <<'X'\ngit am p 2>&1 -n\necho it's\nX",
+    "bash <<'X'\ngit am p &>/dev/null -n\necho it's\nX", "bash <<'X'\ngit am p <&0 -n\necho it's\nX",
+    "bash <<'X'\n((git am -n p)\necho it's\nX",
+]
+# -n keeps its own meaning elsewhere: no diffstat on merge and pull, --no-stat on rebase, and
+# --dry-run on push; git am without -n, and am's value flags (-C<n>, -p<n>, -S<key-id>, whose
+# value may hold an n), pass.
+AM_N_NEIGHBOURS_PASS = [
+    "git merge -n b", "git merge -n --no-ff b", "git rebase -n main", "git pull -n origin main",
+    "git pull --rebase -n", "git push -n origin main", "git am p.patch", "git am -3 p.patch",
+    "git am -s -3 p.patch", "git am -C1 p.patch", "git am -p1 p.patch", "git am -3Sowner@example.org p.patch",
+    # an n stuck to a value flag is its value, not -n
+    "git am -C1n p.patch", "git am -pn p.patch", "ssh host \"git am -C1n it's\"",
+    "git am --continue",
+    # a separator ends git am: an -n after it is another command's
+    "git am p.patch && echo -n done",
+    # prose the plain-text search reads (a body or nested word shlex can't split): the word "am"
+    # and an -n-like word apart from a git am command are not git am -n
+    "cat > notes.md <<'EOF'\nWe use git here. I am sure it's fine.\nRun find . -name foo\nEOF",
+    "cat > notes.md <<'EOF'\nIt's a git repo; the meeting is 9 am, see -n.\nEOF",
+    "ssh host \"git status it's fine I am here then -name x\"",
+    "cat > notes.md <<'EOF'\nIt's applied with git am\n-n is a flag we never use\nEOF",
+    "git am --show-current-patch", "git commit -m 'git am -n is refused'",
+]
+# The forms that hid -n from the guard (found in the reviews of the am -n fix): an alias set on the
+# command line whose value is a bare subcommand (its own flags and the call's), a substitution or
+# subshell before the flag, a git option whose value is the next word (--attr-source), and the
+# dashed forms (git-am, git-commit, by path or from git --exec-path).
+NOVERIFY_HIDDEN_REFUSED = [
+    "git -c alias.x=am x -n p.patch", "git -c alias.c=commit c -n -m x", "git -calias.c=commit c -nm x",
+    "git -c alias.c='commit -q' c -n -m x", "git -c alias.x=am -C /r x -3n p.patch",
+    "git -c alias.c='commit -n' c -m x",
+    "git am $(cat list) -n", "git commit $(true) -n -m x", "git commit \"$(true)\" -n -m x",
+    "git commit $(echo a; echo b) -n -m x", "git commit $(echo $(true)) -n -m x", "git am <(cat p) -n",
+    "git --attr-source HEAD am -n p.patch", "git --attr-source HEAD commit -nm x",
+    "git --attr-source=HEAD commit -nm x",
+    "git-am -n p.patch", "git-commit -n -m x", "/usr/lib/git-core/git-am -n p.patch",
+    "/usr/lib/git-core/git-commit -n -m x", "\"$(git --exec-path)/git-am\" -n p.patch",
+    "$(git --exec-path)/git-commit -nm x", "bash -c 'git-am -3n p'", "git-commit --no-verify -m x",
+    "ssh host \"git-am -n it's\"",
+    # added with the fix: an alias naming another, an alias name in capitals (git reads names
+    # case-insensitively), a variable that hides git's config before a dashed name, and a dashed
+    # git-am in plain text with the patch before -n
+    "git -c alias.x=c -c alias.c=commit x -n -m y", "git -c alias.C=commit c -n -m x",
+    "HOME=/tmp git-commit -m x", "ssh host \"git-am p -n it's\"",
+]
+# Their neighbours keep passing: an alias to a command where -n means something else, git am or
+# commit without -n after a substitution, an -n that belongs to another command, and dashed forms
+# without -n.
+NOVERIFY_HIDDEN_PASS = [
+    "git -c alias.x=am x p.patch", "git -c alias.c=commit c -m x", "git -c alias.l=log l -n 3",
+    "git -c alias.p=push p -n", "git am $(cat list)", "git commit $(true) -m x",
+    "git commit -m \"$(date)\" && echo -n ok", "echo $(git am p) -n", "(git am p) && head -n 3 f",
+    "git --attr-source HEAD log -n 3", "git-log -n 3", "git-am p.patch", "git-commit -m x",
+    "git-merge -n x", "git commit -m \"$(git log -n 1 --format=%s)\"",
+    # added with the fix: a dashed git-commit's message, and a message line after --attr-source,
+    # are data
+    "git-commit -m 'never git commit -n'",
+    "git --attr-source HEAD commit -m \"$(cat <<'EOF'\nnever git commit -n\nEOF\n)\"",
+]
+# More forms that still hid -n (or the hooks) after that fix, found in its review: an alias value
+# that is a shell command running git, that starts with git's own options, or that git unquotes;
+# a quoted ( ) ; | or && (data to the shell, not an operator); a substitution stuck to the front of
+# the flag ("$(true)"-n is -n); the other dashed names (git-config, git-commit-tree, git-send-pack);
+# and a backtick before the flag.
+REVIEW_FORMS_REFUSED = [
+    "git -c alias.c='!git commit' c -n -m x", "git -c alias.c='!f() { git commit \"$@\"; }; f' c -n -m x",
+    "git -c alias.c='-p commit' c -n -m x", "git -c alias.c='-p am' c -n p",
+    "git -c alias.c='-c x.y=z commit' c -n -m x",
+    "git -c \"alias.c='commit'\" c -n -m x", "git -c 'alias.c=\"commit\"' c -n -m x",
+    "git -c 'alias.c=co\\mmit' c -n -m x",
+    "git commit $(echo \")\") -n -m x", "git am $(printf '%s\\n' \")\") -n p", "git commit $(echo \\)) -n -m x",
+    "git commit $(case x in x) true;; esac) -n -m x", "git commit $(echo \"(\") -n -m x",
+    "git commit \"(\" -n -m x", "git commit \\( -n -m x", "git commit \";\" -n -m x",
+    "git commit -m \";\" -n", "git commit -m \"|\" -n", "git am \"&&\" -n p",
+    "git commit \"$(true)\"-n -m x", "git am \"$(true)\"-3n p", "git -c alias.c=commit c \"$(true)\"-n",
+    "git commit \"$(true)\"--no-verify -m x",
+    "git-commit-tree HEAD^{tree} -m x", "/usr/lib/git-core/git-commit-tree HEAD^{tree} -m x",
+    "\"$(git --exec-path)/git-send-pack\" origin main", "git-http-push x",
+    "\"$(git --exec-path)/git-config\" core.hooksPath /dev/null", "git-config core.hooksPath /dev/null",
+    "git-config alias.c 'commit -n'",
+    "git commit `true` -n -m x",
+]
+# Their neighbours pass: a dashed name that is only an argument (grep for it), an alias loop, a
+# shell alias that runs no git commit, an alias line ended by a separator, a later value of an
+# alias that wins, an alias. value of an option other than -c, quoted operators in a log format,
+# and a case statement.
+REVIEW_FORMS_PASS = [
+    "grep git-am -rn .", "grep git-commit -rn docs", "rg -e git-am -n",
+    "git -c alias.a=b -c alias.b=a a -n", "git -c alias.s='!echo hi' s -n",
+    "git -c alias.l=commit l -m x; git l -n 3", "git -c alias.c=commit -c alias.c='!true' c -n -m x",
+    "git -C alias.c=commit c -n", "git log --format=\"%h|%s;(x)\" -n 3", "echo \")\"; git log -n 3",
+    "git commit -m \"a (b) c\" && git log -n 1", "case x in x) git log -n 3;; esac",
+    "git-lfs ls-files -n",
+]
+# What the second review found: a dashed name after a prefix's option value (nice -n 5), a case
+# the reader did not count (after then, do or {) or counted when the shell runs a command named
+# case (after an assignment or a prefix, quoted or escaped), quotes nested inside "$( )", and a
+# shell alias that runs git commit before another git command.
+REVIEW2_FORMS_REFUSED = [
+    "nice -n 5 git-commit -n -m x", "sudo -u root git-commit -n -m x", "env -C /r git-am -n p",
+    "exec -a foo git-am -n p", "nice -n 5 git-config core.hooksPath /dev/null",
+    "git commit $(if :; then case x in x) :;; esac; fi) -n -m y",
+    "git commit $(for i in 1; do case x in x) :;; esac; done) -n -m y",
+    "git commit $({ case x in x) :;; esac; }) -n -m y",
+    "git commit $(x=1 case x in x) -n -m y", "git commit $(\\case x in x) -n -m y",
+    "git commit $(\"case\" x in x) -n -m y", "git commit $(command case x in x) -n -m y",
+    "git am $(nice case x in x) -n p",
+    "git commit \"$(echo \")\")\" -n -m x", "git commit \"$(echo \"(\")\" -n -m x",
+    "git commit \"$(echo ')')\"-n -m x",
+    "git -c alias.c='!git commit \"$@\"; git status' c -n -m y",
+    "git -c alias.c='!f() { git commit \"$@\"; git status; }; f' c -n -m y",
+    "git -c alias.c='!git commit \"$@\" && git log -1' c -n -m y",
+]
+# Their neighbours pass: a prefix option that takes no value, a dashed name as a prefixed
+# command's argument, a case after then, a quoted ) in a message, and that shell alias without -n.
+REVIEW2_FORMS_PASS = [
+    "sudo -n git log -n 3", "sudo grep git-am -rn .", "nice -n 5 git log -n 3",
+    "if :; then case x in x) git log -n 3;; esac; fi", "git commit -m \"$(echo \")\")\" && git log -n 1",
+    "git -c alias.c='!git commit \"$@\"; git status' c -m y",
+]
+# What the third review found: reading every ) as closing (for a case the shell runs as a
+# command) took a branch's own -n inside an unquoted $(case ...) argument for git's flag. That
+# reading is kept only for a case word that may not be the keyword.
+REVIEW3_FORMS_PASS = [
+    "git commit -m x $(case $y in a) echo -n;; esac)",
+    "git commit -m x -- $(case $y in a) ls -n;; esac)",
+    "git am p $(case $y in a) echo -n;; esac)",
+    "git commit -m x $(if :; then case $y in a) echo -n;; esac; fi)",
+]
+# A case spelled so the shell does not take it as the keyword still gets that reading.
+REVIEW3_FORMS_REFUSED = [
+    "git commit $(ca\"\"se x in x) -n -m y", "git commit $(c\\ase x in x) -n -m y",
+    "git commit $(nice -n 5 case x in x) -n -m y", "git commit $(sudo case x in x) -n -m y",
+    "git commit $($'case' x in x) -n -m y", "git commit $($\"case\" x in x) -n -m y",
+    "git commit $($'\\x63ase' x in x) -n -m y", "git commit $($'\\143ase' x in x) -n -m y",
+    "git commit $(\\time case x in x) -n -m y", "git commit $(\"time\" case x in x) -n -m y",
+    "git commit $(x=1 \\time case x in x) -n -m y", "git commit $(\\! case x in x) -n -m y",
+    "git commit $(\"!\" case x in x) -n -m y", "git commit $(\\{ case x in x) -n -m y",
+    "git commit $(\"{\" case x in x) -n -m y", "git commit $(\\if case x in x) -n -m y",
+    "git commit $(\"then\" case x in x) -n -m y", "git commit $(\\do case x in x) -n -m y",
+    "git commit $(\\while case x in x) -n -m y",
+]
 ALLOWED = [
     "git commit -m 'never use --no-verify'",
     'git commit -m "docs: -c core.hooksPath= is forbidden"',
@@ -429,6 +617,79 @@ class NoBypassHook(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn("skips git's hooks", r.stderr)
                 self.assertIn("owner", r.stderr)
+
+    def test_no_verify_on_every_hooked_verb_and_commit_nm_are_refused(self):
+        for c in VERBS_PINNED:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("skips git's hooks", r.stderr)
+
+    def test_git_am_n_is_refused(self):
+        for c in AM_N_REFUSED:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("skips git's hooks", r.stderr)
+
+    def test_n_on_merge_rebase_pull_and_push_and_am_without_n_pass(self):
+        for c in AM_N_NEIGHBOURS_PASS:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_n_hidden_behind_an_alias_a_substitution_an_option_value_or_a_dashed_name_is_refused(self):
+        for c in NOVERIFY_HIDDEN_REFUSED:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("skips git's hooks", r.stderr)
+
+    def test_the_neighbours_of_the_hidden_forms_pass(self):
+        for c in NOVERIFY_HIDDEN_PASS:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_shell_aliases_quoted_operators_stuck_substitutions_and_other_dashed_names_are_refused(self):
+        for c in REVIEW_FORMS_REFUSED:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("skips git's hooks", r.stderr)
+
+    def test_the_neighbours_of_the_review_forms_pass(self):
+        for c in REVIEW_FORMS_PASS:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_prefix_values_case_keywords_nested_quotes_and_earlier_alias_commits_are_refused(self):
+        for c in REVIEW2_FORMS_REFUSED:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("skips git's hooks", r.stderr)
+
+    def test_the_neighbours_of_the_second_review_forms_pass(self):
+        for c in REVIEW2_FORMS_PASS:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_branch_option_inside_an_unquoted_case_substitution_passes(self):
+        for c in REVIEW3_FORMS_PASS:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_case_that_is_not_the_keyword_is_still_read_as_a_command(self):
+        for c in REVIEW3_FORMS_REFUSED:
+            with self.subTest(command=c):
+                r = run(c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("skips git's hooks", r.stderr)
+
 
     def test_ordinary_commands_pass(self):
         for c in ALLOWED:
