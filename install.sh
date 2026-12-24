@@ -655,8 +655,9 @@ agent_kinds() {
 # herdr_elsewhere: name every herdr on PATH that is not the installer's, and say which one the
 # command `herdr` runs. It reads PATH and link targets only: a found program is never run, and
 # nothing is changed. A version is read from a Homebrew Cellar link target and nowhere else.
+herdr_removable=0
 herdr_elsewhere() {
-  local LC_ALL=C ours="$HOME/.local/bin" rest="$PATH:" seen=''
+  local ours="$HOME/.local/bin" rest="$PATH:" seen='' LC_ALL=C
   local dir found target version other again shown mine first='' on_path=0 brewed=0
   # Cut at each colon by hand: word splitting would glob the entries.
   while [[ $rest == *:* ]]; do
@@ -705,21 +706,20 @@ herdr_elsewhere() {
   [[ -n $seen ]] || return 0
   printf -v mine %q "$ours/herdr"
   printf -v shown %q "$first"
-  if [[ $first == "$ours/herdr" && ! -x $ours/herdr ]]; then
+  if [[ $first == "$ours/herdr" && ! (-f $ours/herdr && -x $ours/herdr) ]]; then
     echo "  note: with this PATH, once installed, the command herdr will run $shown"
   else
     echo "  note: with this PATH the command herdr runs $shown"
   fi
   if [[ $first == "$ours/herdr" ]]; then
-    echo "  note: a herdr server already running keeps its build until it is restarted. Stopping it ends every session in its panes: when you can lose them, after this install, run \`herdr server stop\`, then start herdr again"
+    echo "  note: a herdr server already running keeps its build until it is restarted. If yours was started before this build was installed: stopping it ends every session in its panes, so when you can lose them, after this step, run \`herdr server stop\`, then start herdr again"
   else
     printf -v shown %q "${first%/*}"
     echo "  note: to have the command herdr run $mine, put ~/.local/bin before $shown on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes"
   fi
-  # Removing the Homebrew copy is offered only while ours is there to take its place; a link
-  # may lead to that very copy.
-  ((brewed && on_path)) && [[ -x $ours/herdr && ! -L $ours/herdr ]] || return 0
-  echo "  note: to remove the Homebrew copy, if nothing else needs it: \`brew uninstall herdr\` (\`brew unlink herdr\` only takes it off the PATH); the installer removes nothing"
+  # Whether the Homebrew copy could be spared; step_herdr offers that only once it has seen
+  # that ours is the pinned build.
+  if ((brewed && on_path)); then herdr_removable=1; fi
 }
 
 # herdr_integration KIND: run herdr's integration install for KIND, show its output, and keep
@@ -760,6 +760,10 @@ step_herdr() {
   local share="$HOME/.local/share/crewkit" have=0 got
   if installed_is_pinned "$bin/herdr" "${pin_version:-${pin_tag#v}}" "$share/herdr.sha256" "$pin_sha"; then
     echo "  herdr $pin_tag is installed already: nothing to download"
+    # Only here is ~/.local/bin/herdr known to be a plain file that works and is the pinned one.
+    if ((herdr_removable)); then
+      echo "  note: to remove the Homebrew copy, if nothing else needs it: \`brew uninstall herdr\` (\`brew unlink herdr\` only takes it off the PATH); the installer removes nothing"
+    fi
     # The record names the build, so it is not unknown.
     have=1 outcome=current unknown_build=0
   fi
