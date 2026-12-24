@@ -27,7 +27,8 @@
 # Limits: it stops mistakes, not somebody who changes the folders while it runs. Only the name LIVE
 # gets the new file: a hard link keeps the old one, and a symlink is refused. Somebody who writes to
 # LIVE between the last check and the rename loses that write. The new file belongs to whoever runs
-# the tool.
+# the tool. A KILL can leave the temp file, .NAME.install-live.XXXXXX, beside LIVE. It does not replace
+# a stricter tool of your own, such as one that refuses protected folders or undoes a bad install.
 #
 # Needs flock (docs/install.md) and sha256sum or shasum.
 #

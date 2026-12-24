@@ -35,7 +35,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Added
 
-- `tools/install-live.sh REVIEWED LIVE SHA256`: replaces a script that may be running. It archives the old copy with its hash, writes a temp file in the same folder, checks the hashes and renames it over the name, so a running shell keeps the old file. It refuses on any mismatch, never makes a folder, and needs `INSTALL_LIVE_ARCHIVE`, the folder for old copies.
+- `tools/install-live.sh REVIEWED LIVE SHA256`: replaces a script that may be running. It archives the old copy with its hash, writes a temp file in the same folder, checks the hashes and renames it over the name, so a running shell keeps the old file. It refuses on any mismatch, never makes a folder, and needs `INSTALL_LIVE_ARCHIVE`, the folder for old copies. It does not replace a stricter tool of your own.
 - CI runs `install.sh`'s downgrade check under bash 3.2 with a fake installed rtk: `tools/downgrade-cases.sh MAJOR.MINOR` dry-runs the rtk step with an older, a newer, a slow and a hanging one, as a step of the `bash32` and `macos` jobs. `macos` is off while the repo is private.
 - `tools/lint-skills.py` refuses a bare mid-body `! cmd` line in a tracked `tests/*.bats` file (errexit ignores a negated command, so it asserts nothing); the last line of a body and a line with `||` pass. The 17 silent lines in the suite, and 3 negations inside one-line loops that the lint cannot see yet, now end in `|| false`, and `tests/mutants/lint-bats-negation.json` pins the rule.
 - `install.sh` ends every run with one closing line naming the outcome and the exit code: `done`, `dry run`, `paused`, `failed` or `interrupted` (INT exits 130, TERM 143), and removes its work directory in every case (issue 36).
