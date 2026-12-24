@@ -168,6 +168,13 @@ republish() {
   sums "$tool"
 }
 
+# built FILE OS ARCH: finish a release's fake binary. Each target's differs, as real builds do, and
+# its file time is fixed, so a release does not change with the second it was packed in.
+built() {
+  printf '# built for %s-%s\n' "$2" "$3" >> "$1"
+  touch -t 200001010000 "$1"
+}
+
 # gitleaks_release TAG [OS ARCH] [VERSION_LINE]: build gitleaks_<ver>_<os>_<garch>.tar.gz
 # (gitleaks names amd64 "x64"; default linux amd64) in $FIXTURES with its
 # gitleaks_<ver>_checksums.txt, and pin it for that target. The fake answers `gitleaks version`
@@ -179,6 +186,7 @@ gitleaks_release() {
   # shellcheck disable=SC2016  # $1 is the fake's own argument
   printf '#!/bin/sh\nif [ "$1" = version ]; then echo "%s"; exit 0; fi\nexit 0\n' "$line" > "$stage/gitleaks"
   chmod +x "$stage/gitleaks"
+  built "$stage/gitleaks" "$os" "$arch"
   local asset="gitleaks_${tag#v}_${os}_${garch}.tar.gz"
   tar -czf "$FIXTURES/$asset" -C "$stage" gitleaks
   printf '%s\n' "GITLEAKS_URL=https://example.test/gitleaks/gitleaks/releases/download" "GITLEAKS_TAG=$tag" \
@@ -197,6 +205,7 @@ bitc_release() {
   # shellcheck disable=SC2016  # $1 and $2 are the fake bitc's own arguments, expanded when it runs
   printf '#!/bin/sh\nif [ "$1 $2" = "version --json" ]; then echo '"'"'%s'"'"'; exit 0; fi\nif [ "$1" = version ]; then echo "bitc, human wording"; exit 0; fi\necho bitc %s\n' "$json" "$tag" > "$stage/bitc"
   chmod +x "$stage/bitc"
+  built "$stage/bitc" "$os" "$arch"
   local asset="bitc_${tag#v}_${os}_${arch}.tar.gz"
   tar -czf "$FIXTURES/$asset" -C "$stage" bitc
   cat > "$TREE/pins/bitc.env" <<EOF
@@ -246,6 +255,7 @@ herdr_release() {
   # shellcheck disable=SC2016  # $1 and $CALLS expand when the fake runs
   printf '#!/bin/sh\necho "herdr $*" >> "$CALLS"\nif [ "$1" = --version ]; then echo "%s"; exit 0; fi\ncase "$HERDR_STUB_FAIL" in vague) echo "directory not found"; exit 1 ;; missing) echo "$3 directory not found at $HOME/.$3. install $3 first"; exit 1 ;; other) echo "boom"; exit 7 ;; esac\n[ -z "$HERDR_STUB_CLOBBER" ] || [ "$3" != claude ] || { mkdir -p "$HOME/.claude"; echo "{}" > "$HOME/.claude/settings.json"; }\n' "$line" > "$stage/herdr"
   chmod +x "$stage/herdr"
+  built "$stage/herdr" "$os" "$arch"
   tar -czf "$FIXTURES/$asset" -C "$stage" herdr
   herdr_repin "$tag" "$os" "$arch" "$pinver"
 }
@@ -304,6 +314,7 @@ grep -qx '@RTK.md' "\$HOME/.claude/CLAUDE.md" 2>/dev/null || echo '@RTK.md' >> "
 [ -z "\${RTK_STUB_FAIL:-}" ] || exit 1
 EOF
   chmod +x "$stage/rtk"
+  built "$stage/rtk" "$os" "$arch"
   local asset="rtk-$triple.tar.gz"
   tar -czf "$FIXTURES/$asset" -C "$stage" rtk
   cat > "$TREE/pins/rtk.env" <<EOF

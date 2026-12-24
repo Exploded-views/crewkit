@@ -2101,16 +2101,16 @@ pin_rec_of() {
   for t in bitc gitleaks herdr rtk; do
     put_in "$t"
     chmod 0775 "$DG_BIN"
+    [[ $t != bitc ]] || chmod 0664 "$(rec_of)" "$(pin_rec_of)"
     dg_run
     [ "$(mode_of "$DG_BIN")" = "-rwxrwxr-x" ]
     stays_current
     [ "$(mode_of "$DG_BIN")" = "-rwxr-xr-x" ] || { echo "$t: $(mode_of "$DG_BIN")"; return 1; }
+    if [[ $t == bitc ]]; then
+      [ "$(mode_of "$(rec_of)")" = "-rw-r--r--" ]
+      [ "$(mode_of "$(pin_rec_of)")" = "-rw-r--r--" ]
+    fi
   done
-  dg bitc
-  chmod 0664 "$(rec_of)" "$(pin_rec_of)"
-  stays_current
-  [ "$(mode_of "$(rec_of)")" = "-rw-r--r--" ]
-  [ "$(mode_of "$(pin_rec_of)")" = "-rw-r--r--" ]
 }
 
 @test "already current: rtk with its hook set-up gone runs rtk init again, without a download" {
