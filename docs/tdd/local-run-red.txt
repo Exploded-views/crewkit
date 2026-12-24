@@ -1,0 +1,9 @@
+# RED: tests/test_local_run.py before tools/local-run.py and tests/local-run-times.json exist
+# python3 -m unittest discover -s tests -p test_local_run.py
+# Every test fails: the 26 tree tests in setUp (no script to copy), and the class that reads this repository in
+# setUpClass (no script to load).
+
+Ran 26 tests
+FAILED (errors=27)
+
+FileNotFoundError: tools/local-run.py (27 times)

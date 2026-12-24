@@ -1,0 +1,566 @@
+"""Tests for tools/local-run.py, the whole local run in parts.
+
+The script runs in small made-up git trees with stand-ins for tests/run.sh, shellcheck, npx and the
+lints, never this repository's own suites. The last class only reads this repository.
+"""
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "tools" / "local-run.py"
+
+LINTS = ("lint-skills", "mutant-budget", "check-workflows", "lint-waiters", "lint-locks", "lint-slips", "lint-kill")
+QUICK = ("repo-names", "export-self-test", *LINTS, "markdown-lint", "shellcheck")
+BATS = ("alpha.bats", "beta.bats", "gamma.bats")
+MODULES = ("test_one.py", "test_repo_names.py", "test_export.py")
+
+LINT = """import os, sys
+name = os.path.basename(__file__)[:-3]
+with open(os.environ["TRACE"], "a") as f:
+    print("check", name, file=f)
+if name in os.environ.get("FAIL", "").split():
+    print("the", name, "stand-in failed")
+    sys.exit(1)
+"""
+
+MODULE = """import os, unittest
+
+
+class T(unittest.TestCase):
+    def test_exporting_this_repo_changes_markdown_only(self):
+        with open(os.environ["TRACE"], "a") as f:
+            print("module", os.path.basename(__file__), file=f)
+        print("a line on stdout")
+        if os.path.basename(__file__) in os.environ.get("FAIL", "").split():
+            self.fail("told to")
+"""
+
+RUN_SH = """#!/usr/bin/env bash
+echo "bats $*" >> "$TRACE"
+env | grep -E '^(CREWKIT_RECORD|PYTHONDONTWRITEBYTECODE)' >> "$TRACE"
+echo "umask $(umask)" >> "$TRACE"
+if read -r -t 1 _; then echo "stdin open" >> "$TRACE"; fi
+if [ -n "${HANG:-}" ]; then
+  timeout 60 bash -c 'exec 3>"$HANG"; echo ready >&3; exec sleep 50' &
+  wait
+fi
+if [ -n "${BATS_OUT:-}" ]; then cat "$BATS_OUT"; exit "${BATS_RC:-0}"; fi
+n=0
+for a in "$@"; do case $a in *.bats) n=$((n + 1)) ;; esac; done
+echo "1..$n"
+i=0
+while [ "$i" -lt "$n" ]; do
+  i=$((i + 1))
+  if [ "$i" = 1 ]; then echo "ok $i a test # skip not here"; else echo "ok $i a test"; fi
+done
+exit "${BATS_RC:-0}"
+"""
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location("local_run", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Tree(unittest.TestCase):
+    """A made-up repository holding a copy of the script, and a PATH of stand-ins."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.base = pathlib.Path(d.name)
+        self.root = self.base / "repo"
+        self.trace = self.base / "trace"
+        self.stubs = self.base / "stubs"
+        self.tools = self.base / "tools"
+        for p in (self.root, self.stubs, self.tools, self.base / "home", self.base / "tmp"):
+            p.mkdir()
+        for name in ("local-run.py", "bats-shards.py", "safe_kill.py"):
+            (self.root / "tools").mkdir(exist_ok=True)
+            shutil.copy(ROOT / "tools" / name, self.root / "tools" / name)
+        for name in LINTS:
+            self.write(f"tools/{name}.py", LINT)
+        for name in MODULES:
+            self.write(f"tests/{name}", MODULE)
+        self.write("tools/board/ob/test_ob.py", MODULE)
+        for name in BATS:
+            self.write(f"tests/{name}", "")
+        self.write("tests/run.sh", RUN_SH, 0o755)
+        self.write("tests/bats-times.json", json.dumps({"alpha.bats": 40, "beta.bats": 30, "gamma.bats": 20}))
+        self.write("tests/mutants/a.json", json.dumps({"mutants": [{}, {}]}))
+        self.write("tests/mutants/b.json", json.dumps({"mutants": [{}, {}, {}]}))
+        self.write("README.md", "# x\n")
+        # what the shellcheck commands name
+        for name in ("install.sh", "bin/crewkit", "tools/a.sh", "tests/stub-gh", "evals/a.sh", "push-gate/push-gate.sh",
+                     "push-gate/hooks/_dispatch", "push-gate/shim.sh", "tests/a.bash", "lib/settings.sh", "libexec/ck/a.sh"):
+            self.write(name, "")
+        for name in ("git", "bash", "env", "grep", "cat", "sleep", "timeout", "ps"):
+            found = shutil.which(name)
+            self.assertIsNotNone(found, name)
+            (self.tools / name).symlink_to(found)
+        for name in ("shellcheck", "npx", "node", "jq"):
+            stub = self.stubs / name
+            stub.write_text(f'#!/bin/sh\necho "{name} $*" >> "$TRACE"\n'
+                            f'case " $FAIL " in *" {name} "*) exit 1 ;; esac\nexit 0\n')
+            stub.chmod(0o755)
+        self.env = {"PATH": f"{self.stubs}:{self.tools}", "HOME": str(self.base / "home"),
+                    "TMPDIR": str(self.base / "tmp"), "TRACE": str(self.trace), "FAIL": "",
+                    "GIT_CONFIG_NOSYSTEM": "1"}
+        self.git("init", "-q")
+        self.commit()
+
+    def write(self, rel, text, mode=0o644):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(mode)
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                              capture_output=True, text=True, check=True, env=self.env).stdout
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "tree", "--allow-empty")
+
+    def run_script(self, *args, **env):
+        return subprocess.run([sys.executable, str(self.root / "tools" / "local-run.py"), *args], cwd=self.base,
+                              env={**self.env, **env}, capture_output=True, text=True, timeout=60,
+                              input="not for the steps\n")
+
+    def traced(self):
+        return self.trace.read_text().splitlines() if self.trace.exists() else []
+
+    def order(self):
+        """What ran, in order: one word pair a stand-in."""
+        out = []
+        for line in self.traced():
+            word = line.split()[0]
+            if word in ("check", "module"):
+                out.append(line)
+            elif word in ("shellcheck", "npx", "bats"):
+                if not out or out[-1] != word:
+                    out.append(word)
+        return out
+
+    def module(self):
+        return load(self.root / "tools" / "local-run.py")
+
+
+class Usage(Tree):
+    def test_bad_usage_is_64_and_runs_nothing(self):
+        for args in (["x"], ["--part"], ["--part", "0/2"], ["--part", "3/2"], ["--part", "1/17"], ["--part", "1/0"],
+                     ["--part", "1"], ["--part", "1/2/3"], ["--part", "a/b"], ["--part", "1/2", "--part", "1/2"],
+                     ["--plan", "0"], ["--plan", "17"], ["--plan", "2", "3"], ["--list", "x"], ["--part", "1/2", "--list"]):
+            with self.subTest(args=args):
+                r = self.run_script(*args)
+                self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+                self.assertIn("usage", r.stderr)
+                self.assertEqual(self.traced(), [])
+
+    def test_a_malformed_or_clashing_variable_is_64(self):
+        for args, part in (([], "x"), ([], ""), ([], "3/2"), (["--part", "1/2"], "2/2"), (["--part", "1/2"], "x")):
+            with self.subTest(args=args, part=part):
+                r = self.run_script(*args, CREWKIT_RECORD_PART=part)
+                self.assertEqual(r.returncode, 64, r.stdout + r.stderr)
+                self.assertEqual(self.traced(), [])
+
+    def test_the_part_comes_from_the_option_the_variable_or_both(self):
+        for args, env in ((["--part", "2/2"], {}), ([], {"CREWKIT_RECORD_PART": "2/2"}),
+                          (["--part", "2/2"], {"CREWKIT_RECORD_PART": "2/2"})):
+            with self.subTest(args=args, env=env):
+                r = self.run_script(*args, **env)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 2/2 passed")
+
+    def test_plan_and_list_run_nothing(self):
+        for args in (["--plan"], ["--plan", "3"], ["--list"]):
+            with self.subTest(args=args):
+                r = self.run_script(*args)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.traced(), [])
+        listed = self.run_script("--list").stdout
+        for word in QUICK + BATS + ("tests/test_one.py", "tools/board/ob", "2 specs, 5 mutants", "coverage",
+                                    "performance budgets", "lock race", "bash 3.2", "container gate", "denylist"):
+            self.assertIn(word, listed)
+        plan = self.run_script("--plan", "2").stdout
+        self.assertRegex(plan, r"part 1/2: about \d+ s")
+        self.assertRegex(plan, r"part 2/2: about \d+ s")
+
+
+class Run(Tree):
+    def test_everything_runs_quick_checks_first_and_in_order(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        order = self.order()
+        quick = ["module test_repo_names.py", "module test_export.py", *[f"check {n}" for n in LINTS],
+                 "npx", "shellcheck"]
+        self.assertEqual(order[:len(quick)], quick)
+        self.assertEqual(sorted(order[len(quick):]),
+                         sorted(["bats", *[f"module {m}" for m in MODULES], "module test_ob.py"]))
+        self.assertEqual(sum(1 for line in self.traced() if line.startswith("bats ")), 1)
+        self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 passed")
+        for name in QUICK + ("tests/test_one.py", "tools/board/ob", "bats"):
+            self.assertRegex(r.stdout, rf"(?m)^{re.escape(name)}: ok .*\d+ s")
+
+    def test_markdown_lint_names_the_tracked_pages(self):
+        self.write("untracked.md", "x\n")
+        self.run_script()
+        line = [t for t in self.traced() if t.startswith("npx ")]
+        self.assertEqual(line, ["npx -y markdownlint-cli2@0.18.1 :README.md"])
+
+    def test_the_steps_get_umask_no_bytecode_no_stdin_and_no_record_variables(self):
+        out = self.base / "record"
+        os.umask(os.umask(0o022))
+        old = os.umask(0o002)
+        self.addCleanup(os.umask, old)
+        r = self.run_script(CREWKIT_RECORD_OUT=str(out), CREWKIT_RECORD_PART="1/1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("umask 0022", self.traced())
+        self.assertIn("PYTHONDONTWRITEBYTECODE=1", self.traced())
+        self.assertNotIn("stdin open", self.traced())
+        self.assertFalse([t for t in self.traced() if t.startswith("CREWKIT_RECORD")])
+
+    def test_no_tracked_file_changes_and_no_bytecode_is_left(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=all"), "")
+        self.assertEqual(list(self.root.rglob("*.pyc")), [])
+
+    def test_the_logs_are_in_a_folder_the_run_names(self):
+        r = self.run_script()
+        folder = re.search(r"(?m)^local-run: logs in (.+)$", r.stdout)
+        self.assertIsNotNone(folder, r.stdout)
+        self.assertTrue(list(pathlib.Path(folder.group(1)).glob("*.log")))
+
+    def test_a_failing_quick_check_runs_the_others_and_stops_the_suites(self):
+        out = self.base / "record"
+        out.write_text("")
+        r = self.run_script(FAIL="lint-locks", CREWKIT_RECORD_OUT=str(out))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("the lint-locks stand-in failed", r.stdout)
+        order = self.order()
+        self.assertIn("check lint-kill", order)
+        self.assertIn("shellcheck", order)
+        self.assertNotIn("bats", order)
+        self.assertNotIn("module test_one.py", order)
+        self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 FAILED: lint-locks")
+        self.assertEqual(out.read_text(), "")
+
+    def test_a_failing_unit_does_not_stop_the_others(self):
+        out = self.base / "record"
+        out.write_text("")
+        r = self.run_script(FAIL="test_one.py", CREWKIT_RECORD_OUT=str(out), BATS_RC="1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        for name in ("bats", "module test_one.py", "module test_ob.py", "module test_export.py"):
+            self.assertIn(name, self.order())
+        last = r.stdout.splitlines()[-1]
+        self.assertTrue(last.startswith("local-run: part 1/1 FAILED: "), last)
+        self.assertEqual(sorted(last.split("FAILED: ")[1].split(", ")), ["bats", "tests/test_one.py"])
+        self.assertEqual(out.read_text(), "")
+
+    def test_only_the_last_30_lines_of_a_failure_are_shown(self):
+        out = self.base / "tap"
+        out.write_text("1..1\n" + "".join(f"# line {i}\n" for i in range(100)) + "not ok 1 x\n")
+        r = self.run_script(BATS_OUT=str(out), BATS_RC="1")
+        self.assertIn("# line 99", r.stdout)
+        self.assertIn("# line 71\n", r.stdout)
+        self.assertNotIn("# line 69\n", r.stdout)
+
+    def test_each_way_a_bats_pass_is_not_positive(self):
+        cases = {
+            "no plan": "ok 1 a\n",
+            "two plans": "1..1\n1..1\nok 1 a\n",
+            "fewer oks": "1..3\nok 1 a\nok 2 b\n",
+            "more oks": "1..1\nok 1 a\nok 2 b\n",
+            "zero tests": "1..0\n",
+            "a not ok": "1..1\nok 1 a\nnot ok 2 b\n",
+        }
+        for name, tap in cases.items():
+            with self.subTest(name=name):
+                out = self.base / "tap"
+                out.write_text(tap)
+                r = self.run_script(BATS_OUT=str(out))
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 FAILED: bats")
+
+    def test_judging(self):
+        m = self.module()
+        good = "Ran 2 tests in 0.1s\n\nOK (skipped=1)\n"
+        self.assertEqual(m.judge_unittest(0, good), (None, 2, 1))
+        self.assertEqual(m.judge_unittest(0, "Ran 1 test in 0.1s\n\nOK\n"), (None, 1, 0))
+        for rc, text in ((1, good), (0, "Ran 0 tests in 0.0s\n\nOK\n"), (0, "OK\n"), (0, ""),
+                         (0, "Ran 2 tests in 0.1s\n\nFAILED (failures=1)\n"), (0, good + "trailing\n")):
+            with self.subTest(rc=rc, text=text):
+                self.assertIsNotNone(m.judge_unittest(rc, text)[0])
+        self.assertEqual(m.judge_bats(0, "1..2\nok 1 a # skip why\nok 2 b\n"), (None, 2, 1))
+        self.assertIsNotNone(m.judge_bats(1, "1..1\nok 1 a\n")[0])
+
+    def test_a_module_that_ran_no_test_fails(self):
+        self.write("tests/test_none.py", "import unittest\n")
+        self.commit()
+        r = self.run_script()
+        self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 FAILED: tests/test_none.py")
+
+    def test_a_missing_tool_fails_and_is_named(self):
+        for tool, step in (("shellcheck", "shellcheck"), ("node", "markdown-lint"), ("npx", "markdown-lint"),
+                           ("jq", "bats")):
+            with self.subTest(tool=tool):
+                stub = self.stubs / tool
+                kept = stub.read_text()
+                stub.unlink()
+                r = self.run_script()
+                stub.write_text(kept)
+                stub.chmod(0o755)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertRegex(r.stdout, rf"(?m)^{step}: FAILED .*missing tool: {tool}")
+
+    def test_a_failing_tool_fails_its_step(self):
+        for tool, step in (("shellcheck", "shellcheck"), ("npx", "markdown-lint")):
+            with self.subTest(tool=tool):
+                r = self.run_script(FAIL=tool)
+                self.assertEqual(r.stdout.splitlines()[-1], f"local-run: part 1/1 FAILED: {step}")
+
+
+class Report(Tree):
+    SHAPE = re.compile(r"(ran|left) [A-Za-z0-9 ._/@:+,-]{1,200}")
+
+    def report(self, *args, **env):
+        out = self.base / "record"
+        out.write_text("")
+        r = self.run_script(*args, CREWKIT_RECORD_OUT=str(out), **env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = out.read_text().splitlines()
+        self.assertLessEqual(len(lines), 500)
+        for line in lines:
+            self.assertRegex(line, r"\A" + self.SHAPE.pattern + r"\Z")
+            self.assertFalse([w for w in line.split() if w.startswith("/")], line)
+        return lines
+
+    def test_a_whole_run(self):
+        lines = self.report()
+        self.assertIn("ran bats 1/1 ok 2 skipped 1 files 3", lines)
+        self.assertIn("ran unittest 1/1 ok 4 skipped 0 modules 4", lines)
+        for name in QUICK:
+            self.assertIn(f"ran check {name}", lines)
+        left = [line for line in lines if line.startswith("left ")]
+        self.assertEqual(len(left), len(self.module().LEFT))
+        self.assertIn("left mutation specs: 2 specs, 5 mutants", left)
+
+    def test_only_part_1_names_the_checks_and_what_is_left(self):
+        first = self.report("--part", "1/2")
+        second = self.report("--part", "2/2")
+        self.assertIn("ran check repo-names", first)
+        self.assertTrue([line for line in first if line.startswith("left ")])
+        self.assertFalse([line for line in second if line.startswith("left ") or line.startswith("ran check")])
+        self.assertTrue([line for line in second if " 2/2 " in line])
+        self.assertNotIn("check lint-kill", self.order()[self.order().index("shellcheck") + 1:])
+
+
+class Split(Tree):
+    def units(self, m, n):
+        return m.split_units(self.root, n)
+
+    def bigger_tree(self):
+        table = {}
+        for i in range(30):
+            self.write(f"tests/test_m{i:02}.py", "")
+            table[f"tests/test_m{i:02}.py"] = 5 + i % 7
+        table.update({f"check {name}": 0.1 for name in QUICK})
+        self.write("tests/local-run-times.json", json.dumps(table))
+
+    def test_every_n_has_each_unit_once_the_same_twice_and_even(self):
+        self.bigger_tree()
+        m = self.module()
+        everything = sorted([*BATS, *[f"tests/{p.name}" for p in (self.root / "tests").glob("test_*.py")],
+                             "tools/board/ob"])
+        weights = m.unit_weights(self.root)
+        heaviest = max(weights.values())
+        for n in range(1, 17):
+            with self.subTest(n=n):
+                parts = self.units(m, n)
+                self.assertEqual(len(parts), n)
+                self.assertEqual(sorted(u for names, _ in parts for u in names), everything)
+                self.assertEqual(parts, self.units(m, n))
+                seconds = [s for _, s in parts]
+                self.assertLessEqual(max(seconds) - min(seconds), heaviest)
+
+    def test_the_parts_run_what_the_plan_says(self):
+        planned = self.run_script("--plan", "2").stdout
+        second = planned.split("part 2/2:")[1]
+        r = self.run_script("--part", "2/2")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        ran = [line.split(": ok")[0] for line in r.stdout.splitlines() if ": ok" in line]
+        for name in ran:
+            if name != "bats":
+                self.assertIn(name, second)
+        self.assertNotIn("repo-names", second)
+
+    def test_it_is_the_rule_of_bats_shards(self):
+        self.bigger_tree()
+        m = self.module()
+        shards = load(self.root / "tools" / "bats-shards.py")
+        quick = sum(m.check_weights(self.root).values())
+        self.assertEqual(self.units(m, 5), shards.split(m.unit_weights(self.root), 5, {1: quick}))
+
+    def test_the_quick_checks_count_against_part_1(self):
+        table = {f"tests/{name}": 1 for name in MODULES}
+        table.update({"tools/board/ob": 1, "check shellcheck": 500})
+        self.write("tests/local-run-times.json", json.dumps(table))
+        m = self.module()
+        names, seconds = self.units(m, 2)[0]
+        self.assertEqual(names, [])
+        self.assertGreater(seconds, 500)
+
+    def test_an_unknown_unit_gets_the_median(self):
+        self.write("tests/local-run-times.json", json.dumps(
+            {"tests/test_one.py": 10, "tests/test_export.py": 20, "tools/board/ob": 60}))
+        self.write("tests/new.bats", "")
+        m = self.module()
+        weights = m.unit_weights(self.root)
+        self.assertEqual(weights["tests/test_repo_names.py"], 20)
+        self.assertEqual(weights["new.bats"], 30)
+        self.assertEqual(weights["alpha.bats"], 40)
+
+    def test_a_bad_table_stops_the_run(self):
+        for text in ("[]", "{\"tests/test_one.py\": 0}", "{\"tests/test_one.py\": true}", "nonsense"):
+            with self.subTest(text=text):
+                self.write("tests/local-run-times.json", text)
+                r = self.run_script()
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("local-run-times.json", r.stderr)
+                self.assertEqual(self.traced(), [])
+
+
+class Signals(Tree):
+    def test_int_and_term_stop_a_child_of_a_child_and_leave_nothing(self):
+        for sig, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130)):
+            with self.subTest(sig=sig):
+                fifo = self.base / f"fifo{code}"
+                os.mkfifo(fifo)
+                reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+                self.addCleanup(os.close, reader)
+                out = self.base / "record"
+                out.write_text("")
+                proc = subprocess.Popen(
+                    [sys.executable, str(self.root / "tools" / "local-run.py")], cwd=self.base,
+                    env={**self.env, "HANG": str(fifo), "CREWKIT_RECORD_OUT": str(out)},
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                try:
+                    self.assertTrue(select.select([reader], [], [], 30)[0], "the step never started")
+                    self.assertEqual(os.read(reader, 100), b"ready\n")
+                    proc.send_signal(sig)
+                    stdout = proc.communicate(timeout=30)[0]
+                finally:
+                    if proc.poll() is None:
+                        proc.send_signal(signal.SIGTERM)
+                        proc.communicate(timeout=30)
+                self.assertEqual(proc.returncode, code, stdout)
+                # end of file: no process still holds the pipe open for writing
+                self.assertTrue(select.select([reader], [], [], 10)[0], "a child of a child is still alive")
+                self.assertEqual(os.read(reader, 100), b"")
+                self.assertIn("FAILED", stdout.splitlines()[-1])
+                self.assertEqual(out.read_text(), "")
+
+
+class ThisRepository(unittest.TestCase):
+    """Reading only: a new CI step or job cannot be forgotten."""
+
+    SETUP = ("actions/checkout", "actions/setup-python")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load(SCRIPT)
+        cls.ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    def jobs(self, text):
+        """{job id: its lines}."""
+        jobs, current = {}, None
+        for line in text.split("\njobs:\n", 1)[1].splitlines():
+            found = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+            if found:
+                current = found.group(1)
+                jobs[current] = []
+            elif current:
+                jobs[current].append(line)
+        return jobs
+
+    def steps(self, lines):
+        """[(name or action, [run lines])] of one job."""
+        steps, run = [], False
+        for line in lines:
+            found = re.match(r"^      - (name|uses): (.+?)\s*$", line)
+            if found:
+                key, value = found.groups()
+                steps.append([value.split("@")[0] if key == "uses" else value, []])
+                run = False
+                continue
+            found = re.match(r"^        run: (.*)$", line)
+            if found and steps:
+                run = found.group(1) == "|"
+                if not run:
+                    steps[-1][1].append(found.group(1))
+                continue
+            if run and line.startswith("          "):
+                steps[-1][1].append(line.strip())
+            elif line.strip():
+                run = False
+        return steps
+
+    def forgotten(self, text):
+        jobs = self.jobs(text)
+        covered = set(self.m.RUN_JOBS) | {j for left in self.m.LEFT for j in left.jobs}
+        out = [f"job {j}" for j in jobs if j not in covered]
+        named = {c.ci_step for c in self.m.CHECKS} | {s for left in self.m.LEFT for s in left.steps}
+        out += [f"lint step {n}" for n, _ in self.steps(jobs["lint"]) if n not in named and n not in self.SETUP]
+        return out
+
+    def test_every_job_and_every_lint_step_is_run_or_left_out(self):
+        self.assertEqual(self.forgotten(self.ci), [])
+
+    def test_a_new_step_or_job_is_noticed(self):
+        ci = self.ci.replace("      - name: No mkdir used as a lock\n",
+                             "      - name: A new lint\n        run: true\n      - name: No mkdir used as a lock\n")
+        ci += "  brand-new:\n    runs-on: x\n"
+        self.assertEqual(self.forgotten(ci), ["job brand-new", "lint step A new lint"])
+
+    def test_the_lint_commands_are_the_ci_commands(self):
+        steps = dict(self.steps(self.jobs(self.ci)["lint"]))
+        for check in self.m.CHECKS:
+            if check.name in LINTS:
+                with self.subTest(check=check.name):
+                    self.assertEqual(steps[check.ci_step], [" ".join(check.argv)])
+
+    def test_the_markdown_lint_is_the_pinned_one(self):
+        text = (ROOT / "tools" / "lint-markdown.sh").read_text(encoding="utf-8")
+        self.assertIn(f"pin={self.m.MARKDOWNLINT}\n", text)
+
+    def test_the_shellcheck_commands_are_the_ci_commands(self):
+        steps = self.steps(self.jobs(self.ci)["shell"])
+        run = [lines for name, lines in steps if name.startswith("shellcheck")]
+        self.assertEqual(len(run), 1)
+        self.assertEqual(self.m.SHELLCHECK.splitlines(), [line for line in run[0] if not line.startswith("#")])
+
+    def test_every_key_of_the_times_table_is_a_unit_that_exists(self):
+        table = json.loads((ROOT / "tests" / "local-run-times.json").read_text(encoding="utf-8"))
+        known = set(self.m.unit_weights(ROOT)) | {f"check {c.name}" for c in self.m.CHECKS}
+        known -= {p.name for p in (ROOT / "tests").glob("*.bats")}
+        self.assertEqual(sorted(set(table) - known), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
