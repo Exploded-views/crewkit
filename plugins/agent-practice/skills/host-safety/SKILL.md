@@ -75,6 +75,8 @@ Read `.claude/agent-practice.local.md`, then `~/.claude/agent-practice.md`. Uses
   ```
 
   Then poll the log in bounded calls, and check a few seconds later that the job is alive.
+- **Replace a script that may be running by a rename, never `cp`**: a running shell would read the
+  new bytes halfway through. crewkit's `tools/install-live.sh REVIEWED LIVE SHA256` does it.
 - **Per-job scratch paths only.** A fixed `/tmp/task.patch` gets clobbered by a parallel lane.
 - **Every Bash call runs `cd <worktree> && ...` with absolute paths**, and every `gh` call has
   `-R <owner/repo>`; the working directory resets between calls.

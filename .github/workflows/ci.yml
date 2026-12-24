@@ -268,6 +268,7 @@ jobs:
           - install-closing-line.json
           - install-closing-split.json
           - install-hooks.json
+          - install-live.json
           - check-staged.json
           - kcov-dockerfile.json
           - land-ask-check.json@1of3

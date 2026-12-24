@@ -1,0 +1,145 @@
+{
+  "target": "tools/install-live.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/install-live.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the rename becomes a write into the live file",
+      "old": "mv -f -- \"$tmp\" \"$live\" ||",
+      "new": "{ cat -- \"$tmp\" > \"$live\" && rm -f -- \"$tmp\"; } ||"
+    },
+    {
+      "name": "the temp file is made in the archive folder",
+      "old": "mktemp \"$dir.$name.install-live.XXXXXX\"",
+      "new": "mktemp \"$arch/.$name.install-live.XXXXXX\""
+    },
+    {
+      "name": "usage: a fourth argument allowed",
+      "old": "[ $# -eq 3 ] || die 64",
+      "new": "[ $# -ge 3 ] || die 64"
+    },
+    {
+      "name": "SHA256: the pattern is not anchored at the end",
+      "old": "^[0-9a-f]{64}$ ]]",
+      "new": "^[0-9a-f]{64} ]]"
+    },
+    {
+      "name": "archive: unset falls back to the home folder",
+      "old": "arch=${INSTALL_LIVE_ARCHIVE:-}",
+      "new": "arch=${INSTALL_LIVE_ARCHIVE:-$HOME}"
+    },
+    {
+      "name": "archive: a relative folder allowed",
+      "old": "case $arch in /*) ;; *) die 78",
+      "new": "case $arch in *) ;; /) die 78"
+    },
+    {
+      "name": "archive: a missing folder is made",
+      "old": "[ -d \"$arch\" ] || die 78",
+      "new": "mkdir -p \"$arch\" || die 78"
+    },
+    {
+      "name": "lock wait: not checked",
+      "old": "[[ $wait =~ ^[0-9]{1,6}$ ]] || die 78",
+      "new": "[[ $wait =~ . ]] || die 78"
+    },
+    {
+      "name": "a symlink allowed",
+      "old": "  [ ! -L \"$2\" ] || die 65 \"$1 is a symlink: $2\"\n",
+      "new": ""
+    },
+    {
+      "name": "a path that is no regular file allowed",
+      "old": "  [ -f \"$2\" ] || die 65 \"$1 is not a regular file: $2\"\n",
+      "new": ""
+    },
+    {
+      "name": "the live path not looked at first",
+      "old": "plain_file \"the live path\" \"$live\"\ncase",
+      "new": "case"
+    },
+    {
+      "name": "a bare name stays without ./",
+      "old": "live=$dir$name ",
+      "new": ": "
+    },
+    {
+      "name": "the same file on both sides allowed",
+      "old": "[ ! \"$rev\" -ef \"$live\" ] ||",
+      "new": "[ \"$rev\" != \"$live\" ] ||"
+    },
+    {
+      "name": "the reviewed copy's hash not checked first",
+      "old": "[ \"$(sha \"$rev\")\" = \"$want\" ] || die 65",
+      "new": "[ -r \"$rev\" ] || die 65"
+    },
+    {
+      "name": "no lock",
+      "old": "flock -x -w \"$wait\" 9 ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a busy lock is a failed step, not 75",
+      "old": "die 75",
+      "new": "die 1"
+    },
+    {
+      "name": "the temp file is left behind",
+      "old": "trap '[ -z \"$tmp\" ] || rm -f -- \"$tmp\"' EXIT\n",
+      "new": ""
+    },
+    {
+      "name": "TERM exits 0",
+      "old": "trap 'exit 143' TERM",
+      "new": "trap 'exit 0' TERM"
+    },
+    {
+      "name": "the archive stamp in local time",
+      "old": "$(date -u +",
+      "new": "$(date +"
+    },
+    {
+      "name": "an archive file that is there is written over",
+      "old": "(set -C; : > \"$kept\") 2> /dev/null ||",
+      "new": "(: > \"$kept\") 2> /dev/null ||"
+    },
+    {
+      "name": "the archived copy not checked",
+      "old": "[ \"$(sha \"$kept\")\" = \"$old\" ] || die 65",
+      "new": "[ -f \"$kept\" ] || die 65"
+    },
+    {
+      "name": "the mode not set",
+      "old": "chmod \"$mode\" \"$tmp\" || die 1",
+      "new": "[ -n \"$mode\" ] || die 1"
+    },
+    {
+      "name": "the temp file's hash not checked",
+      "old": "[ \"$(sha \"$tmp\")\" = \"$want\" ] || die 65",
+      "new": "[ -s \"$tmp\" ] || die 65"
+    },
+    {
+      "name": "no second look for a symlink before the rename",
+      "old": "plain_file \"the live path\" \"$live\"\n[ \"$(sha",
+      "new": "[ \"$(sha"
+    },
+    {
+      "name": "a live file changed meanwhile is replaced",
+      "old": "[ \"$(sha \"$live\")\" = \"$old\" ] || die 65",
+      "new": "[ -f \"$live\" ] || die 65"
+    },
+    {
+      "name": "a signal cuts the rename's report short",
+      "old": "trap '' HUP INT TERM\n",
+      "new": ""
+    },
+    {
+      "name": "the bytes after the rename not checked",
+      "old": " && [ \"$(sha \"$live\")\" = \"$want\" ] ||\n",
+      "new": " ||\n"
+    }
+  ]
+}
