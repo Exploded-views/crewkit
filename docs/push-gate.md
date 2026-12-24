@@ -2,7 +2,8 @@
 
 `push-gate/push-gate.sh` is a host-wide pre-push hook. It refuses a push whose new commits or
 pushed tree hold a term from your private denylist or a secret (gitleaks). It runs for every
-repository on the machine through a global `core.hooksPath`, and it fails closed.
+repository on the machine through a global `core.hooksPath`, and it fails closed. It can also
+refuse a push whose tree has no passing local run ([Local run records](#local-run-records)).
 
 ## Install on a node that has nothing else from crewkit
 
@@ -146,6 +147,119 @@ hashes mean something. The owner reads the suite against its upstream at its pin
 pins that `SOURCE`, and a later change to the list (a new file, a new hash) is a different `SOURCE`
 that relaxes nothing until the owner pins it again. `--doctor` lists each entry, and the scheduled
 doctor notifies when the file changes.
+
+## Local run records
+
+The rule: a push that starts CI should already be green here. A record says that a command passed
+on a clean copy of one tree. The gate refuses a push to a listed repository when the pushed tree
+has no record. It never runs anything from the repository. With no rules file, nothing changes.
+
+Three commands, all of `push-gate.sh`:
+
+- `record full [--part K/N] -- COMMAND [ARG...]` runs `COMMAND` and writes the record when it
+  passes. `COMMAND` is the repository's own check.
+- `record-status` prints `full yes (command <sum>)` or `full no` for HEAD's tree, then any part
+  records and which parts are missing. It exits 0 when the full record is there, else 1.
+- `record-check URL REF SHA` is the gate's reader alone, for another push script. It applies the
+  rules file and nothing else (no exempt file, no local-path exit). It exits 0 when nothing is
+  asked or the record is there, else 1 with the reason on stderr.
+
+### Writing a record
+
+`record` refuses outside a work tree, with no commit, and when git reports a staged, unstaged or
+untracked file, whatever `status.showUntrackedFiles` says. It then clones the repository into a
+private folder under `TMPDIR` (or `/tmp`), so your checkout stays free while the run goes on and
+an ignored file cannot make a test pass. The clone gets your `origin` refs, has its push address
+switched off and has HEAD checked out detached.
+
+`COMMAND` runs in the clone with stdin from `/dev/null`, without git's local variables, `BASH_ENV`
+or `ENV`, and in a process group of its own. When it ends, anything it left running in that group
+is stopped (TERM, then KILL after 5 seconds). The private folder is then removed.
+
+Two variables are set for it:
+
+- `CREWKIT_RECORD_OUT`: a file outside the clone. The command may write `ran ...` and `left ...`
+  lines to it, to say what it ran and what it left out. Each is the word `ran` or `left`, a space, and 1 to 200
+  characters of `A-Za-z0-9 ._/@:+,-`, no word starting with `/`, at most 500 lines. With no
+  report the record says `ran command ok`.
+- `CREWKIT_RECORD_PART`: `K/N` in a part run, else unset.
+
+No record is written when the command fails, when the run changes the clone (HEAD, the index, a
+tracked file or a new untracked file), when the report is bad, or on INT, TERM or HUP. One line
+says which. An older record stays.
+
+### The record
+
+`<tree id>.full` in `push_gate.records` (default `~/.local/state/crewkit/gate-records`), mode 0600
+in a 0700 folder:
+
+```text
+crewkit-record 1
+tree <tree id>
+kind full
+os <uname -s>
+command <sha256 of the command's words, each followed by a NUL>
+ran command ok
+end 7
+```
+
+The reader takes only a regular file (no link) that you own, at most 64 KiB, whole and exact.
+Anything else is no record. The tree is what counts: an amended message or a commit that changes
+no file keeps the record.
+
+### Parts
+
+A long check can run in up to 16 parts. `record full --part 2/4 -- COMMAND` writes a part record.
+When all four parts of the same tree, command and system are there, the last one writes the full
+record, with the `ran` and `left` lines in the order of the parts. Parts can run hours apart, in
+any order, two at once included, and a part may be run again. The command's words must be the same
+for every part, so let it read `CREWKIT_RECORD_PART`.
+
+### The rules file
+
+`~/.config/crewkit/push-gate-records` (`push_gate.record_rules`) is yours. One rule a line:
+`<push URL regex> <ref regex> <what>`, where `<what>` is `none`, `full` or `full:<sum>`. The
+regexes are extended, matched against the push URL
+as git gives it and the full remote ref. `#` lines and blank lines are ignored. The first rule
+whose two parts match decides. No file or no match asks for nothing.
+
+```text
+# archive branches start no CI
+github\.com[:/]owner/repo(\.git)?$ ^refs/heads/archive/ none
+github\.com[:/]owner/repo(\.git)?$ ^refs/             full
+```
+
+A push URL no rule matches is asked for nothing, so cover every form you push to.
+
+`full` takes a record of any command, so a run of `record full -- true` satisfies it. `full:<sum>`
+takes only a record whose `command` line holds that sum, 64 lowercase hex: the sha256 of the
+command's words, each followed by a NUL. A joined record holds the sum of its parts' command. Run
+your check once and copy the sum from `record-status`. A record of another command refuses the
+push and says so. The sum covers the words only, not what the files they name hold.
+
+```text
+# only the record of this one command counts (copy its sum from record-status)
+github\.com[:/]owner/repo(\.git)?$ ^refs/ full:<64 hex digits>
+```
+
+A file that cannot be read, a line of another shape, a carriage return, a NUL byte, an unknown
+kind or an invalid regex refuses every push to a gated remote. The message names the line number,
+never its text. `--doctor` has a `records` line, and the scheduled doctor says when the file
+changes. `skip-all` remotes and local-path pushes are not asked.
+
+Both settings must be absolute paths (a leading `~/` is fine).
+
+### What it does not do
+
+It catches an honest slip. It does not stop:
+
+- a record written by hand;
+- a merge button, or an edit on the website;
+- a pull request opened from a branch pushed earlier.
+
+CI tests a change merged with the main branch. The record is for the branch as it is. A record
+speaks for the system it was made on (its `os` line): a pass on Linux says nothing about macOS or
+bash 3.2, which stay with CI.
 
 ## Claude Code: refuse commands that skip the hooks
 
@@ -638,6 +752,10 @@ file, and the value is never printed.
   delete only when the sha is all zeros at that length. A blank line is skipped; any other line
   refuses the push, which includes every push whose source holds a line break. Push such a commit
   by its sha.
+- **Local run records** are checked next, before any scan, for each ref that is not a delete and
+  that the rules file asks about ([Local run records](#local-run-records)). A missing record
+  blocks the push and says so, naming the tree and never the ref or the URL. The scans run as
+  before when the record is there.
 - **What it scans,** for each pushed ref: the branch name; an annotated tag's message, tagger
   and signature (and those of any tag it points to); every new commit's author, committer,
   message and diff; every file and path in the pushed tree; and gitleaks over the tags, the
@@ -809,7 +927,9 @@ error 2, 127 for a missing command, 137 or 143 for a signal, 1 with no FAIL line
 never ok. The `exempt` line is compared too: a changed exempt file (a `skip-all` line added)
 sends `push-gate: the exempt file changed: 1 exempt, 2 skip-all`, counts only. The `vendored` line
 is compared the same way (`push-gate: the vendored file changed: 2 dir(s) for 1 URL pattern(s)`);
-a state file from before it existed reads as before, with no notice on the first run.
+a state file from before it existed reads as before, with no notice on the first run. The
+`records` line is compared the same way (`push-gate: the record rules file changed: 2 rule(s)`),
+with no notice from a state file that is older than it.
 
 A repository's own hook tool can drop the shim (`husky install` rebuilds `.husky/_/`); the
 scheduled doctor is what notices. If the gate's installed copy is removed, the shim refuses the
@@ -847,7 +967,9 @@ arguments and reads only the user's settings.
   an invalid line, which is a `FAIL` naming the line number; detail: the counts of directories and
   URL patterns and the file's first 12 sha256 hex, or `none (nothing relaxed)`; then one
   `vendored:<dir>` line for each entry: `ok rule <N> (SOURCE <first 12 hex of its pin>)`, N being the
-  line's place among the setting's rule lines, never its URL pattern), `root`
+  line's place among the setting's rule lines, never its URL pattern), `records` (the record
+  rules: `ok none (no repository asks for a record)`, or `ok <N> rule(s), <first 12 sha256 hex>`,
+  or a `FAIL` naming the line number; never a pattern), `root`
   (`push_gate.root` is set and a directory; detail: how many repositories), then
   `repo:~/<path>`, one for each checkout under the root (linked worktrees included) whose
   `core.hooksPath`, as git reads it there, isn't the global one: `ok` with the shim, `FAIL`

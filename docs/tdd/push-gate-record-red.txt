@@ -2,6 +2,10 @@ push gate local run records: RED run, 2026-12-23: the new tests against the gate
 
 Two pass: a skip-all remote and a local path ask for nothing (existing behaviour), and the other-owner test is skipped without root. Every other test fails, the usage test only at its last line (a good command line).
 
+The rule that names the command (full:<sum>), the test of the example URL pattern and their
+assertions came after a first reading of the code, so this run does not hold them and they have no
+RED run.
+
 1..50
 not ok 1 record: a staged, an unstaged and an untracked file each refuse
 not ok 2 record: a setting that hides untracked files changes nothing

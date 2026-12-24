@@ -118,6 +118,9 @@ good() { G=('crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" "comm
 @test "record: outside a work tree and with no commit it refuses" {
   cd "$BATS_TEST_TMPDIR"; rec -- true
   [ "$status" -eq 1 ]; [[ $output == *"record: not inside a work tree"* ]]
+  sandbox; cd "$R"; rec -- true   # a bare repository
+  [ "$status" -eq 1 ]; [[ $output == *"record: not inside a work tree"* ]]
+  cd "$BATS_TEST_TMPDIR"
   git init -q e; cd e; rec -- true
   [ "$status" -eq 1 ]; [[ $output == *"record: this repository has no commit"* ]]
   no_record
@@ -241,8 +244,9 @@ EOF
 
 @test "record: a change the clone's index does not show is still seen" {
   sandbox
-  # same size, the old mtime put back: the run's index alone would call the file unchanged
-  rec -- sh -c 'git config core.checkStat minimal; git config core.trustctime false; touch -r a.txt ../stamp; echo bass > a.txt; touch -r ../stamp a.txt'
+  # same size, the old mtime put back, the index made newer than the file: the run's own index
+  # calls the file unchanged
+  rec -- sh -c 'git config core.checkStat minimal; git config core.trustctime false; sleep 1.1; touch .git/index; touch -r a.txt ../stamp; echo bass > a.txt; touch -r ../stamp a.txt; [ -z "$(git status --porcelain)" ]'
   [ "$status" -eq 1 ]; [[ $output == *"the run changed the clone"* ]]
   no_record
 }
@@ -338,7 +342,8 @@ stopped() {
 
 @test "record: a command that ignores TERM is killed" {
   sandbox
-  stopped TERM 'trap "" TERM; echo $$ > "$1/sh"; : > "$1/ready"; i=0; while [ $i -lt 40 ]; do sleep 1; i=$((i+1)); done'
+  stopped TERM 'trap "" TERM; echo $$ > "$1/sh"; : > "$1/ready"; i=0; while [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done; : > "$1/finished"'
+  [ ! -e "$P/finished" ]
   gone "$(cat "$P/sh")"
 }
 
@@ -393,7 +398,7 @@ part records of 4: have 1 3, missing 2 4 (command $(digest "${PART_CMD[@]}" | cu
   [ "$(grep -c '^part records of' <<<"$output")" -eq 2 ]
   part 2/4; part 4/4
   run "$GATE" record-status
-  [ "$status" -eq 0 ]; [ "$output" = "full yes" ]
+  [ "$status" -eq 0 ]; [ "$output" = "full yes (command $(digest "${PART_CMD[@]}"))" ]
 }
 
 @test "parts: the same part twice joins nothing; a failed part keeps the older part record" {
@@ -622,6 +627,64 @@ refused() { check; [ "$status" -eq 1 ] || { echo "taken as a record: ${1:-}"; ca
   gate "$(line)"; [ "$status" -eq 0 ]
   user_setting "push_gate.record_rules: mine"
   gate "$(line)"; [ "$status" -eq 1 ]
+}
+
+@test "rules: a rule can name the command, and then only that command's record counts" {
+  sandbox
+  rec -- true
+  run "$GATE" record-status
+  [ "$status" -eq 0 ]; [ "$output" = "full yes (command $(digest true))" ]
+  rules ". . full:$(digest true)"
+  check; [ "$status" -eq 0 ]
+  gate "$(line)"; [ "$status" -eq 0 ]
+  rules ". . full:$(digest sh check.sh)"
+  local say; say="push-gate: the local record for tree $(tree | cut -c1-12) is from another command than the rule names"
+  check; [ "$status" -eq 1 ]; [ "$output" = "$say" ]
+  gate "$(line)"; [ "$status" -eq 1 ]
+  grep -qxF "$say" <<<"$output"
+  grep -q '^push-gate: BLOCKED: ' <<<"$output"
+  none 'no passing local record' <<<"$output"
+  rules '. . full'
+  check; [ "$status" -eq 0 ]
+  mv "$RD" "$SB/rd"
+  rules ". . full:$(digest true)"
+  check; [ "$status" -eq 1 ]; [[ $output == *"no passing local record"* ]]
+}
+
+@test "rules: a joined record answers for the command of its parts" {
+  sandbox
+  part 1/2; part 2/2
+  rules ". . full:$(digest "${PART_CMD[@]}")"
+  check; [ "$status" -eq 0 ]
+  rules ". . full:$(digest true)"
+  check; [ "$status" -eq 1 ]; [[ $output == *"from another command than the rule names" ]]
+}
+
+@test "rules: a sum that is not 64 lowercase hex makes the line invalid" {
+  sandbox
+  local d bad; d=$(digest true)
+  for bad in full: full:abc "full:${d%?}" "full:${d}0" "full:$(tr a-f A-F <<<"$d")" "none:$d" "$d" "full:$d:x"; do
+    rules ". . $bad"
+    check
+    [ "$status" -eq 1 ] && [[ $output == *"line 1 has an unknown kind"* ]] || { echo "$bad: $status $output"; return 1; }
+  done
+}
+
+@test "rules: the documented example pattern takes each form of one repository's push URL" {
+  sandbox
+  # the pattern as docs/push-gate.md has it, with only the host changed to a made-up one
+  local u pattern
+  pattern=$(sed -n 's/ .*//; /^github.*repo/{s/^github/example/p;q;}' "$REPO/docs/push-gate.md")
+  [ "$pattern" = 'example\.com[:/]owner/repo(\.git)?$' ]
+  rules "$pattern . full"
+  for u in git@example.com:owner/repo.git ssh://git@example.com/owner/repo.git \
+    https://example.com/owner/repo.git https://example.com/owner/repo \
+    https://user@example.com/owner/repo.git; do
+    URL=$u; check
+    [ "$status" -eq 1 ] || { echo "not asked: $u"; return 1; }
+  done
+  URL=https://example.com/owner/repo-two.git; check
+  [ "$status" -eq 0 ]
 }
 
 # --- the hook ------------------------------------------------------------------------------------

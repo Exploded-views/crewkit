@@ -65,6 +65,10 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 1 | `--doctor`, `gate-check` | At least one check is FAIL. |
 | 2 | `--doctor`, `gate-check` | Their own error (settings unreadable, the root can't be listed, not a repository). |
 | 78 | `install` | An owner step comes first (the denylist, or the verified gitleaks); nothing changed. |
+| 1 | `record` | No record written: not a work tree, no commit, a file not committed, the command failed or was stopped, the run changed the clone, a bad report, or the record could not be written. |
+| 1 | `record-status` | No full record for HEAD's tree (or no commit). |
+| 1 | `record-check` | The record is asked and not there or is of another command than the rule names, the rules file or the settings can't be read, or the commit isn't here. |
+| 64 | `record`, `record-status`, `record-check` | Usage. |
 | 1 | `doctor-watch` | A FAIL (`--doctor` exited 1 with FAIL lines); a failed notify keeps this code. |
 | 2 | `doctor-watch` | The doctor's own error: any `--doctor` exit but 0, or 1 with FAIL lines (2, a crash's 127, a signal's 137 or 143). Never read as ok. |
 | 78 | `schedule` | The gate isn't installed yet (`install --global-hooks --yes`, or `install --repo-hooks-only --yes`, first). |

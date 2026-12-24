@@ -363,6 +363,11 @@ jobs:
           - push-gate.json@2of3
           - push-gate.json@3of3
           - push-gate-refs.json
+          - push-gate-record.json@1of4
+          - push-gate-record.json@2of4
+          - push-gate-record.json@3of4
+          - push-gate-record.json@4of4
+          - push-gate-record-hook.json
           - run-approved-packet.json@1of4
           - run-approved-packet.json@2of4
           - run-approved-packet.json@3of4
@@ -443,7 +448,7 @@ jobs:
           mapfile -t plugin_sh < <(grep -l '^#!/usr/bin/env bash' plugins/crew-*/bin/* 2>/dev/null || true)
           # The crewkit CLI: the dispatcher and the verbs' scripts with a bash shebang (a Python verb is not shell).
           mapfile -t libexec_sh < <(grep -l '^#!/usr/bin/env bash' libexec/crewkit-* 2>/dev/null || true)
-          shellcheck -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/hooks/_dispatch
+          shellcheck -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/record.sh push-gate/hooks/_dispatch
           shellcheck -s sh push-gate/shim.sh
           shellcheck -s bash tests/*.bash lib/settings.sh libexec/ck/*.sh
       - name: install.sh dry run changes nothing and exits 0

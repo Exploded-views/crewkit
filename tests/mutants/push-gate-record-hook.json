@@ -1,0 +1,19 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/push-gate-record.bats"
+  ],
+  "mutants": [
+    {"name": "the hook never asks for records", "old": "((${#rr_kind[@]} == 0)) || record_require", "new": ":"},
+    {"name": "a bad rules file does not refuse the push", "old": "record_rules_load || fatal", "new": "record_rules_load || true"},
+    {"name": "a relative records or rules path read from the repository", "old": "[[ $records == /* && $record_rules == /* ]]", "new": "true"},
+    {"name": "record.sh not part of the installed gate's version", "old": "push-gate/record.sh push-gate/hooks", "new": "push-gate/hooks"},
+    {"name": "--doctor has no records line", "old": "check_records || bad=1", "new": ":"},
+    {"name": "--doctor: a bad rules file is not a FAIL", "old": "check_records || bad=1", "new": "check_records"},
+    {"name": "doctor-watch: a changed rules file is not said", "old": "[[ -n $prev_rr && $rr != \"$prev_rr\" ]]", "new": "false"},
+    {"name": "doctor-watch: an older state file makes a notice", "old": "[[ -n $prev_rr && $rr != \"$prev_rr\" ]]", "new": "[[ $rr != \"$prev_rr\" ]]"},
+    {"name": "doctor-watch: a changed rules file is not recorded", "old": " || $rr != \"$prev_rr\" ]]; then", "new": " ]]; then"}
+  ]
+}

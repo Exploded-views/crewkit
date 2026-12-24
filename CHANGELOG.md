@@ -35,6 +35,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Added
 
+- Push gate: local run records. `push-gate.sh record full -- COMMAND` runs a check on a private clean clone of HEAD and records a pass for its tree, in parts if wanted; `record-status` and `record-check` read it. An owner rules file (`push_gate.record_rules`) lists which pushes need a record, and of which command if wanted, and the gate refuses one without it. With no rules file nothing changes.
 - CI runs `install.sh`'s downgrade check under bash 3.2 with a fake installed rtk: `tools/downgrade-cases.sh MAJOR.MINOR` dry-runs the rtk step with an older, a newer, a slow and a hanging one, as a step of the `bash32` and `macos` jobs. `macos` is off while the repo is private.
 - `tools/lint-skills.py` refuses a bare mid-body `! cmd` line in a tracked `tests/*.bats` file (errexit ignores a negated command, so it asserts nothing); the last line of a body and a line with `||` pass. The 17 silent lines in the suite, and 3 negations inside one-line loops that the lint cannot see yet, now end in `|| false`, and `tests/mutants/lint-bats-negation.json` pins the rule.
 - `install.sh` ends every run with one closing line naming the outcome and the exit code: `done`, `dry run`, `paused`, `failed` or `interrupted` (INT exits 130, TERM 143), and removes its work directory in every case (issue 36).

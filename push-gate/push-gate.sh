@@ -22,11 +22,19 @@
 #                                    one pointer line (check ids only) to push_gate.notify_command
 #   push-gate.sh schedule [--yes]    run the installed gate's doctor-watch hourly: a launchd agent
 #                                    (macOS) or a systemd user timer (Linux)
+#   push-gate.sh record full [--part K/N] -- COMMAND [ARG...]
+#                                    run COMMAND on a private clean clone of HEAD and, when it
+#                                    passes, write a local record for HEAD's tree (record.sh)
+#   push-gate.sh record-status       "full yes" or "full no" for HEAD's tree, and its parts
+#   push-gate.sh record-check URL REF SHA
+#                                    the record reader alone, for another push script
 #
 # Settings (docs/settings.md), user-only, so no repository or environment can redirect them:
 # push_gate.denylist, push_gate.exempt, push_gate.gitleaks, push_gate.log, push_gate.root,
 # push_gate.vendored (the owner's pins for vendored public test vectors: the one thing that
-# leaves files out of the gitleaks scans, and only a file whose bytes match its SOURCE's sha256).
+# leaves files out of the gitleaks scans, and only a file whose bytes match its SOURCE's sha256),
+# push_gate.records and push_gate.record_rules (local run records: a push that starts CI should
+# already be green here; the rules say which pushes need a record).
 #
 # The hook fails closed: no gitleaks, a gitleaks that isn't the verified install, a missing,
 # empty or invalid denylist, and any git or grep error all refuse the push. An empty result
@@ -41,7 +49,8 @@
 # Exit (docs/exit-codes.md): hook 0 = pass, 1 = blocked; install 0 = done or dry run,
 # 1 = refused, 78 = an owner step first; --doctor, gate-check and doctor-watch 0 = healthy,
 # 1 = a FAIL, 2 = their own error; schedule 0 = done or dry run, 1 = failed, 78 = install the
-# gate first; 64 = usage.
+# gate first; record 0 = written, 1 = no record; record-status 0 = the full record is there,
+# 1 = not; record-check 0 = nothing asked or there, 1 = not; 64 = usage.
 set -uo pipefail
 # git reads these too: GIT_DIFF_OPTS adds context lines whatever -U0 says, and the others clash with
 # --literal-pathspecs.
@@ -51,6 +60,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)   # not -P: a test tree of sy
 root=${here%/*}
 # shellcheck source=SCRIPTDIR/../lib/settings.sh
 source "$root/lib/settings.sh"
+# shellcheck source=SCRIPTDIR/record.sh
+source "$here/record.sh"
 GATE_DIR=$HOME/.local/share/crewkit/gate
 home_p=''   # tilde's cache: never taken from the environment
 SHIM_MARK='# crewkit push-gate shim'
@@ -90,7 +101,11 @@ load_settings() {
     log=$(setting push_gate.log "$HOME/.local/state/crewkit/push-gate.log") &&
     scan_root=$(setting push_gate.root "") &&
     vendored=$(setting push_gate.vendored "$HOME/.config/crewkit/push-gate-vendored") &&
-    notify=$(setting push_gate.notify_command "")
+    notify=$(setting push_gate.notify_command "") &&
+    records=$(setting push_gate.records "$HOME/.local/state/crewkit/gate-records") &&
+    record_rules=$(setting push_gate.record_rules "$HOME/.config/crewkit/push-gate-records") &&
+    # a relative one would be read from the repository the gate runs in
+    [[ $records == /* && $record_rules == /* ]]
 }
 
 # vendored_load: reads the owner's vendored file into the parallel arrays vd_dir, vd_pin and vd_re
@@ -645,6 +660,9 @@ cmd_hook() {
     vdl+=("${vd_dir[i]}") vpins+="${vd_dir[i]} ${vd_pin[i]}"$'\n'
   done
 
+  # The owner's record rules: like the vendored file, a bad one refuses every gated push.
+  record_rules_load || fatal "the record rules file at $(tilde "$record_rules") is unusable: $rr_problem"
+
   local p
   p=$(gitleaks_problem "$root/gitleaks.sha256"); [[ -z $p ]] || block "$p"
   pats=$(mktemp) || fatal "mktemp failed"
@@ -671,6 +689,8 @@ cmd_hook() {
   local sha='([0-9a-f]{40}|[0-9a-f]{64})'
   local shape="^.* $sha ([^ ]+) $sha\$"
   refs=$(cat) || fatal "the list of refs can't be read"
+  # Local run records, before any scan: a missing one is said at once.
+  ((${#rr_kind[@]} == 0)) || record_require
   while IFS= read -r line; do
     seen=$((seen + 1))
     [[ -z $line ]] && continue
@@ -817,7 +837,7 @@ cmd_hook() {
 # "<check-id> <ok|FAIL> <detail>" line and returns 0 for ok, 1 for FAIL.
 report() { printf '%s %s %s\n' "$1" "$2" "$3"; [[ $2 == ok ]]; }
 
-GATE_FILES=(push-gate/push-gate.sh push-gate/hooks/_dispatch push-gate/shim.sh push-gate/gitleaks-rules.toml)
+GATE_FILES=(push-gate/push-gate.sh push-gate/record.sh push-gate/hooks/_dispatch push-gate/shim.sh push-gate/gitleaks-rules.toml)
 tree_version() { (cd "$1" && cat "${GATE_FILES[@]}") | sha256 /dev/stdin | cut -c1-12; }
 gate_version() { (cd "$GATE_DIR" 2>/dev/null && cat "${GATE_FILES[@]}" 2>/dev/null) | sha256 /dev/stdin | cut -c1-12; }
 
@@ -952,6 +972,7 @@ cmd_doctor() {
   check_gitleaks || bad=1
   check_exempt || bad=1
   check_vendored || bad=1
+  check_records || bad=1
   if [[ -z $scan_root ]]; then report root FAIL "push_gate.root is not set (docs/settings.md)"; bad=1
   elif [[ ! -d $scan_root ]]; then report root FAIL "push_gate.root $(tilde "$scan_root") is not a directory"; bad=1
   else
@@ -1109,12 +1130,12 @@ cmd_shim() {
 
 # doctor-watch: run --doctor and compare its FAIL set, and its exempt line, with the last run's.
 # Only a change sends a pointer: "push-gate: N FAIL: <ids>", "push-gate: ok", "push-gate: doctor
-# error (exit N)", "the exempt file changed: <counts>" and "the vendored file changed: <counts>",
-# joined with "; " when more than one changes.
+# error (exit N)", "the exempt file changed: <counts>", "the vendored file changed: <counts>"
+# and "the record rules file changed: <count>", joined with "; " when more than one changes.
 # The message is the notify command's last argument; a notify that fails isn't recorded, so the
 # next run sends it again. Exit: 0 healthy, 1 a FAIL, 2 the doctor's own error.
 cmd_doctor_watch() {
-  local out rc state prev=ok prev_ex='' prev_vd='' ex vd line n ids=() parts=() pointer f
+  local out rc state prev=ok prev_ex='' prev_vd='' prev_rr='' ex vd rr line n ids=() parts=() pointer f
   load_settings || { echo "push-gate: the settings can't be read" >&2; exit 2; }
   out=$("$0" --doctor 2>/dev/null); rc=$?
   while IFS= read -r line; do
@@ -1129,14 +1150,17 @@ cmd_doctor_watch() {
   else state="error $rc"; pointer="doctor error (exit $rc)"; rc=2
   fi
   f=$HOME/.local/state/crewkit/push-gate-doctor.state
-  if [[ -r $f ]]; then { IFS= read -r prev; IFS= read -r prev_ex; IFS= read -r prev_vd; } < "$f" || true; fi
+  if [[ -r $f ]]; then { IFS= read -r prev; IFS= read -r prev_ex; IFS= read -r prev_vd; IFS= read -r prev_rr; } < "$f" || true; fi
   ex=$(sed -n 's/^exempt ok //p' <<<"$out")
   [[ -n $ex ]] || ex=$prev_ex   # no exempt line this run (an error): nothing to compare
   vd=$(sed -n 's/^vendored ok //p' <<<"$out")
   [[ -n $vd ]] || vd=$prev_vd   # no vendored line this run (a FAIL or an error): nothing to compare
+  rr=$(sed -n 's/^records ok //p' <<<"$out")
+  [[ -n $rr ]] || rr=$prev_rr   # the same for the records line
   [[ $state != "$prev" ]] && parts+=("$pointer")
   [[ -n $prev_ex && $ex != "$prev_ex" ]] && parts+=("the exempt file changed: ${ex% (sha256 *}")
   [[ -n $prev_vd && $vd != "$prev_vd" ]] && parts+=("the vendored file changed: ${vd% (sha256 *}")
+  [[ -n $prev_rr && $rr != "$prev_rr" ]] && parts+=("the record rules file changed: ${rr%, *}")
   if ((${#parts[@]})); then
     pointer="push-gate: ${parts[0]}"
     for ((n = 1; n < ${#parts[@]}; n++)); do pointer+="; ${parts[n]}"; done
@@ -1147,8 +1171,8 @@ cmd_doctor_watch() {
       echo "$pointer"
     fi
   fi
-  if [[ $state != "$prev" || $ex != "$prev_ex" || $vd != "$prev_vd" ]]; then
-    mkdir -p "${f%/*}" && printf '%s\n%s\n%s\n' "$state" "$ex" "$vd" > "$f.new" && mv "$f.new" "$f"
+  if [[ $state != "$prev" || $ex != "$prev_ex" || $vd != "$prev_vd" || $rr != "$prev_rr" ]]; then
+    mkdir -p "${f%/*}" && printf '%s\n%s\n%s\n%s\n' "$state" "$ex" "$vd" "$rr" > "$f.new" && mv "$f.new" "$f"
   fi
   exit "$rc"
 }
@@ -1209,5 +1233,8 @@ case ${1:-} in
   shim) shift; cmd_shim "$@" ;;
   doctor-watch) shift; cmd_doctor_watch "$@" ;;
   schedule) shift; cmd_schedule "$@" ;;
+  record) shift; cmd_record "$@" ;;
+  record-status) shift; cmd_record_status "$@" ;;
+  record-check) shift; cmd_record_check "$@" ;;
   *) usage ;;
 esac
