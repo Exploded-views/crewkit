@@ -568,7 +568,7 @@ late_stop() {
   run env PATH="$SB/bin:$PATH" bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$SB/pid" "$GATE" record full "$@"
 }
 
-@test "record: a stop after the command has ended writes nothing, or says what stands" {
+@test "record: a stop after the command has ended writes nothing" {
   sandbox
   late_stop -- true
   [ "$status" -eq 1 ]; [ "$output" = "record: stopped by a signal; no record written" ]
@@ -576,6 +576,28 @@ late_stop() {
   late_stop --part 1/2 -- true
   [ "$status" -eq 1 ]
   no_record; no_private
+}
+
+@test "parts: what keeps the last part from joining leaves that part, and says so" {
+  sandbox
+  local real; real=$(command -v chmod)
+  part 1/2
+  # the second chmod of a record is the joined one's: the stop comes there
+  mkdir -p "$SB/bin"
+  printf '#!/bin/sh\nif [ "$1" = 600 ]; then echo x >> "%s"; [ "$(wc -l < "%s")" -ne 2 ] || kill -TERM "$(cat "%s")"; fi\nexec "%s" "$@"\n' \
+    "$SB/n" "$SB/n" "$SB/pid" "$real" > "$SB/bin/chmod"
+  "$real" +x "$SB/bin/chmod"
+  run env PATH="$SB/bin:$PATH" bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$SB/pid" "$GATE" record full --part 2/2 -- "${PART_CMD[@]}"
+  [ "$status" -eq 1 ]
+  [ "$output" = "record: stopped by a signal; part 2/2 is recorded, the parts are not joined" ]
+  [ ! -e "$(joined)" ]; [ -f "$(part_file 2 2)" ]
+  mkdir "$(joined)"   # no record can be put there
+  part 2/2
+  [ "$status" -eq 1 ]
+  [ "$output" = "record: the record can't be written; part 2/2 is recorded, the parts are not joined" ]
+  [ -f "$(part_file 2 2)" ]
+  rmdir "$(joined)"
+  part 2/2; [ "$status" -eq 0 ]; [ -f "$(joined)" ]
 }
 
 @test "record: a relative TMPDIR reaches the command as a whole path" {
@@ -597,6 +619,13 @@ late_stop() {
   rec -- sh -c 'git rev-parse origin/main > "$1"' _ "$SB/seen"
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ "$(cat "$SB/seen")" = "$(git rev-parse origin/main)" ]
+  # a branch here whose name is a folder there
+  git -C "$R" branch fix/x main
+  git fetch -q --depth 1 origin '+refs/heads/*:refs/remotes/origin/*'
+  git branch fix
+  rec -- sh -c 'git rev-parse origin/fix/x > "$1"' _ "$SB/seen"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(cat "$SB/seen")" = "$(git rev-parse origin/fix/x)" ]
 }
 
 @test "rules: a byte that is no character does not take a ref or a URL out of a rule" {

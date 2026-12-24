@@ -69,3 +69,5 @@ not ok 50 doctor-watch: a changed rules file is said; a state file older than th
 # not ok: nothing the command does to its clone reaches the source's files; a report of another part than the one asked
 # for; a stop after the command has ended; a relative TMPDIR; a shallow checkout whose origin moved on; a byte that is no
 # character; the documented example pattern.
+
+# After the second review: one test, and one case more for the shallow checkout, both run red
