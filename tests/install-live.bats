@@ -155,7 +155,7 @@ $LIVE
 
 @test "without sha256sum it uses shasum" {
   command -v shasum > /dev/null || skip "no shasum here"
-  only bash env cat cp mv rm chmod stat mktemp date flock shasum perl
+  only bash env cat cp ln mv rm chmod stat mktemp date flock shasum perl
   run env PATH="$T/only" "$TOOL" "$REV" "$LIVE" "$SHA"
   [ "$status" -eq 0 ]
   cmp "$REV" "$LIVE"
@@ -284,9 +284,11 @@ $LIVE
 }
 
 @test "a lock that is let go in time is taken: it waits" {
+  # The holder lets go half a second after the tool has asked for the lock, and by itself after 20 seconds.
+  stub flock ': > "$T/asked"' 'exec "$REAL" "$@"'
   exec 8< "$T/live"
   flock -x -n 8
-  sleep 1 3>&- &
+  { for ((i = 0; i < 200; i++)); do [ ! -e "$T/asked" ] || break; sleep 0.1; done; sleep 0.5; } 3>&- &
   pid=$!
   exec 8<&-
   INSTALL_LIVE_LOCK_WAIT=20 go "$REV" "$LIVE" "$SHA"
@@ -333,6 +335,26 @@ $LIVE
   [[ $output == *"cannot copy the old file to the archive"* ]]
   untouched
   no_archive
+}
+
+@test "even a KILL in the middle of the copy leaves nothing under the name of a complete old file" {
+  stub cp 'for a; do last=$a; done' 'echo cut > "$last"' 'kill -KILL "$PPID"'
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 137 ]
+  untouched
+  [ -n "$(names "$T/arch")" ]
+  for f in "$T/arch/"tool.sh.pre-*; do [ ! -e "$f" ]; done
+}
+
+@test "a folder with the archive file's name is not written into" {
+  stub date 'echo 20260101T000000Z'
+  kept=$T/arch/tool.sh.pre-20260101T000000Z-${OLD:0:12}
+  mkdir "$kept"
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 75 ]
+  [ "$(names "$T/arch")" = "${kept##*/}" ]
+  [ -z "$(names "$kept")" ]
+  untouched
 }
 
 @test "nobody else can read the archived copy before it has LIVE's mode" {
@@ -399,15 +421,25 @@ $LIVE
 @test "a rename that happened and still reports a failure is not called the old file" {
   stub mv '"$REAL" "$@"' 'exit 1'
   go "$REV" "$LIVE" "$SHA"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 74 ]
   [[ $output == *"was replaced"*"the old file is in $T/arch/tool.sh.pre-"* ]]
   cmp "$REV" "$LIVE"
+}
+
+@test "a LIVE that can't be read after the rename is exit 74, and it says to compare the hash" {
+  h=sha256sum
+  command -v "$h" > /dev/null || h=shasum
+  stub "$h" '[ ! -e "$T/renamed" ] || exit 1' 'exec "$REAL" "$@"'
+  stub mv ': > "$T/renamed"' 'exec "$REAL" "$@"'
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 74 ]
+  [[ $output == *"cannot read $LIVE after the rename"*"compare its sha256"*"the old file is in $T/arch/tool.sh.pre-"* ]]
 }
 
 @test "a LIVE that is a symlink after the rename is reported, right bytes or not" {
   stub mv '"$REAL" "$@" || exit' 'for a; do last=$a; done' '"$REAL" "$last" "$T/aside"; ln -s "$T/aside" "$last"'
   go "$REV" "$LIVE" "$SHA"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 74 ]
   [[ $output == *"does not hold the reviewed bytes now"* ]]
 }
 
@@ -415,7 +447,7 @@ $LIVE
   # called through bash: some env commands open a closed stdout again
   rc=0
   bash "$TOOL" "$REV" "$LIVE" "$SHA" >&- 2> "$T/err" || rc=$?
-  [ "$rc" -eq 1 ]
+  [ "$rc" -eq 74 ]
   cmp "$REV" "$LIVE"
   [[ $(cat "$T/err") == *"install-live: $LIVE was replaced"*"the old file is in $T/arch/tool.sh.pre-"* ]]
 }
@@ -428,15 +460,41 @@ $LIVE
   rc=0
   env PATH="$T/bin:$PATH" "$TOOL" "$REV" "$LIVE" "$SHA" >&6 2> "$T/err" || rc=$?
   exec 6>&-
-  [ "$rc" -eq 1 ]
+  [ "$rc" -eq 74 ]
   cmp "$REV" "$LIVE"
   [[ $(cat "$T/err") == *"install-live: $LIVE was replaced"* ]]
+}
+
+@test "when nothing at all can be written, the exit code alone tells: 74 replaced, 65 refused" {
+  mkfifo "$T/pipe"
+  exec 5<> "$T/pipe"
+  exec 6> "$T/pipe"
+  exec 5>&-
+  rc=0
+  bash "$TOOL" "$REV" "$LIVE" "$OLD" >&6 2>&6 || rc=$?
+  [ "$rc" -eq 65 ]
+  untouched
+  rc=0
+  bash "$TOOL" "$REV" "$LIVE" "$SHA" >&6 2>&6 || rc=$?
+  exec 6>&-
+  [ "$rc" -eq 74 ]
+  cmp "$REV" "$LIVE"
+  cp -p "$T/old" "$LIVE"
+  mv "$T/arch" "$T/arch-1"   # the same old bytes in the same second would be a 75
+  mkdir "$T/arch"
+  rc=0
+  bash "$TOOL" "$REV" "$LIVE" "$OLD" >&- 2>&- || rc=$?
+  [ "$rc" -eq 65 ]
+  rc=0
+  bash "$TOOL" "$REV" "$LIVE" "$SHA" >&- 2>&- || rc=$?
+  [ "$rc" -eq 74 ]
+  cmp "$REV" "$LIVE"
 }
 
 @test "wrong bytes after the rename are reported, with the place of the old file" {
   stub mv '"$REAL" "$@" || exit' 'for a; do last=$a; done' 'echo bad >> "$last"'
   go "$REV" "$LIVE" "$SHA"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 74 ]
   [[ $output == *"does not hold the reviewed bytes now; the old file is in $T/arch/tool.sh.pre-"* ]]
   cmp "$T/old" "$T/arch/"tool.sh.pre-*
 }

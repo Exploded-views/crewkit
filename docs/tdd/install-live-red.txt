@@ -112,3 +112,29 @@ not ok 34 a last line that can't be written still says that LIVE was replaced
 not ok 35 a last line into a pipe that nobody reads still says that LIVE was replaced
 # (in test file tests/install-live.bats, line 431)
 #   `[ "$rc" -eq 1 ]' failed
+
+# After the second look: the new tests against the second version of the script; 8 of 42 fail
+not ok 25 even a KILL in the middle of the copy leaves nothing under the name of a complete old file
+# (in test file tests/install-live.bats, line 346)
+#   `for f in "$T/arch/"tool.sh.pre-*; do [ ! -e "$f" ]; done' failed
+not ok 34 a rename that happened and still reports a failure is not called the old file
+# (in test file tests/install-live.bats, line 424)
+#   `[ "$status" -eq 74 ]' failed
+not ok 35 a LIVE that can't be read after the rename is exit 74, and it says to compare the hash
+# (in test file tests/install-live.bats, line 435)
+#   `[ "$status" -eq 74 ]' failed
+not ok 36 a LIVE that is a symlink after the rename is reported, right bytes or not
+# (in test file tests/install-live.bats, line 442)
+#   `[ "$status" -eq 74 ]' failed
+not ok 37 a last line that can't be written still says that LIVE was replaced
+# (in test file tests/install-live.bats, line 450)
+#   `[ "$rc" -eq 74 ]' failed
+not ok 38 a last line into a pipe that nobody reads still says that LIVE was replaced
+# (in test file tests/install-live.bats, line 463)
+#   `[ "$rc" -eq 74 ]' failed
+not ok 39 when nothing at all can be written, the exit code alone tells: 74 replaced, 65 refused
+# (in test file tests/install-live.bats, line 475)
+#   `[ "$rc" -eq 65 ]' failed
+not ok 40 wrong bytes after the rename are reported, with the place of the old file
+# (in test file tests/install-live.bats, line 497)
+#   `[ "$status" -eq 74 ]' failed
