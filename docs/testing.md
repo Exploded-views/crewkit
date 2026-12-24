@@ -443,6 +443,13 @@ mutant too. Every suite run in a mutation check, the baseline included, gets
 behavior hang some test, and bats's watchdog then kills it in seconds instead of after a bats
 file's own default or the gate's 300. A test too slow for the limit fails the baseline, which
 stops the run; it never counts as a kill.
+`tools/mutate.py` also limits each mutant's whole suite run (the spec's `mutant_timeout`; the
+default comes from the baseline, see its docstring). A run past the limit is
+`TIMEOUT      <name> (limit L s, baseline B s)`, B the unmutated suite's wall time: not a kill, and
+it fails the run. When B is more than half of L, one `too loaded to judge` line per spec follows
+the first TIMEOUT: rerun on a quieter machine, or give the spec a longer `mutant_timeout`. The
+default L is at least 3 x B, so the line comes up with a set `mutant_timeout` or a baseline over
+1800 s; load that starts after the baseline doesn't show in B.
 Both `tools/mutate.py` and `tools/mutate-check-workflows.py` also run every suite with
 `PYTHONDONTWRITEBYTECODE=1` and a new, empty `PYTHONPYCACHEPREFIX` directory per run (removed
 when the check ends, or after the run in `mutate-check-workflows.py`): cached bytecode is keyed
