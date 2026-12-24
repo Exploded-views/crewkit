@@ -38,20 +38,21 @@ record_read() {
   while IFS= read -r line; do L+=("$line"); done <"$f"
   [[ -z $line ]] || return 1   # text after the last newline
   n=${#L[@]}
-  ((n >= 7)) || return 1
+  ((n >= 8)) || return 1
   [[ ${L[n-1]} == "end $n" ]] || return 1
   [[ ${L[0]} == 'crewkit-record 1' ]] || return 1
   [[ ${L[1]} == "tree $tree" ]] || return 1
   [[ ${L[2]} == 'kind full' ]] || return 1
   [[ ${L[3]} =~ ^os\ [A-Za-z0-9._-]+$ ]] || return 1
   [[ ${L[4]} =~ ^command\ [0-9a-f]{64}$ ]] || return 1
+  [[ ${L[5]} =~ ^commit\ ([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 1   # for the reader; the tree is what counts
   rec_os=${L[3]#os } rec_command=${L[4]#command }
-  i=5
+  i=6
   if [[ $slot != full ]]; then
-    [[ ${L[5]} == "part $slot" ]] || return 1
-    i=6
-  elif [[ ${L[5]} =~ ^parts\ ([1-9]|1[0-6])$ ]]; then
-    joined=1 i=6
+    [[ ${L[6]} == "part $slot" ]] || return 1
+    i=7
+  elif [[ ${L[6]} =~ ^parts\ ([1-9]|1[0-6])$ ]]; then
+    joined=1 i=7
   fi
   if [[ ${L[i]} =~ ^plan\ ([0-9a-f]{64})$ ]]; then rec_plan=${BASH_REMATCH[1]} i=$((i + 1)); fi
   [[ ${L[i]} == 'ran '* ]] || return 1
@@ -64,14 +65,15 @@ record_read() {
   done
 }
 
-# record_write FILE LINE...: the lines and the "end" line, under a temporary name, then renamed.
+# record_write FILE LINE...: the lines and the "end" line, under a temporary name, then renamed, but
+# not after a signal has stopped the run.
 record_write() {
   local target=$1 tmp size
   shift
   [[ ! -d $target ]] || return 1   # mv would put the file inside it
   tmp=$(mktemp "$records/.tmp.XXXXXX") || return 1
   { printf '%s\n' "$@" "end $(($# + 1))" >"$tmp" && chmod 600 "$tmp" && size=$(wc -c <"$tmp") &&
-    ((size <= RECORD_MAX)) && mv -f "$tmp" "$target"; } || { rm -f "$tmp"; return 1; }
+    ((size <= RECORD_MAX)) && [[ -z ${rec_stopped:-} ]] && mv -f "$tmp" "$target"; } || { rm -f "$tmp"; return 1; }
 }
 
 # record_missing TREE: the one message for a record that is not there.
@@ -144,24 +146,25 @@ record_rules_load() {
     u=${BASH_REMATCH[1]} r=${BASH_REMATCH[2]} k=${BASH_REMATCH[3]}
     [[ $k == none || $k == full ]] || { [[ $k == full:* ]] && record_is_sum "${k#full:}"; } ||
       { rr_problem="line $n has an unknown kind (none, full or full:<64 lowercase hex>)"; return 1; }
-    grep -Eq -e "$u" </dev/null 2>/dev/null
+    LC_ALL=C grep -Eq -e "$u" </dev/null 2>/dev/null
     (($? == 2)) && { rr_problem="line $n has an invalid URL pattern"; return 1; }
-    grep -Eq -e "$r" </dev/null 2>/dev/null
+    LC_ALL=C grep -Eq -e "$r" </dev/null 2>/dev/null
     (($? == 2)) && { rr_problem="line $n has an invalid ref pattern"; return 1; }
     rr_url+=("$u") rr_ref+=("$r") rr_kind+=("$k")
   done < <(printf '%s' "$text")   # not <<<: bash that can't write its file skips the loop
 }
 
 # record_asked URL REF: sets asked to what the first matching rule asks, or "none". 1 when grep
-# fails.
+# fails. Bytes, not characters: in a UTF-8 locale "." and "[^/]" skip a byte that is no character,
+# and git takes such a ref name.
 record_asked() {
   local i rc
   asked=none
   for ((i = 0; i < ${#rr_kind[@]}; i++)); do
-    printf '%s\n' "$1" | grep -Eq -e "${rr_url[i]}"; rc=$?
+    printf '%s\n' "$1" | LC_ALL=C grep -Eq -e "${rr_url[i]}"; rc=$?
     ((rc <= 1)) || return 1
     ((rc == 0)) || continue
-    printf '%s\n' "$2" | grep -Eq -e "${rr_ref[i]}"; rc=$?
+    printf '%s\n' "$2" | LC_ALL=C grep -Eq -e "${rr_ref[i]}"; rc=$?
     ((rc <= 1)) || return 1
     ((rc == 0)) || continue
     asked=${rr_kind[i]}
@@ -246,6 +249,11 @@ cmd_record_status() {
 # record
 
 record_no() { echo "record: $*; no record written" >&2; exit 1; }
+# record_unwritten: why record_write wrote nothing.
+record_unwritten() {
+  [[ -z $rec_stopped ]] || record_no "stopped by a signal"
+  record_no "the record can't be written"
+}
 # record_stop: the INT, TERM and HUP trap.
 record_stop() {
   rec_stopped=1
@@ -283,8 +291,9 @@ record_unchanged() {
   [[ -z $dirty ]]
 }
 
-# record_report FILE: the run's "ran" and "left" lines into the arrays ran and left, and the sum of a
-# "plan" line, which may only be the first, into plan (all three are cmd_record's).
+# record_report FILE: the run's "ran" and "left" lines into the arrays ran and left, and of a "plan"
+# line, which may only be the first, the sum into plan and the part it says it ran into did (all are
+# cmd_record's).
 record_report() {
   local LC_ALL=C f=$1 size line count=0
   if [[ -e $f || -L $f ]]; then
@@ -295,7 +304,10 @@ record_report() {
     while IFS= read -r line || [[ -n $line ]]; do
       count=$((count + 1))
       ((count <= 500)) || record_no "the report has more than 500 lines"
-      if ((count == 1)) && [[ $line =~ ^plan\ ([0-9a-f]{64})$ ]]; then plan=${BASH_REMATCH[1]}; continue; fi
+      if ((count == 1)) && [[ $line =~ ^plan\ ([0-9a-f]{64})\ ([1-9][0-9]?/[1-9][0-9]?)$ ]]; then
+        plan=${BASH_REMATCH[1]} did=${BASH_REMATCH[2]}
+        continue
+      fi
       record_line_ok "$line" || record_no "line $count of the report is not a 'ran' or 'left' line a record can hold"
       if [[ $line == 'ran '* ]]; then ran+=("$line"); else left+=("$line"); fi
     done <"$f"
@@ -320,7 +332,7 @@ cmd_record() {
   (($#)) || usage
   load_settings || record_no "the settings can't be read"
 
-  local src sha tree dirty vars base clone index refs r name oid target os command rc ran left head plan='' said
+  local src sha tree dirty vars base clone index refs r name oid target os command rc ran left head plan='' did='' said
   [[ $(git rev-parse --is-inside-work-tree 2>/dev/null) == true ]] || record_no "not inside a work tree"
   src=$(git rev-parse --absolute-git-dir) || record_no "not inside a work tree"
   sha=$(git --no-replace-objects rev-parse --verify -q 'HEAD^{commit}') || record_no "this repository has no commit"
@@ -335,10 +347,18 @@ cmd_record() {
   trap record_stop INT TERM HUP
   base=${TMPDIR:-/tmp}
   [[ $base == /* ]] || base=$PWD/$base
+  export TMPDIR=$base   # the command starts in another folder
   rec_priv=$(mktemp -d "$base/crewkit-record.XXXXXX") || record_no "mktemp failed"
   trap record_clean EXIT
   clone=$rec_priv/repo
-  git clone -q --no-checkout --origin origin -- "$src" "$clone" >&2 || record_no "the private clone failed"
+  # Without --no-hardlinks the clone's object files are the source's own: the command, and the chmod in
+  # record_clean, would change those.
+  git clone -q --no-hardlinks --no-checkout --origin origin -- "$src" "$clone" >&2 || record_no "the private clone failed"
+  if [[ $(c rev-parse --is-shallow-repository) == true ]]; then
+    # a shallow source hands over only its branches: fetch what its origin refs point to as well
+    c fetch -q --no-tags --update-shallow "$src" '+refs/remotes/origin/*:refs/remotes/origin/*' >&2 ||
+      record_no "the private clone failed"
+  fi
   # The clone's origin refs are the source's branches: put the source's own origin refs there.
   refs=$(c for-each-ref --format='%(refname)' refs/remotes/origin) || record_no "git for-each-ref failed"
   for r in $refs; do
@@ -383,24 +403,30 @@ cmd_record() {
   record_unchanged "$sha" "$index" || record_no "the run changed the clone (HEAD, the index or a file)"
   ran=() left=()
   record_report "$rec_priv/report"
+  if [[ -n $did && $did != "${part:-1/1}" ]]; then
+    if [[ -n $part ]]; then record_no "the command ran part $did, not part $part"; fi
+    record_no "the command ran part $did, not the whole"
+  fi
   os=$(record_system)
   [[ -n $os ]] || record_no "uname -s gave no name"
   command=$(printf '%s\0' "$@" | sha256 /dev/stdin) || record_no "sha256 failed"
-  head=('crewkit-record 1' "tree $tree" 'kind full' "os $os" "command $command")
+  head=('crewkit-record 1' "tree $tree" 'kind full' "os $os" "command $command" "commit $sha")
   [[ -d $records ]] || (umask 077 && mkdir -p "$records") || record_no "the records folder can't be made"
   if [[ -z $part ]]; then
     record_write "$records/$tree.full" "${head[@]}" ${plan:+"plan $plan"} "${ran[@]}" ${left[@]+"${left[@]}"} ||
-      record_no "the record can't be written"
+      record_unwritten
   else
     record_write "$records/$tree.full.part-$k-of-$n.${command:0:16}" "${head[@]}" "part $part" \
-      ${plan:+"plan $plan"} "${ran[@]}" ${left[@]+"${left[@]}"} || record_no "the record can't be written"
+      ${plan:+"plan $plan"} "${ran[@]}" ${left[@]+"${left[@]}"} || record_unwritten
     record_parts "$tree" "$n" "$command" "$os" "$plan"
     if [[ -n $rec_lack ]]; then
       echo "record: part $part for tree ${tree:0:12}; still missing:$rec_lack${rec_other:+; made by another plan:$rec_other}"
       exit 0
     fi
-    record_write "$records/$tree.full" "${head[@]}" "parts $n" ${plan:+"plan $plan"} "${rec_all[@]}" ||
+    record_write "$records/$tree.full" "${head[@]}" "parts $n" ${plan:+"plan $plan"} "${rec_all[@]}" || {
+      if [[ -n $rec_stopped ]]; then echo "record: stopped by a signal; part $part is recorded, the parts are not joined" >&2; exit 1; fi
       record_no "the record can't be written"
+    }
     said=": all $n parts${plan:+, one plan ${plan:0:12}}"
   fi
   echo "record: full record for tree ${tree:0:12}${said:-}"

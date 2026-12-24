@@ -10,6 +10,8 @@
   "check lint-kill": 1.5,
   "check markdown-lint": 2.6,
   "check shellcheck": 30,
+  "check scrub-self-test": 60,
+  "check scrub-secrets": 120,
   "tests/test_bash32_contract.py": 22,
   "tests/test_check_brief.py": 6.5,
   "tests/test_check_workflows.py": 3.2,

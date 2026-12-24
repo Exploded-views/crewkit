@@ -44,7 +44,7 @@
     {"name": "TERM is not handled", "old": "signal.signal(signal.SIGTERM, run.stop)", "new": "pass"},
     {"name": "INT is not handled", "old": "signal.signal(signal.SIGINT, run.stop)", "new": "pass"},
     {"name": "a child in another group is left", "old": "below = descendants(proc.pid)", "new": "below = []"},
-    {"name": "a stopped run does not say by which signal", "old": "return 128 + run.stopped", "new": "return 1"},
+    {"name": "a stopped run does not say by which signal", "old": "or 'stopped'}\", flush=True)\n        return 128 + run.stopped", "new": "or 'stopped'}\", flush=True)\n        return 1"},
     {"name": "a part with nothing to run passes", "old": "    if not ran:\n", "new": "    if False:\n"},
     {"name": "the grace is as long as the recorder's", "old": "GRACE = 2 ", "new": "GRACE = 5 "},
     {"name": "an old report outlives the start", "old": "Path(out).unlink(missing_ok=True)", "new": "pass"},
@@ -58,6 +58,10 @@
     {"name": "a comment counts as a bats test", "old": "r\"^[ \\t]*@test[ \\t]\"", "new": "r\"@test\""},
     {"name": "a part with only skips passes", "old": "    if units and not passed:\n", "new": "    if False:\n"},
     {"name": "a repository that changes during the run passes", "old": "    if repository_state() != state or plan_id(ROOT, n) != plan:\n", "new": "    if False:\n"},
-    {"name": "HUP is not handled", "old": "signal.signal(signal.SIGHUP, run.stop)", "new": "pass"}
+    {"name": "HUP is not handled", "old": "signal.signal(signal.SIGHUP, run.stop)", "new": "pass"},
+    {"name": "a part given by hand is reported to the recorder", "old": "if args and variable is None and not whole or args[:1]", "new": "if args[:1]"},
+    {"name": "a report is asked for and only the plan is shown", "old": " or args[:1] in ([\"--plan\"], [\"--list\"]):", "new": ":"},
+    {"name": "the report does not name the part it ran", "old": "f\"plan {plan} {k}/{n}\"", "new": "f\"plan {plan} 1/1\""},
+    {"name": "the scrub's self-test is not run", "old": "(\"tools/scrub.sh\", \"--self-test\")", "new": "(\"tools/scrub.sh\", \"--secrets-only\")"}
   ]
 }

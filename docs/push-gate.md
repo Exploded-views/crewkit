@@ -168,9 +168,11 @@ Three commands, all of `push-gate.sh`:
 
 `record` refuses outside a work tree, with no commit, and when git reports a staged, unstaged or
 untracked file, whatever `status.showUntrackedFiles` says. It then clones the repository into a
-private folder under `TMPDIR` (or `/tmp`), so your checkout stays free while the run goes on and
+private folder under `TMPDIR` (or `/tmp`). The clone is a full copy that shares no file with yours, so it
+takes that much room, and your checkout stays free while the run goes on and
 an ignored file cannot make a test pass. The clone gets your `origin` refs, has its push address
-switched off and has HEAD checked out detached.
+switched off and has HEAD checked out detached. Submodules are not filled in: a check that needs them
+has to fetch them itself.
 
 `COMMAND` runs in the clone with stdin from `/dev/null`, without git's local variables, `BASH_ENV`
 or `ENV`, and in a process group of its own. When it ends, anything it left running in that group
@@ -181,13 +183,15 @@ Two variables are set for it:
 - `CREWKIT_RECORD_OUT`: a file outside the clone. The command may write `ran ...` and `left ...`
   lines to it, to say what it ran and what it left out. Each is the word `ran` or `left`, a space, and 1 to 200
   characters of `A-Za-z0-9 ._/@:+,-`, no word starting with `/`, at most 500 lines. With no
-  report the record says `ran command ok`. The first line may be `plan <64 hex digits>`: a sum of the
-  way the command splits its work into parts (see [Parts](#parts)).
+  report the record says `ran command ok`. The first line may be `plan <64 hex digits> K/N`: a sum
+  of the way the command splits its work, and the part it ran (`1/1` for the whole). A command that ran
+  another part than the one asked for is not recorded (see [Parts](#parts)).
 - `CREWKIT_RECORD_PART`: `K/N` in a part run, else unset.
 
 No record is written when the command fails, when the run changes the clone (HEAD, the index, a
-tracked file or a new untracked file), when the report is bad, or on INT, TERM or HUP. One line
-says which. An older record stays.
+tracked file or a new untracked file), when the report is bad, or when INT, TERM or HUP comes before
+the record is in place. One line
+says which. An older record stays. A later pass of another command replaces it.
 
 ### The record
 
@@ -200,13 +204,15 @@ tree <tree id>
 kind full
 os <uname -s>
 command <sha256 of the command's words, each followed by a NUL>
+commit <commit id>
 ran command ok
-end 7
+end 8
 ```
 
 The reader takes only a regular file (no link) that you own, at most 64 KiB, whole and exact.
 Anything else is no record. The tree is what counts: an amended message or a commit that changes
-no file keeps the record.
+no file keeps the record. The commit is there for the person who reads it: the one the command ran
+on, or the last part.
 
 ### Parts
 
@@ -228,11 +234,13 @@ whose two parts match decides. No file or no match asks for nothing.
 
 ```text
 # archive branches start no CI
-github\.com[:/]owner/repo(\.git)?$ ^refs/heads/archive/ none
-github\.com[:/]owner/repo(\.git)?$ ^refs/             full
+github\.com[:/]([0-9]+/)?owner/repo(\.git)?/?$ ^refs/heads/archive/ none
+github\.com[:/]([0-9]+/)?owner/repo(\.git)?/?$ ^refs/             full
 ```
 
-A push URL no rule matches is asked for nothing, so cover every form you push to.
+A push URL no rule matches is asked for nothing, so cover every form you push to. The pattern above
+takes ssh with or without a port, https with or without a user name, and an ending `.git` or `/`. Letters
+have to match in case. Patterns are matched byte by byte.
 
 `full` takes a record of any command, so a run of `record full -- true` satisfies it. `full:<sum>`
 takes only a record whose `command` line holds that sum, 64 lowercase hex: the sha256 of the
@@ -242,7 +250,7 @@ push and says so. The sum covers the words only, not what the files they name ho
 
 ```text
 # only the record of this one command counts (copy its sum from record-status)
-github\.com[:/]owner/repo(\.git)?$ ^refs/ full:<64 hex digits>
+github\.com[:/]([0-9]+/)?owner/repo(\.git)?/?$ ^refs/ full:<64 hex digits>
 ```
 
 A file that cannot be read, a line of another shape, a carriage return, a NUL byte, an unknown

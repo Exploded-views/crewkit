@@ -53,7 +53,8 @@ tools/local-run.py --list           # every step, and everything left out with t
 ```
 
 Part 1 runs the quick checks first: the repo-name tests, the export self-test, the lint job's
-checks that are not mutation runs, and `ci.yml`'s shellcheck commands. If one fails, the rest of
+checks that are not mutation runs, `ci.yml`'s shellcheck commands, and its scrub with the secret
+rules. If one fails, the rest of
 them still run and no suite starts. Then each part runs its units: every `tests/test_*.py` module
 by itself, every `tools/board/*/` folder with tests, and its bats files in one `tests/run.sh` call.
 A failing unit does not stop the others, and a part that finds nothing to run fails. Units are dealt out by measured seconds, with the rule of
@@ -61,12 +62,14 @@ A failing unit does not stop the others, and a part that finds nothing to run fa
 entry counts as the median.
 
 The script takes no slot or lock. Put each call through your own queue. It needs shellcheck, jq,
-Node.js (`node` and `npx`) and the tools the suites use.
+Node.js (`node` and `npx`) and the tools the suites use. It needs the network for the pinned bats and
+the pinned markdownlint; in a private clone, that is each part.
 
 It goes together with `push-gate.sh record` ([Local run records](push-gate.md#local-run-records)). `record` runs the script in a
 clean private clone. The part reaches the script in `CREWKIT_RECORD_PART`, and the script writes
 its `ran` and `left` lines to `CREWKIT_RECORD_OUT` when the part passes. The command words are the
-same for every part, so the last part to pass joins them into the full record. Eight parts, with
+same for every part, so the last part to pass joins them into the full record. So don't give `--part` to
+the script there: `record` says which part, and a report of another one is refused. Eight parts, with
 other jobs in between (`heavyq.sh` is your own wrapper that runs one heavy job at a time):
 
 ```bash
@@ -91,8 +94,8 @@ yourself. A report left from an earlier run is removed at the start.
 
 Left out, so a pass does not cover them: the mutation specs and `install.sh`'s mutants (long heavy
 runs), coverage and its floors (Docker), the performance budgets (a busy machine fails them), the
-looped lock race, the bash 3.2 and macOS jobs, the container gate, the scrub with the private
-denylist and the secrets scan (the push gate scans what is pushed), the `shell` job's `install.sh`
+looped lock race, the bash 3.2 and macOS jobs, the container gate, `tools/holder-image-test.sh`
+(Docker), the private denylist and the scan of every commit (the push gate does both at the push), the `shell` job's `install.sh`
 dry run and bad usage steps, and the CI scope and `ci-ok` jobs.
 
 ## Writing bats assertions

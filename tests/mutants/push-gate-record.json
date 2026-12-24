@@ -48,7 +48,7 @@
     {"name": "record: the command digest is of other bytes", "old": "command=$(printf '%s\\0' \"$@\"", "new": "command=$(printf '%s\\n' \"$@\""},
     {"name": "record: the folder is open to others", "old": "(umask 077 && mkdir -p \"$records\")", "new": "mkdir -p \"$records\""},
     {"name": "record: written into a folder in its place", "old": "[[ ! -d $target ]] || return 1", "new": "true"},
-    {"name": "record: written larger than the reader takes", "old": "((size <= RECORD_MAX)) && mv -f", "new": "mv -f"},
+    {"name": "record: written larger than the reader takes", "old": "((size <= RECORD_MAX)) && [[ -z ${rec_stopped", "new": "[[ -z ${rec_stopped"},
     {"name": "parts: joined with a part missing", "old": "if [[ -n $rec_lack ]]; then", "new": "if false; then"},
     {"name": "parts: another command joins", "old": "[[ $rec_command == \"$cmd\"* && $rec_os == \"$os\" ]]", "new": "[[ $rec_os == \"$os\" ]]"},
     {"name": "parts: another system joins", "old": "[[ $rec_command == \"$cmd\"* && $rec_os == \"$os\" ]]", "new": "[[ $rec_command == \"$cmd\"* ]]"},
@@ -62,7 +62,7 @@
     {"name": "reader: an unknown kind taken", "old": "[[ ${L[2]} == 'kind full' ]] || return 1", "new": "true"},
     {"name": "reader: a bad os line taken", "old": "[[ ${L[3]} =~ ^os\\ [A-Za-z0-9._-]+$ ]] || return 1", "new": "true"},
     {"name": "reader: a bad command line taken", "old": "[[ ${L[4]} =~ ^command\\ [0-9a-f]{64}$ ]] || return 1", "new": "true"},
-    {"name": "reader: another part's number taken", "old": "[[ ${L[5]} == \"part $slot\" ]] || return 1", "new": "true"},
+    {"name": "reader: another part's number taken", "old": "[[ ${L[6]} == \"part $slot\" ]] || return 1", "new": "true"},
     {"name": "reader: more than 16 parts taken", "old": "^parts\\ ([1-9]|1[0-6])$", "new": "^parts\\ ([0-9]+)$"},
     {"name": "reader: no ran line taken", "old": "[[ ${L[i]} == 'ran '* ]] || return 1", "new": "true"},
     {"name": "reader: any body line taken", "old": "record_line_ok \"${L[i]}\" || return 1", "new": "true"},
@@ -98,6 +98,16 @@
     {"name": "parts: a part made by another plan is not named", "old": "${rec_other:+; made by another plan:$rec_other}", "new": ""},
     {"name": "parts: record-status does not say that plans differ", "old": "${rec_mixed:+, of different plans}", "new": ""},
     {"name": "report: a plan line anywhere is taken", "old": "if ((count == 1)) && [[ $line =~ ^plan", "new": "if [[ $line =~ ^plan"},
-    {"name": "reader: a plan line of any shape is taken", "old": "if [[ ${L[i]} =~ ^plan\\ ([0-9a-f]{64})$ ]]; then", "new": "if [[ ${L[i]} =~ ^plan\\ (.*)$ ]]; then"}
+    {"name": "reader: a plan line of any shape is taken", "old": "if [[ ${L[i]} =~ ^plan\\ ([0-9a-f]{64})$ ]]; then", "new": "if [[ ${L[i]} =~ ^plan\\ (.*)$ ]]; then"},
+    {"name": "writer: the record names no real commit", "old": "\"commit $sha\")", "new": "\"commit $tree\")"},
+    {"name": "reader: a commit line of any shape is taken", "old": "[[ ${L[5]} =~ ^commit\\ ([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 1", "new": ""},
+    {"name": "writer: the clone shares the source's object files", "old": "git clone -q --no-hardlinks ", "new": "git clone -q "},
+    {"name": "writer: a shallow source's origin refs are not fetched", "old": "== true ]]; then\n    # a shallow source", "new": "== never ]]; then\n    # a shallow source"},
+    {"name": "writer: a relative TMPDIR stays relative for the command", "old": "  export TMPDIR=$base   #", "new": "  : #"},
+    {"name": "signal: a stop after the command's end is not seen", "old": " && [[ -z ${rec_stopped:-} ]] && mv", "new": " && mv"},
+    {"name": "signal: a stop after the command's end is not said", "old": "[[ -z $rec_stopped ]] || record_no \"stopped by a signal\"\n  record_no \"the record can't be written\"", "new": "record_no \"the record can't be written\""},
+    {"name": "report: another part than the one asked for is recorded", "old": "if [[ -n $did && $did != \"${part:-1/1}\" ]]; then", "new": "if false; then"},
+    {"name": "rules: a URL pattern is matched in the caller's locale", "old": "| LC_ALL=C grep -Eq -e \"${rr_url[i]}\"", "new": "| grep -Eq -e \"${rr_url[i]}\""},
+    {"name": "rules: a ref pattern is matched in the caller's locale", "old": "| LC_ALL=C grep -Eq -e \"${rr_ref[i]}\"", "new": "| grep -Eq -e \"${rr_ref[i]}\""}
   ]
 }

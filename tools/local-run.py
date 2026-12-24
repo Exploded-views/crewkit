@@ -14,10 +14,11 @@ with tests, and the part's bats files in one tests/run.sh call. A failing unit d
 others. Units are dealt out by measured seconds with the rule of tools/bats-shards.py
 (tests/bats-times.json, tests/local-run-times.json).
 
-With CREWKIT_RECORD_OUT set, a part that passed writes a report there: `plan <sha256>`, which is the
-same for all parts of one split and no other, then `ran ...` lines, one naming the part and the
+With CREWKIT_RECORD_OUT set, a part that passed writes a report there: `plan <sha256> K/N`, whose sum is
+the same for all parts of one split and no other, then `ran ...` lines, one naming the part and the
 commit, and `left ...` lines. A report that lies there from before is removed first, and a new one
-appears whole or not at all.
+appears whole or not at all. Then the part is the recorder's to say: --part K/N counts only when
+CREWKIT_RECORD_PART says the same, and --plan and --list are refused.
 
 Exit 0 = passed, 1 = a step failed, nothing ran, the repository changed meanwhile or a table is bad,
 64 = usage, 129 = HUP, 130 = INT, 143 = TERM.
@@ -90,13 +91,20 @@ CHECKS = (
          "--ratchet", "tests/fixtures/lint-slips/ratchet.json", "--today", "2026-02-01"),
     lint("lint-kill", "No direct os.kill or os.killpg, and no mocked Popen without a mocked kill"),
     Check("markdown-lint", "Markdown lint", None, ("git", "node", "npx")),
-    Check("shellcheck", None, ("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", SHELLCHECK),
+    Check("shellcheck", "shellcheck (preinstalled on the runner)", ("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", SHELLCHECK),
           ("bash", "grep", "shellcheck")),
+    Check("scrub-self-test", "Self-test the scrub rules", ("tools/scrub.sh", "--self-test"), ("bash", "git", "grep")),
+    Check("scrub-secrets", "Scrub tracked files (secret rules only; the private denylist never leaves its owner's machine)",
+          ("tools/scrub.sh", "--secrets-only"), ("bash", "git", "grep")),
 )
 BATS_TOOLS = ("bash", "git", "jq")
 
 # ci.yml's jobs whose checks run here (what a job has beyond that is in LEFT)
-RUN_JOBS = ("lint", "shell", "tests", "lock-race")
+RUN_JOBS = ("lint", "shell", "scrub", "tests", "lock-race")
+# their steps that the units cover: tests/bats-shards.bats holds the times table, tests/crewkit.bats the lock
+RUN_STEPS = ("the times table names exactly tests/*.bats", "bats suite, this shard (pinned bats-core)",
+             "coverage-floors unit tests", "board tools' unit tests (tools/board/*/, one discover per folder)",
+             "ck_lock exclusivity and the flock invocations")
 
 LEFT = (
     Left("mutation specs: {specs} specs, {mutants} mutants", "each spec is a heavy run of its own",
@@ -104,15 +112,18 @@ LEFT = (
     Left("install.sh mutants", "tools/mutate.sh takes about 40 minutes", ("install-mutants",), ()),
     Left("coverage and its floors", "it needs Docker and the pinned coverage wheel",
          ("kcov-image", "kcov", "coverage-py", "coverage"), ()),
-    Left("performance budgets", "a busy machine makes them fail", (), ()),
-    Left("the looped lock race", "a long loop; its two tests run once with the bats files", (), ()),
+    Left("performance budgets", "a busy machine makes them fail", (),
+         ("performance budgets (perf-budgets.json; CI headroom applies)",)),
+    Left("the looped lock race", "a long loop; its two tests run once with the bats files", (),
+         ("ck_lock race tests, looped on Linux (25 iterations or 9 minutes)",)),
     Left("bash 3.2 and macOS jobs", "they need a bash 3.2 image or a macOS machine",
          ("bash32", "macos", "lock-race-macos"), ()),
     Left("the container gate", "tools/linux-gate.sh needs Docker and is a run of its own", (), ()),
-    Left("the scrub with the private denylist", "the push gate reads that list itself", ("scrub",), ()),
+    Left("the private denylist", "the push gate reads that list itself, at the push", (), ()),
     Left("tools/holder-image-test.sh", "it builds and runs an image with Docker, a heavy run of its own", (), ()),
     Left("gitleaks over every commit", "the push gate scans what is pushed", ("secrets",), ()),
-    Left("install.sh dry run and bad usage steps of the shell job", "tests/install.bats covers both, and hosted CI runs them", (), ()),
+    Left("install.sh dry run and bad usage steps of the shell job", "tests/install.bats covers both, and hosted CI runs them", (),
+         ("install.sh dry run changes nothing and exits 0", "install.sh rejects bad usage with exit 64")),
     Left("the CI scope and ci-ok jobs", "they choose and gather CI jobs and check nothing here",
          ("scope", "ci-ok"), ()),
 )
@@ -379,8 +390,6 @@ def run_part(k, n):
         return 1
 
     out = os.environ.get("CREWKIT_RECORD_OUT")
-    if out:
-        Path(out).unlink(missing_ok=True)   # before anything can fail: an older pass is not this run's
     units = split_units(ROOT, n)[k - 1][0]
     plan = plan_id(ROOT, n)
     left = left_reports()
@@ -438,9 +447,12 @@ def run_part(k, n):
         return failed("every test was skipped")
     if repository_state() != state or plan_id(ROOT, n) != plan:
         return failed("the repository changed during the run")
+    if run.stopped:
+        failed("stopped")
+        return 128 + run.stopped
     commit, changed = state[0], " with uncommitted changes" if state[1] else ""
     if out:
-        lines = [f"plan {plan}", f"ran part {k}/{n} of commit {commit}{changed}", *ran]
+        lines = [f"plan {plan} {k}/{n}", f"ran part {k}/{n} of commit {commit}{changed}", *ran]
         if k == 1:
             lines += [f"left {report}" for report, _ in left]
         try:
@@ -491,6 +503,15 @@ def part_of(text):
 
 def main(argv):
     args = argv[1:]
+    out = os.environ.get("CREWKIT_RECORD_OUT")
+    variable = os.environ.get("CREWKIT_RECORD_PART")
+    if out:
+        Path(out).unlink(missing_ok=True)   # before anything can fail: an older pass is not this run's
+        whole = len(args) == 2 and args[0] == "--part" and part_of(args[1]) == (1, 1)
+        if args and variable is None and not whole or args[:1] in (["--plan"], ["--list"]):
+            print("local-run: CREWKIT_RECORD_OUT asks for a report of a run: give no option and let "
+                  "CREWKIT_RECORD_PART name the part (push-gate.sh record full --part K/N)", file=sys.stderr)
+            return 64
     if args == ["--list"]:
         return show_list()
     if args[:1] == ["--plan"] and len(args) <= 2:
@@ -499,7 +520,6 @@ def main(argv):
     if args and not (len(args) == 2 and args[0] == "--part"):
         return usage()
     option = args[1] if args else None
-    variable = os.environ.get("CREWKIT_RECORD_PART")
     given = [text for text in (option, variable) if text is not None]
     parsed = {part_of(text) for text in given}
     if None in parsed or len(parsed) > 1:
