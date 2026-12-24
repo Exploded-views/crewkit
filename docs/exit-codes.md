@@ -65,7 +65,7 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 1 | `--doctor`, `gate-check` | At least one check is FAIL. |
 | 2 | `--doctor`, `gate-check` | Their own error (settings unreadable, the root can't be listed, not a repository). |
 | 78 | `install` | An owner step comes first (the denylist, or the verified gitleaks); nothing changed. |
-| 1 | `record` | No record written: not a work tree, no commit, a file not committed, the command failed or was stopped, the run changed the clone, a bad report, or the record could not be written. |
+| 1 | `record` | No record written, or a part is recorded but could not be joined to the others; the line says which. The reasons: not a work tree, no commit, a file not committed, the command failed or was stopped, the run changed the clone, a bad report, or the record could not be written. |
 | 1 | `record-status` | No full record for HEAD's tree (or no commit). |
 | 1 | `record-check` | The record is asked and not there or is of another command than the rule names, the rules file or the settings can't be read, or the commit isn't here. |
 | 64 | `record`, `record-status`, `record-check` | Usage. |

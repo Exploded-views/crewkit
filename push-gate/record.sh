@@ -354,16 +354,16 @@ cmd_record() {
   # Without --no-hardlinks the clone's object files are the source's own: the command, and the chmod in
   # record_clean, would change those.
   git clone -q --no-hardlinks --no-checkout --origin origin -- "$src" "$clone" >&2 || record_no "the private clone failed"
-  if [[ $(c rev-parse --is-shallow-repository) == true ]]; then
-    # a shallow source hands over only its branches: fetch what its origin refs point to as well
-    c fetch -q --no-tags --update-shallow "$src" '+refs/remotes/origin/*:refs/remotes/origin/*' >&2 ||
-      record_no "the private clone failed"
-  fi
   # The clone's origin refs are the source's branches: put the source's own origin refs there.
   refs=$(c for-each-ref --format='%(refname)' refs/remotes/origin) || record_no "git for-each-ref failed"
   for r in $refs; do
     c update-ref --no-deref -d "$r" || record_no "the clone's refs can't be set"
   done
+  if [[ $(c rev-parse --is-shallow-repository) == true ]]; then
+    # a shallow source hands over only its branches: fetch what its origin refs point to as well
+    c fetch -q --no-tags --update-shallow "$src" '+refs/remotes/origin/*:refs/remotes/origin/*' >&2 ||
+      record_no "the private clone failed"
+  fi
   refs=$(git --git-dir="$src" for-each-ref --format='%(refname) %(objectname) %(symref)' refs/remotes/origin) ||
     record_no "git for-each-ref failed"
   while read -r name oid target; do
@@ -424,8 +424,10 @@ cmd_record() {
       exit 0
     fi
     record_write "$records/$tree.full" "${head[@]}" "parts $n" ${plan:+"plan $plan"} "${rec_all[@]}" || {
-      if [[ -n $rec_stopped ]]; then echo "record: stopped by a signal; part $part is recorded, the parts are not joined" >&2; exit 1; fi
-      record_no "the record can't be written"
+      said="the record can't be written"
+      [[ -z $rec_stopped ]] || said="stopped by a signal"
+      echo "record: $said; part $part is recorded, the parts are not joined" >&2
+      exit 1
     }
     said=": all $n parts${plan:+, one plan ${plan:0:12}}"
   fi

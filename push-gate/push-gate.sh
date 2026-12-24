@@ -49,7 +49,7 @@
 # Exit (docs/exit-codes.md): hook 0 = pass, 1 = blocked; install 0 = done or dry run,
 # 1 = refused, 78 = an owner step first; --doctor, gate-check and doctor-watch 0 = healthy,
 # 1 = a FAIL, 2 = their own error; schedule 0 = done or dry run, 1 = failed, 78 = install the
-# gate first; record 0 = written, 1 = no record; record-status 0 = the full record is there,
+# gate first; record 0 = written, 1 = no record, or a part that could not be joined; record-status 0 = the full record is there,
 # 1 = not; record-check 0 = nothing asked or there, 1 = not; 64 = usage.
 set -uo pipefail
 # git reads these too: GIT_DIFF_OPTS adds context lines whatever -U0 says, and the others clash with

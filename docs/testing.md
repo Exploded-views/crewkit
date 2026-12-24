@@ -95,7 +95,8 @@ yourself. A report left from an earlier run is removed at the start.
 Left out, so a pass does not cover them: the mutation specs and `install.sh`'s mutants (long heavy
 runs), coverage and its floors (Docker), the performance budgets (a busy machine fails them), the
 looped lock race, the bash 3.2 and macOS jobs, the container gate, `tools/holder-image-test.sh`
-(Docker), the private denylist and the scan of every commit (the push gate does both at the push), the `shell` job's `install.sh`
+(Docker), the private denylist (the push gate reads it, at the push), the scan of every commit (the push
+gate scans what is pushed, not the whole history), the `shell` job's `install.sh`
 dry run and bad usage steps, and the CI scope and `ci-ok` jobs.
 
 ## Writing bats assertions

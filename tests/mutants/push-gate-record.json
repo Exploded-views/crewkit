@@ -108,6 +108,8 @@
     {"name": "signal: a stop after the command's end is not said", "old": "[[ -z $rec_stopped ]] || record_no \"stopped by a signal\"\n  record_no \"the record can't be written\"", "new": "record_no \"the record can't be written\""},
     {"name": "report: another part than the one asked for is recorded", "old": "if [[ -n $did && $did != \"${part:-1/1}\" ]]; then", "new": "if false; then"},
     {"name": "rules: a URL pattern is matched in the caller's locale", "old": "| LC_ALL=C grep -Eq -e \"${rr_url[i]}\"", "new": "| grep -Eq -e \"${rr_url[i]}\""},
-    {"name": "rules: a ref pattern is matched in the caller's locale", "old": "| LC_ALL=C grep -Eq -e \"${rr_ref[i]}\"", "new": "| grep -Eq -e \"${rr_ref[i]}\""}
+    {"name": "rules: a ref pattern is matched in the caller's locale", "old": "| LC_ALL=C grep -Eq -e \"${rr_ref[i]}\"", "new": "| grep -Eq -e \"${rr_ref[i]}\""},
+    {"name": "parts: a stop at the join is not said", "old": "[[ -z $rec_stopped ]] || said=\"stopped by a signal\"", "new": ":"},
+    {"name": "parts: a join that can't be written says no record at all", "old": "echo \"record: $said; part $part is recorded, the parts are not joined\" >&2", "new": "echo \"record: $said; no record written\" >&2"}
   ]
 }
