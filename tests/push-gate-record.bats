@@ -91,7 +91,7 @@ gone() { local i; for ((i = 0; i < 100; i++)); do kill -0 "$1" 2>/dev/null || re
 # put FILE LINE...: a record as it would be written by hand, the end line counted.
 put() { local f=$1; shift; mkdir -p "${f%/*}"; printf '%s\n' "$@" "end $(($# + 1))" > "$f"; }
 # good: the lines, but for the end line, of a valid record of HEAD's tree, in the array G.
-good() { G=('crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" "command $(digest true)" 'ran command ok'); }
+good() { G=('crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" "command $(digest true)" "commit $(git rev-parse HEAD)" 'ran command ok'); }
 
 # --- record: what it refuses -------------------------------------------------------------------
 
@@ -163,16 +163,16 @@ good() { G=('crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" "comm
   rec -- sh -c 'printf "left docs not built\nran unit ok 12\nran a/b@1:+,-._ ok\n" > "$CREWKIT_RECORD_OUT"'
   [ "$status" -eq 0 ]
   local f="$RD/$(tree).full"
-  [ "$(sed -n 6p "$f")" = "ran unit ok 12" ]
-  [ "$(sed -n 7p "$f")" = "ran a/b@1:+,-._ ok" ]
-  [ "$(sed -n 8p "$f")" = "left docs not built" ]
-  [ "$(sed -n 9p "$f")" = "end 9" ]
+  [ "$(sed -n 7p "$f")" = "ran unit ok 12" ]
+  [ "$(sed -n 8p "$f")" = "ran a/b@1:+,-._ ok" ]
+  [ "$(sed -n 9p "$f")" = "left docs not built" ]
+  [ "$(sed -n 10p "$f")" = "end 10" ]
 }
 
 @test "record: an empty report is 'ran command ok'; 200 characters and 500 lines are accepted" {
   sandbox
   rec -- sh -c ': > "$CREWKIT_RECORD_OUT"'
-  [ "$status" -eq 0 ]; [ "$(sed -n 6p "$RD/$(tree).full")" = "ran command ok" ]
+  [ "$status" -eq 0 ]; [ "$(sed -n 7p "$RD/$(tree).full")" = "ran command ok" ]
   rec -- sh -c 'printf "ran %0200d\n" 0 > "$CREWKIT_RECORD_OUT"'
   [ "$status" -eq 0 ]
   rec -- sh -c 'i=0; while [ $i -lt 500 ]; do echo "ran x"; i=$((i+1)); done > "$CREWKIT_RECORD_OUT"'
@@ -371,10 +371,10 @@ joined() { echo "$RD/$(tree).full"; }
   [ ! -e "$(joined)" ]
   part 2/3; [ "$output" = "record: full record for tree $t: all 3 parts" ]
   put "$BATS_TEST_TMPDIR/want" 'crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" \
-    "command $(digest "${PART_CMD[@]}")" 'parts 3' 'ran part 1/3' 'left not 1/3' 'ran part 2/3' 'left not 2/3' 'ran part 3/3' 'left not 3/3'
+    "command $(digest "${PART_CMD[@]}")" "commit $(git rev-parse HEAD)" 'parts 3' 'ran part 1/3' 'left not 1/3' 'ran part 2/3' 'left not 2/3' 'ran part 3/3' 'left not 3/3'
   cmp "$BATS_TEST_TMPDIR/want" "$(joined)"
   put "$BATS_TEST_TMPDIR/want" 'crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" \
-    "command $(digest "${PART_CMD[@]}")" 'part 1/3' 'ran part 1/3' 'left not 1/3'
+    "command $(digest "${PART_CMD[@]}")" "commit $(git rev-parse HEAD)" 'part 1/3' 'ran part 1/3' 'left not 1/3'
   cmp "$BATS_TEST_TMPDIR/want" "$(part_file 1 3)"
   [ "$(perms "$(part_file 1 3)")" = "-rw-------" ]
   cp "$(joined)" "$BATS_TEST_TMPDIR/first"
@@ -474,7 +474,7 @@ planned() { run "$GATE" record full --part "$1" -- "${PLAN_CMD[@]}" "$SB/plan"; 
   echo "$a" > "$SB/plan"
   planned 3/3; [ "$output" = "record: full record for tree $t: all 3 parts, one plan ${a:0:12}" ]
   put "$BATS_TEST_TMPDIR/want" 'crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" \
-    "command $(digest "${PLAN_CMD[@]}" "$SB/plan")" 'parts 3' "plan $a" 'ran part 1/3' 'ran part 2/3' 'ran part 3/3'
+    "command $(digest "${PLAN_CMD[@]}" "$SB/plan")" "commit $(git rev-parse HEAD)" 'parts 3' "plan $a" 'ran part 1/3' 'ran part 2/3' 'ran part 3/3'
   cmp "$BATS_TEST_TMPDIR/want" "$(joined)"
   rules '. . full'; check; [ "$status" -eq 0 ]
 }
@@ -484,7 +484,7 @@ planned() { run "$GATE" record full --part "$1" -- "${PLAN_CMD[@]}" "$SB/plan"; 
   local a body; a=$(digest a)
   rec -- sh -c 'printf "plan %s\nran x\n" "$1" > "$CREWKIT_RECORD_OUT"' _ "$a"
   [ "$status" -eq 0 ]
-  [ "$(sed -n 6,8p "$(joined)")" = "plan $a"$'\n'"ran x"$'\n'"end 8" ]
+  [ "$(sed -n 7,9p "$(joined)")" = "plan $a"$'\n'"ran x"$'\n'"end 9" ]
   mv "$RD" "$RD.first"
   for body in "ran x\nplan $a\n" "plan $a\nplan $a\nran x\n" "plan ${a%?}\nran x\n" "plan ${a}0\nran x\n" \
     "plan $(tr a-f A-F <<<"$a")\nran x\n" "plan \nran x\n" "plan $a\n"; do
@@ -497,15 +497,39 @@ planned() { run "$GATE" record full --part "$1" -- "${PLAN_CMD[@]}" "$SB/plan"; 
 @test "reader: a plan line is taken only whole and in its place" {
   sandbox; rules '. . full'
   local f p bad; f=$(joined) p="plan $(digest p)"
-  good; put "$f" "${G[@]:0:5}" "$p" "${G[5]}"; check; [ "$status" -eq 0 ]
-  good; put "$f" "${G[@]:0:5}" 'parts 2' "$p" "${G[5]}"; check; [ "$status" -eq 0 ]
-  good; put "$f" "${G[@]:0:5}" "$p" 'parts 2' "${G[5]}"; check; [ "$status" -eq 1 ]
+  good; put "$f" "${G[@]:0:6}" "$p" "${G[6]}"; check; [ "$status" -eq 0 ]
+  good; put "$f" "${G[@]:0:6}" 'parts 2' "$p" "${G[6]}"; check; [ "$status" -eq 0 ]
+  good; put "$f" "${G[@]:0:6}" "$p" 'parts 2' "${G[6]}"; check; [ "$status" -eq 1 ]
   for bad in "${p%?}" "${p}0" "$p x" "plan"; do
-    good; put "$f" "${G[@]:0:5}" "$bad" "${G[5]}"; check
+    good; put "$f" "${G[@]:0:6}" "$bad" "${G[6]}"; check
     [ "$status" -eq 1 ] || { echo "taken: $bad"; return 1; }
   done
-  good; put "$f" "${G[@]:0:5}" "$p" "$p" "${G[5]}"; check; [ "$status" -eq 1 ]
+  good; put "$f" "${G[@]:0:6}" "$p" "$p" "${G[6]}"; check; [ "$status" -eq 1 ]
   good; put "$f" "${G[@]}" "$p"; check; [ "$status" -eq 1 ]
+}
+
+@test "record: it names the commit it ran on; parts of two commits with one tree join under the last" {
+  sandbox
+  local first; first=$(git rev-parse HEAD)
+  rec -- true
+  [ "$(sed -n 6p "$(joined)")" = "commit $first" ]
+  part 1/2
+  git commit -q --amend -m "the same files, another message"
+  [ "$(git rev-parse HEAD)" != "$first" ]
+  mv "$(joined)" "$SB/j"
+  part 2/2; [[ $output == "record: full record"* ]]
+  [ "$(sed -n 6p "$(joined)")" = "commit $(git rev-parse HEAD)" ]
+}
+
+@test "reader: a commit line is there and has the shape of one" {
+  sandbox; rules '. . full'
+  local f bad; f=$(joined)
+  good; put "$f" "${G[@]}"; check; [ "$status" -eq 0 ]
+  good; put "$f" "${G[@]:0:5}" "${G[6]}"; check; [ "$status" -eq 1 ]
+  for bad in "commit" "commit abc" "commit $(tr a-f A-F <<<"${G[5]#commit }")x" "${G[5]}0" "${G[5]} x"; do
+    good; put "$f" "${G[@]:0:5}" "$bad" "${G[6]}"; check
+    [ "$status" -eq 1 ] || { echo "taken: $bad"; return 1; }
+  done
 }
 
 @test "parts: two parts ending at once give the joined record" {
@@ -556,7 +580,7 @@ refused() { check; [ "$status" -eq 1 ] || { echo "taken as a record: ${1:-}"; ca
   sandbox; rules '. . full'
   good
   local f="$RD/$(tree).full" i bad
-  local H=("${G[@]:0:5}")
+  local H=("${G[@]:0:6}")
   put "$f" "${H[@]}" 'ran a' 'left b'; check; [ "$status" -eq 0 ]
   put "$f" "${H[@]}" 'left b' 'ran a'; refused "left first"
   put "$f" "${H[@]}" 'ran a' 'left b' 'ran c'; refused "ran after left"

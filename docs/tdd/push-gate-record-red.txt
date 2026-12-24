@@ -61,3 +61,6 @@ not ok 50 doctor-watch: a changed rules file is said; a state file older than th
 # After a reading of the script that runs in parts: three tests for the plan line of a report and a record, and the last
 # line of a joined record. Not run red: written while no bats run was possible. The code before it refuses every report
 # with a plan line as "not a ran or left line", and knows no plan line in a record.
+
+# The commit line of a record: two tests, and the line in what the others write or expect. Not run red either, for the
+# same reason: the code before it writes no such line and refuses a record that holds one.
