@@ -51,8 +51,9 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 3 | `install.sh` | Paused: it needs a human. Either claude-memsync's bootstrap paused (do what it says, then re-run), or the memsync step paused before its bootstrap because no bootstrap flags were given after `--` (the other steps still ran; the note gives the command to finish). |
 | 1 | `tools/install-hooks.sh` | The clone sets its own `core.hooksPath`; no hook written. |
 | 64 | `tools/install-hooks.sh` | Usage: any argument but `--only commit-msg`; no hook written. |
-| 1 | `tools/install-live.sh` | A step failed. The live script is as it was, unless the message says that it was replaced. |
+| 1 | `tools/install-live.sh` | A step failed. The live script was not replaced. |
 | 65 | `tools/install-live.sh` | Refused: a hash, a file or a folder is not what it should be. The live script was not replaced. |
+| 74 | `tools/install-live.sh` | The live script was replaced, or may have been, and something failed after that (its last line could not be written, for one). Look at the live script before you go on; the message, if it could be written, says where the old one is. |
 | 75 | `tools/install-live.sh` | Another install holds the lock on the live script's folder, or made an archive file of the same name in this second. |
 | 78 | `tools/install-live.sh` | `INSTALL_LIVE_ARCHIVE` is not set or names no folder, `INSTALL_LIVE_LOCK_WAIT` is no number, or `flock` or a sha256 command is missing. |
 | 128+N | `tools/install-live.sh` | Stopped by signal N. HUP, INT and TERM leave the old script. After another one, such as KILL, the live script is either the whole old file or the whole new one: compare its sha256. |

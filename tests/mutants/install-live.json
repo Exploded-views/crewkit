@@ -98,13 +98,13 @@
     },
     {
       "name": "an archive file that is there is written over",
-      "old": "(umask 077; set -C; :",
-      "new": "(umask 077; :"
+      "old": "ln -- \"$part\" \"$kept\"",
+      "new": "ln -f -- \"$part\" \"$kept\""
     },
     {
       "name": "the archived copy not checked",
-      "old": "[ \"$(sha \"$kept\")\" = \"$old\" ] || die 65",
-      "new": "[ -f \"$kept\" ] || die 65"
+      "old": "[ \"$(sha \"$part\")\" = \"$old\" ] || die 65",
+      "new": "[ -f \"$part\" ] || die 65"
     },
     {
       "name": "the mode not set",
@@ -128,13 +128,13 @@
     },
     {
       "name": "a signal cuts the rename's report short",
-      "old": "trap '' HUP INT TERM PIPE",
-      "new": "trap '' PIPE"
+      "old": "trap '' HUP INT TERM\n",
+      "new": ""
     },
     {
       "name": "the bytes after the rename not checked",
-      "old": "[ \"$now\" = \"$want\" ] || die 1",
-      "new": "[ -n \"$now\" ] || die 1"
+      "old": "[ \"$now\" = \"$want\" ] || die 74",
+      "new": "[ -n \"$now\" ] || die 74"
     },
     {
       "name": "a relative LIVE stays without ./",
@@ -162,11 +162,6 @@
       "new": ""
     },
     {
-      "name": "the complete archive file is removed too",
-      "old": "= \"$old\" ] || die 65 \"the archived copy differs from the live file: $kept\"\npart=''\n",
-      "new": "= \"$old\" ] || die 65 \"the archived copy differs from the live file: $kept\"\n"
-    },
-    {
       "name": "HUP exits 0",
       "old": "trap 'exit 129' HUP",
       "new": "trap 'exit 0' HUP"
@@ -177,24 +172,19 @@
       "new": "trap 'exit 0' INT"
     },
     {
-      "name": "the archive file is open to others at first",
-      "old": "(umask 077; set -C; :",
-      "new": "(set -C; :"
-    },
-    {
       "name": "an archive file that is there is a failed step, not 75",
       "old": "die 75 \"an archive file",
       "new": "die 1 \"an archive file"
     },
     {
       "name": "a closed pipe ends it without a word",
-      "old": "trap '' HUP INT TERM PIPE",
-      "new": "trap '' HUP INT TERM"
+      "old": "trap '' PIPE ",
+      "new": ": "
     },
     {
       "name": "a symlink after the rename allowed",
-      "old": "[ ! -L \"$live\" ] && [ -f \"$live\" ]; then now",
-      "new": "[ -f \"$live\" ]; then now"
+      "old": "[ ! -L \"$live\" ] && [ -f \"$live\" ]; then\n  now",
+      "new": "[ -f \"$live\" ]; then\n  now"
     },
     {
       "name": "a failed rename always called the old file",
@@ -208,18 +198,48 @@
     },
     {
       "name": "a rename that reports a failure is a success",
-      "old": "[ \"$rc\" = 0 ] || die 1 \"$live was replaced, though the rename reported a failure; the old file is in $kept\"\n",
+      "old": "[ \"$rc\" = 0 ] || die 74 \"$live was replaced, though the rename reported a failure; the old file is in $kept\"\n",
       "new": ""
     },
     {
       "name": "a last line that can't be written is a success",
-      "old": "die 1 \"$live was replaced, but the line",
+      "old": "die 74 \"$live was replaced, but the line",
       "new": ": \"$live was replaced, but the line"
     },
     {
       "name": "flock not looked for",
       "old": "command -v flock > /dev/null 2>&1 || die 78",
       "new": "command -v bash > /dev/null 2>&1 || die 78"
+    },
+    {
+      "name": "the copy gets its full name before it is checked",
+      "old": "cp -p -- \"$live\" \"$part\" ||",
+      "new": "kept=$kept; ln -- \"$part\" \"$kept\"; cp -p -- \"$live\" \"$part\" ||"
+    },
+    {
+      "name": "a folder of the archive file's name is written into",
+      "old": "if [ -d \"$kept\" ] || ! ln",
+      "new": "if ! ln"
+    },
+    {
+      "name": "a last line that can't be written is an ordinary failure",
+      "old": "die 74 \"$live was replaced, but the line",
+      "new": "die 1 \"$live was replaced, but the line"
+    },
+    {
+      "name": "wrong bytes after the rename are an ordinary failure",
+      "old": "die 74 \"$live does not hold",
+      "new": "die 1 \"$live does not hold"
+    },
+    {
+      "name": "a LIVE that can't be read after the rename is an ordinary failure",
+      "old": "die 74 \"cannot read $live after",
+      "new": "die 1 \"cannot read $live after"
+    },
+    {
+      "name": "a refusal that can't be written loses its code",
+      "old": ">&2 || true; exit",
+      "new": ">&2; exit"
     }
   ]
 }

@@ -38,7 +38,7 @@
   "herdr-stub.bats": 2,
   "idle-hand-watch.bats": 5,
   "install-hooks.bats": 79,
-  "install-live.bats": 6,
+  "install-live.bats": 12,
   "install.bats": 100,
   "land-ask-check-spec.bats": 1,
   "land-ask-check.bats": 27,
