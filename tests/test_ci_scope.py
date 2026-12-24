@@ -13,6 +13,7 @@ import importlib.util
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -365,6 +366,8 @@ def run_step(cwd, event="pull_request", draft="false", base="", head="", extra=N
     return r, lines, runner_temp
 
 
+@unittest.skipUnless(shutil.which("timeout"),
+                     "no `timeout` on PATH: the scope step runs on Linux in CI and needs GNU timeout (macOS: coreutils)")
 class ScopeStep(unittest.TestCase):
     """The scope job runs the BASE commit's copy of tools/ci-scope.py, never the pull request's own,
     and falls back to full and install when it can't."""
