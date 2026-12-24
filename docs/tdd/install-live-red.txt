@@ -1,0 +1,83 @@
+# bats tests/install-live.bats before tools/install-live.sh existed (bats warnings about exit 127 left out)
+1..27
+not ok 1 LIVE gets the reviewed bytes and keeps its own mode, and one line says so
+# (in test file tests/install-live.bats, line 59)
+#   `[ "$status" -eq 0 ]' failed
+not ok 2 the old file is archived with its hash and the UTC time in its name, whatever TZ says
+# (in test file tests/install-live.bats, line 70)
+#   `[ "$status" -eq 0 ]' failed
+not ok 3 whoever has the old file open keeps the old bytes: it is a rename, not a write into the file
+# (in test file tests/install-live.bats, line 79)
+#   `[ "$status" -eq 0 ]' failed
+not ok 4 a script that is running goes on with its old lines
+# (in test file tests/install-live.bats, line 103)
+#   `[ "$status" -eq 0 ]' failed
+not ok 5 the temp file lies in LIVE's own folder and has the final mode before the rename
+# (in test file tests/install-live.bats, line 113)
+#   `[ "$status" -eq 0 ]' failed
+not ok 6 a bare name with a leading dash in the current folder works
+# (in test file tests/install-live.bats, line 123)
+#   `[ "$status" -eq 0 ]' failed
+not ok 7 a read-only LIVE is replaced and stays read-only
+# (in test file tests/install-live.bats, line 132)
+#   `[ "$status" -eq 0 ]' failed
+not ok 8 without sha256sum it uses shasum
+# (in test file tests/install-live.bats, line 145)
+#   `[ "$status" -eq 0 ]' failed
+not ok 9 --help prints the usage; a wrong number of arguments is exit 64
+# (in test file tests/install-live.bats, line 153)
+#   `[ "$status" -eq 0 ]' failed
+not ok 10 a SHA256 that is not 64 lowercase hex characters is exit 64
+# (in test file tests/install-live.bats, line 166)
+#   `[ "$status" -eq 64 ]' failed
+not ok 11 without the archive setting, unset or empty, it refuses with exit 78 and names it
+# (in test file tests/install-live.bats, line 175)
+#   `[ "$status" -eq 78 ]' failed
+not ok 12 the archive folder is never made, and a relative one is refused
+# (in test file tests/install-live.bats, line 187)
+#   `[ "$status" -eq 78 ]' failed
+not ok 13 a lock wait that is no number is exit 78
+# (in test file tests/install-live.bats, line 199)
+#   `[ "$status" -eq 78 ]' failed
+not ok 14 a reviewed copy with another hash is refused
+# (in test file tests/install-live.bats, line 210)
+#   `[ "$status" -eq 65 ]' failed
+not ok 15 a missing file, a folder and a symlink are refused on either side
+# (in test file tests/install-live.bats, line 221)
+#   `[ "$status" -eq 65 ]' failed
+not ok 16 the same file on both sides, by a hard link too, is refused
+# (in test file tests/install-live.bats, line 238)
+#   `[ "$status" -eq 65 ]' failed
+not ok 17 while another install holds the folder's lock it waits, then exits 75
+# (in test file tests/install-live.bats, line 249)
+#   `[ "$status" -eq 75 ]' failed
+not ok 18 an archive file of that name is never written over
+# (in test file tests/install-live.bats, line 264)
+#   `[ "$status" -eq 1 ]' failed
+not ok 19 an archived copy that differs from LIVE is refused
+# (in test file tests/install-live.bats, line 273)
+#   `[ "$status" -eq 65 ]' failed
+not ok 20 a temp file with other bytes is refused and removed
+# (in test file tests/install-live.bats, line 281)
+#   `[ "$status" -eq 65 ]' failed
+not ok 21 a mode that can't be set is a failed step, and the temp file is removed
+# (in test file tests/install-live.bats, line 289)
+#   `[ "$status" -eq 1 ]' failed
+not ok 22 a LIVE that somebody changes during the install is left as they made it
+# (in test file tests/install-live.bats, line 297)
+#   `[ "$status" -eq 65 ]' failed
+not ok 23 a LIVE that becomes a symlink during the install is refused
+# (in test file tests/install-live.bats, line 306)
+#   `[ "$status" -eq 65 ]' failed
+not ok 24 a rename that fails leaves LIVE and no temp file
+# (in test file tests/install-live.bats, line 316)
+#   `[ "$status" -eq 1 ]' failed
+not ok 25 wrong bytes after the rename are reported, with the place of the old file
+# (in test file tests/install-live.bats, line 324)
+#   `[ "$status" -eq 1 ]' failed
+not ok 26 a signal before the rename ends it with 128+N, LIVE as it was and no temp file
+# (in test file tests/install-live.bats, line 333)
+#   `[ "$status" -eq "${s#*:}" ]' failed
+not ok 27 a signal during the rename waits: the install is finished and said
+# (in test file tests/install-live.bats, line 343)
+#   `[ "$status" -eq 0 ]' failed
