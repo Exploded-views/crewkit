@@ -23,3 +23,8 @@ FAILED (failures=12, errors=3) of 21 in the three classes that changed
 # After the first real run in parts: a test failed far above the last 30 lines, and nothing named it. Two tests more
 Ran 2 tests
 FAILED (failures=1, errors=1)
+
+# Small follow-ups: four tests more. Red: a caller's colour settings, and a test that passed against its mark. The other
+# two (three lines behind a bats failure, a lint's own ERROR lines) hold what was so already; mutants show they can fail
+Ran 4 tests
+FAILED (failures=2)

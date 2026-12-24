@@ -640,6 +640,18 @@ late_stop() {
   [ "$status" -eq 1 ]
 }
 
+@test "rules: a pattern is checked byte by byte, as it is matched" {
+  local utf p rc=0; utf=$(locale -a | grep -iE '^(C|en_US)\.utf-?8$' | head -1)
+  [ -n "$utf" ] || skip "no UTF-8 locale here"
+  p=$'x[\xc3\xa9-\xc3\xa8]'   # as characters a range that ends before it starts, as bytes a good one
+  LC_ALL="$utf" "$REAL_GREP" -Eq -e "$p" </dev/null 2>/dev/null || rc=$?
+  [ "$rc" -eq 2 ] || skip "this grep takes the range in $utf"
+  sandbox
+  rules "$p . full" ". $p full"
+  run env LC_ALL="$utf" "$GATE" record-check "$URL" refs/heads/main "$(git rev-parse HEAD)"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
 @test "parts: two parts ending at once give the joined record" {
   sandbox
   local P="$BATS_TEST_TMPDIR/two" i a b
@@ -912,6 +924,33 @@ refused() { check; [ "$status" -eq 1 ] || { echo "taken as a record: ${1:-}"; ca
   gate "$l"; [ "$status" -eq 1 ]; [[ $output == *"no passing local record for tree $(tree | cut -c1-12)"* ]]
   rec -- true
   gate "$l"; [ "$status" -eq 0 ]
+}
+
+@test "hook and record-check: a tag of a tree is refused, and the message says it is no commit" {
+  sandbox; rules '. . full'
+  rec -- true
+  git tag -a -m t t 'HEAD^{tree}'
+  local sha; sha=$(git rev-parse refs/tags/t)
+  gate "refs/tags/t $sha refs/tags/t $Z"
+  [ "$status" -eq 1 ]; [[ $output == *"or is no commit"* ]]
+  check refs/tags/t "$sha"
+  [ "$status" -eq 1 ]; [[ $output == *"or is no commit"* ]]
+}
+
+@test "hook: a list of refs that a command inside the records step eats refuses the push" {
+  sandbox; rules '. . full'
+  rec -- true
+  local first second
+  first=$(line)
+  git checkout -q -b two; commit b.txt b
+  second="refs/heads/two $(git rev-parse HEAD) refs/heads/two $Z"
+  # a git whose "rev-parse ...^{tree}", which only this step runs on the list, reads the rest of it
+  mkdir "$SB/eater"
+  printf '%s\n' '#!/usr/bin/env bash' 'case " $* " in *"^{tree} "*) cat >/dev/null ;; esac' 'exec "$REAL_GIT" "$@"' > "$SB/eater/git"
+  chmod +x "$SB/eater/git"
+  PATH="$SB/eater:$PATH" gate "$first"$'\n'"$second"
+  [ "$status" -eq 1 ]
+  [[ $output == *"gate error: refusing push (the list of refs was cut short)"* ]]
 }
 
 @test "hook: of two refs one without a record blocks; each missing tree is said once" {

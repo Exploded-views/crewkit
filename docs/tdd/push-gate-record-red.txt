@@ -71,3 +71,7 @@ not ok 50 doctor-watch: a changed rules file is said; a state file older than th
 # character; the documented example pattern.
 
 # After the second review: one test, and one case more for the shallow checkout, both run red
+
+# Small follow-ups: three tests more. Red: a tag of a tree, and what the message says of it. The other two (patterns
+# checked byte by byte, the step's guard against a list of refs that is eaten) hold what was so already; mutants show
+# they can fail

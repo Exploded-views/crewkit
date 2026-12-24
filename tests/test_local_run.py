@@ -317,6 +317,39 @@ class Run(Tree):
         named = [x for x in r.stdout.splitlines() if re.match(r"  \S", x)]
         self.assertEqual([x.split(" (")[0] for x in named], ["  ERROR: test_a", "  FAIL: test_b", "  FAIL: test_c"], r.stdout)
 
+    def test_a_test_that_passed_against_its_mark_is_named(self):
+        self.write("tests/test_one.py", "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                        "    @unittest.expectedFailure\n    def test_a(self):\n        pass\n")
+        self.commit()
+        r = self.run_script()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        named = [x for x in r.stdout.splitlines() if re.match(r"  \S", x)]
+        self.assertEqual([x.split(" (")[0] for x in named], ["  UNEXPECTED SUCCESS: test_a"], r.stdout)
+
+    def test_no_more_than_three_lines_follow_the_name_of_a_failed_bats_test(self):
+        out = self.base / "tap"
+        out.write_text("1..100\nnot ok 1 x\n# one\n# two\n# three\n# four\n" + "".join(f"ok {i} y\n" for i in range(2, 101)))
+        lines = self.run_script(BATS_OUT=str(out), BATS_RC="1").stdout.splitlines()
+        at = lines.index("  not ok 1 x")
+        self.assertEqual(lines[at + 1:at + 4], ["  # one", "  # two", "  # three"])
+        self.assertNotIn("  # four", lines)
+
+    def test_a_lints_own_error_lines_are_not_named_as_tests(self):
+        self.write("tools/lint-kill.py", "print('ERROR: a page')\nraise SystemExit(1)\n")
+        self.commit()
+        lines = self.run_script().stdout.splitlines()
+        self.assertIn("    ERROR: a page", lines)
+        self.assertNotIn("  ERROR: a page", lines)
+
+    def test_a_callers_colour_settings_do_not_reach_the_steps(self):
+        # with FORCE_COLOR, Python 3.14 colours the last line of a good run, and it is no plain OK any more
+        self.write("tests/test_one.py", "import os, unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n"
+                                        "        names = ('FORCE_COLOR', 'PYTHON_COLORS', 'NO_COLOR')\n"
+                                        "        self.assertEqual([os.environ.get(n) for n in names], [None, None, '1'])\n")
+        self.commit()
+        r = self.run_script(FORCE_COLOR="1", PYTHON_COLORS="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_each_way_a_bats_pass_is_not_positive(self):
         cases = {
             "no plan": "ok 1 a\n",
