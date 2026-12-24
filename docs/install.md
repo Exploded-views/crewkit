@@ -188,7 +188,11 @@ flags.
    memsync is already set up, without flags, also exits 3 for this reason. Run the finishing command with your flags (see
    claude-memsync's `docs/bootstrap.md`); the steps already done are skipped or re-checked as
    on any re-run.
-4. **herdr.** Downloads the Exploded-views fork's release tarball
+4. **herdr.** The step names any other `herdr` on your `PATH` (one installed by Homebrew, for
+   example), says which one the command `herdr` runs, and runs and removes none of them; a version
+   is shown only when a Homebrew link gives it. A herdr server that is already running may be
+   another build: stop it with `herdr server stop` when what runs in its panes may end, then start
+   herdr again. The step downloads the Exploded-views fork's release tarball
    `herdr-<tag>-<triple>.tar.gz` (triple `x86_64-unknown-linux-musl`,
    `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` or `aarch64-apple-darwin`) and checks its
    sha256 against the pin. It then fetches the release's `<asset>.sha256` file, which must

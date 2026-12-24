@@ -16,3 +16,7 @@ not ok 6 herdr elsewhere: a directory listed twice on PATH names its copy once
 # missing line:   another herdr found: <tmp>/homebrew/bin/herdr (version 0.9.1, read from its Homebrew link; not run)
 
 Test 4 passes without the change: it only says that the new lines are absent.
+
+Added after the first code, and failing against it:
+not ok 5 herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named
+The code took any copy that is the same file as ~/.local/bin/herdr for ours, also when ours is only a link to it.

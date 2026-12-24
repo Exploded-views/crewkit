@@ -652,6 +652,56 @@ agent_kinds() {
   done
 }
 
+# herdr_elsewhere: name every herdr on PATH that is not the installer's, and say which one the
+# command `herdr` runs. It reads PATH and link targets only: a found program is never run, and
+# nothing is changed. A version is read from a Homebrew Cellar link target and nowhere else.
+herdr_elsewhere() {
+  local LC_ALL=C ours="$HOME/.local/bin" rest="$PATH:" seen=$'\n'
+  local dir found target version first='' others=0 brewed=0
+  # Cut at each colon by hand: word splitting would glob the entries.
+  while [[ $rest == *:* ]]; do
+    dir=${rest%%:*}
+    rest=${rest#*:}
+    dir=${dir:-.}
+    # Ours holds herdr in PATH order even before the file is there.
+    if [[ ${dir%/} == "$ours" || $dir -ef $ours ]]; then
+      first=${first:-$ours/herdr}
+      continue
+    fi
+    found=${dir%/}/herdr
+    [[ -f $found && -x $found ]] || continue
+    # A link to ours is not another copy; a copy that ours only links to is one.
+    if [[ ! -L $ours/herdr && $found -ef $ours/herdr ]]; then
+      first=${first:-$ours/herdr}
+      continue
+    fi
+    [[ $seen != *$'\n'"$found"$'\n'* ]] || continue
+    seen+=$found$'\n'
+    others=1
+    first=${first:-$found}
+    version=''
+    if [[ -L $found ]]; then
+      target=$(readlink "$found") || target=''
+      if [[ $target == *Cellar/herdr/*/* ]]; then
+        brewed=1
+        version=${target##*Cellar/herdr/}
+        version=${version%%/*}
+        [[ $version =~ ^[0-9][A-Za-z0-9._+-]*$ ]] || version=''
+      fi
+    fi
+    if [[ -n $version ]]; then
+      echo "  another herdr found: $found (version $version, read from its Homebrew link; not run)"
+    else
+      echo "  another herdr found: $found (version not read, it was not run; \`$found --version\` prints it)"
+    fi
+  done
+  ((others)) || return 0
+  echo "  note: with this PATH the command herdr runs $first"
+  echo "  note: a herdr server already running may be another build than $ours/herdr: stop it with \`herdr server stop\` when what runs in its panes may end, then start herdr again"
+  ((brewed)) || return 0
+  echo "  note: to keep one copy, \`brew uninstall herdr\` removes the Homebrew one (\`brew unlink herdr\` only takes it off the PATH); the installer removes nothing"
+}
+
 # herdr_integration KIND: run herdr's integration install for KIND, show its output, and keep
 # the output in integration_out for the caller.
 integration_out=''
@@ -680,6 +730,7 @@ step_herdr() {
   kinds=$(agent_kinds | tr '\n' ' ')
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha, checked against $asset.sha256) -> $bin/herdr"
   echo "  then: herdr integration install <agent> for each agent CLI on PATH (now: ${kinds:-none})"
+  herdr_elsewhere
   outcome=installed
   # The base version a fork build prints: HERDR_VERSION, else the tag without its pre-release part.
   local base=${pin_tag#v}

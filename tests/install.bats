@@ -1066,6 +1066,21 @@ keep_one_line() { printf '%s' '  note: to keep one copy, `brew uninstall herdr` 
   done
 }
 
+@test "herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$root/bin/herdr" "$HOME/.local/bin/herdr"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --only herdr
+  # The step's downgrade check, as before, runs what is at ~/.local/bin/herdr and refuses this
+  # silent stand-in; the copy is named before that.
+  said "$(brew_line "$root/bin/herdr")"
+  [ "$(readlink "$HOME/.local/bin/herdr")" = "$root/bin/herdr" ]
+  cmp "$root/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+}
+
 @test "herdr elsewhere: a second --yes run, with the pinned release installed already, still names the other copy" {
   herdr_release v0.9.5
   local root="$BATS_TEST_TMPDIR/homebrew"
