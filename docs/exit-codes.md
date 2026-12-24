@@ -86,9 +86,9 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | Code | Meaning |
 |---|---|
 | 0 | The part passed (or `--plan` or `--list` printed). |
-| 1 | A step failed (the last line names the steps), or a table of seconds is bad. |
+| 1 | No pass; the last line says why: the steps that failed, nothing to run, only skipped tests, or a repository that changed during the run. Also a bad table of seconds. |
 | 64 | Usage: a bad option, a bad `K/N`, or `--part` and `CREWKIT_RECORD_PART` that differ. |
-| 130, 143 | Stopped by INT or TERM, after the running step and its children were stopped. |
+| 129, 130, 143 | Stopped by HUP, INT or TERM, after the running step and its children were stopped. |
 
 ## crewkit
 

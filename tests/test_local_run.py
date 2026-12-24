@@ -44,6 +44,9 @@ class T(unittest.TestCase):
         with open(os.environ["TRACE"], "a") as f:
             print("module", os.path.basename(__file__), file=f)
         print("a line on stdout")
+        if os.environ.get("TOUCH"):
+            with open(os.environ["TOUCH"], "a") as f:
+                f.write("more")
         if os.environ.get("SKIP"):
             self.skipTest("told to")
         if os.path.basename(__file__) in os.environ.get("FAIL", "").split():
@@ -264,7 +267,7 @@ class Run(Tree):
         self.assertNotIn("bats", order)
         self.assertNotIn("module test_one.py", order)
         self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 FAILED: lint-locks")
-        self.assertEqual(out.read_text(), "")
+        self.assertFalse(out.exists())
 
     def test_a_failing_unit_does_not_stop_the_others(self):
         out = self.base / "record"
@@ -276,7 +279,7 @@ class Run(Tree):
         last = r.stdout.splitlines()[-1]
         self.assertTrue(last.startswith("local-run: part 1/1 FAILED: "), last)
         self.assertEqual(sorted(last.split("FAILED: ")[1].split(", ")), ["bats", "tests/test_one.py"])
-        self.assertEqual(out.read_text(), "")
+        self.assertFalse(out.exists())
 
     def test_only_the_last_30_lines_of_a_failure_are_shown(self):
         out = self.base / "tap"
@@ -410,6 +413,17 @@ class Seams(Tree):
         r = self.run_script("--part", "2/2", CREWKIT_RECORD_OUT=str(out))
         self.assertIn(f"ran part 2/2 of commit {sha} with uncommitted changes", out.read_text().splitlines())
         self.assertTrue(r.stdout.splitlines()[-1].endswith(f", commit {sha[:12]} with uncommitted changes"))
+
+    def test_a_repository_that_changes_during_the_run_is_no_pass(self):
+        out = self.base / "report"
+        for rel in ("README.md", "tests/new.txt"):
+            with self.subTest(rel=rel):
+                r = self.run_script(CREWKIT_RECORD_OUT=str(out), TOUCH=str(self.root / rel))
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertEqual(r.stdout.splitlines()[-1],
+                                 "local-run: part 1/1 FAILED: the repository changed during the run")
+                self.assertFalse(out.exists())
+                self.commit()
 
     def test_a_bats_file_without_a_test_fails_and_is_named(self):
         self.write("tests/beta.bats", "# @test in a comment is none\nsetup() { :; }\n")
@@ -571,7 +585,7 @@ class Signals(Tree):
                 self.assertTrue(select.select([reader], [], [], 10)[0], "a child of a child is still alive")
                 self.assertEqual(os.read(reader, 100), b"")
                 self.assertIn("FAILED", stdout.splitlines()[-1])
-                self.assertEqual(out.read_text(), "")
+                self.assertFalse(out.exists())
 
 
 class ThisRepository(unittest.TestCase):

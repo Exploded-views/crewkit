@@ -80,7 +80,14 @@ heavyq.sh 3600 push-gate/push-gate.sh record full --part 8/8 -- tools/local-run.
 A pass is positive. A bats run needs exit 0, one plan line, as many `ok` lines as the plan says, no
 `not ok` and at least one test. A unittest run needs exit 0, `Ran N tests` with N at least 1 and a
 last line `OK`. A missing tool fails the step and is named. Skipped tests are counted and reported.
-Each step writes a log in a temporary folder that the run names.
+A part in which every test was skipped fails, and so does a part with a bats file that holds no test.
+The run also fails when the repository changes while it goes on. Each step writes a log in a
+temporary folder that the run names.
+
+The last line names the plan, a sum of how the units were split, and the commit. The parts of one
+run have the same plan: only then is every unit in exactly one of them. The report for `record`
+starts with the plan, and `record` joins only parts that name the same one. By hand, compare them
+yourself. A report left from an earlier run is removed at the start.
 
 Left out, so a pass does not cover them: the mutation specs and `install.sh`'s mutants (long heavy
 runs), coverage and its floors (Docker), the performance budgets (a busy machine fails them), the

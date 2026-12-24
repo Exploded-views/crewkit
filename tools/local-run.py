@@ -14,11 +14,16 @@ with tests, and the part's bats files in one tests/run.sh call. A failing unit d
 others. Units are dealt out by measured seconds with the rule of tools/bats-shards.py
 (tests/bats-times.json, tests/local-run-times.json).
 
-With CREWKIT_RECORD_OUT set, a part that passed writes its `ran ...` and `left ...` lines there.
+With CREWKIT_RECORD_OUT set, a part that passed writes a report there: `plan <sha256>`, which is the
+same for all parts of one split and no other, then `ran ...` lines, one naming the part and the
+commit, and `left ...` lines. A report that lies there from before is removed first, and a new one
+appears whole or not at all.
 
-Exit 0 = passed, 1 = a step failed or a table is bad, 64 = usage, 130 = INT, 143 = TERM.
+Exit 0 = passed, 1 = a step failed, nothing ran, the repository changed meanwhile or a table is bad,
+64 = usage, 129 = HUP, 130 = INT, 143 = TERM.
 """
 import collections
+import hashlib
 import importlib.util
 import json
 import os
@@ -105,6 +110,7 @@ LEFT = (
          ("bash32", "macos", "lock-race-macos"), ()),
     Left("the container gate", "tools/linux-gate.sh needs Docker and is a run of its own", (), ()),
     Left("the scrub with the private denylist", "the push gate reads that list itself", ("scrub",), ()),
+    Left("tools/holder-image-test.sh", "it builds and runs an image with Docker, a heavy run of its own", (), ()),
     Left("gitleaks over every commit", "the push gate scans what is pushed", ("secrets",), ()),
     Left("install.sh dry run and bad usage steps of the shell job", "tests/install.bats covers both, and hosted CI runs them", (), ()),
     Left("the CI scope and ci-ok jobs", "they choose and gather CI jobs and check nothing here",
@@ -157,6 +163,12 @@ def unit_weights(root):
 def split_units(root, n):
     """[(units, seconds)] for n parts. Part 1 starts with the quick checks' seconds."""
     return shards.split(unit_weights(root), n, {1: sum(check_weights(root).values())})
+
+
+def plan_id(root, n):
+    """A sha256 of what the split into N parts depends on: N, the quick checks' seconds, each unit's."""
+    plan = [n, sum(check_weights(root).values()), sorted(unit_weights(root).items())]
+    return hashlib.sha256(json.dumps(plan).encode()).hexdigest()
 
 
 def judge_unittest(rc, text):
@@ -323,6 +335,38 @@ def markdown_argv():
     return ("npx", "-y", MARKDOWNLINT, *[f":{p}" for p in pages])
 
 
+def bats_argv(files):
+    """One tests/run.sh call for FILES. bats says nothing about a file that holds no test, so look first."""
+    empty = [f for f in files if not re.search(r"^[ \t]*@test[ \t]", (ROOT / f).read_text(errors="replace"), re.M)]
+    if empty:
+        raise ValueError(f"no test in {', '.join(empty)}")
+    return (str(ROOT / "tests" / "run.sh"), "--formatter", "tap", *files)
+
+
+def repository_state():
+    """(HEAD's commit, whether there are uncommitted changes, a hash of them), or None when git can't say."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, check=True).stdout
+    try:
+        commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        changes = git("status", "--porcelain", "-z", "--untracked-files=all")
+        return commit, bool(changes), hashlib.sha256(changes + git("diff", "HEAD", "--binary")).hexdigest()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def write_report(out, lines):
+    """LINES at OUT, whole or not at all."""
+    handle, temp = tempfile.mkstemp(dir=Path(out).parent, prefix=".report-")
+    try:
+        with os.fdopen(handle, "w") as f:
+            f.write("".join(f"{line}\n" for line in lines))
+        os.replace(temp, out)
+    except OSError:
+        os.unlink(temp)
+        raise
+
+
 def left_reports():
     specs = sorted((ROOT / "tests" / "mutants").glob("*.json"))
     mutants = sum(len(json.loads(p.read_text(encoding="utf-8")).get("mutants", [])) for p in specs)
@@ -330,16 +374,27 @@ def left_reports():
 
 
 def run_part(k, n):
-    units = split_units(ROOT, n)[k - 1][0]
-    left = left_reports()
+    def failed(why):
+        print(f"local-run: part {k}/{n} FAILED: {why}", flush=True)
+        return 1
+
     out = os.environ.get("CREWKIT_RECORD_OUT")
+    if out:
+        Path(out).unlink(missing_ok=True)   # before anything can fail: an older pass is not this run's
+    units = split_units(ROOT, n)[k - 1][0]
+    plan = plan_id(ROOT, n)
+    left = left_reports()
+    state = repository_state()
+    if state is None:
+        return failed("git can't name the commit")
     os.umask(0o022)
     run = Run()
     signal.signal(signal.SIGINT, run.stop)
     signal.signal(signal.SIGTERM, run.stop)
+    signal.signal(signal.SIGHUP, run.stop)
     print(f"local-run: part {k}/{n}", flush=True)
     print(f"local-run: logs in {run.logs}", flush=True)
-    ran = []
+    ran, passed = [], 0
     if k == 1:
         for check in CHECKS:
             if run.stopped:
@@ -364,27 +419,35 @@ def run_part(k, n):
                 tally["skipped"] += result[1]
                 tally["modules"] += 1
         if tally["modules"]:
+            passed += tally["ok"]
             ran.append(f"ran unittest {k}/{n} ok {tally['ok']} skipped {tally['skipped']} modules {tally['modules']}")
         files = [f"tests/{u}" for u in units if u.endswith(".bats")]
         if files and not run.stopped:
-            result = run.step("bats", (str(ROOT / "tests" / "run.sh"), "--formatter", "tap", *files), BATS_TOOLS,
-                              judge_bats)
+            result = run.step("bats", lambda: bats_argv(files), BATS_TOOLS, judge_bats)
             if result is not None:
+                passed += result[0] - result[1]
                 ran.append(f"ran bats {k}/{n} ok {result[0] - result[1]} skipped {result[1]} files {len(files)}")
     if run.stopped:
         print(f"local-run: part {k}/{n} FAILED: {', '.join(run.failed) or 'stopped'}", flush=True)
         return 128 + run.stopped
     if run.failed:
-        print(f"local-run: part {k}/{n} FAILED: {', '.join(run.failed)}", flush=True)
-        return 1
+        return failed(", ".join(run.failed))
     if not ran:
-        print(f"local-run: part {k}/{n} FAILED: nothing to run", flush=True)
-        return 1
+        return failed("nothing to run")
+    if units and not passed:
+        return failed("every test was skipped")
+    if repository_state() != state or plan_id(ROOT, n) != plan:
+        return failed("the repository changed during the run")
+    commit, changed = state[0], " with uncommitted changes" if state[1] else ""
     if out:
+        lines = [f"plan {plan}", f"ran part {k}/{n} of commit {commit}{changed}", *ran]
         if k == 1:
-            ran += [f"left {report}" for report, _ in left]
-        Path(out).write_text("".join(f"{line}\n" for line in ran))
-    print(f"local-run: part {k}/{n} passed", flush=True)
+            lines += [f"left {report}" for report, _ in left]
+        try:
+            write_report(out, lines)
+        except OSError as e:
+            return failed(f"the report can't be written ({e.strerror or e})")
+    print(f"local-run: part {k}/{n} passed, plan {plan[:12]}, commit {commit[:12]}{changed}", flush=True)
     return 0
 
 
