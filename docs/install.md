@@ -21,6 +21,11 @@ It needs no admin rights and writes no org-managed settings.
 - For claude-memsync: a private git repo for your memory, and the details its bootstrap asks
   for (see claude-memsync's own docs).
 
+If an AI agent runs the installer for you, its permission check may stop `install.sh`, even the dry
+run. That is meant to be so: with `--yes` the installer changes your user's settings and tools. Run
+the line yourself in your own terminal, or, if you want the agent to run it, give it leave in your
+own settings.
+
 ## Inputs
 
 - `CREWKIT_DIR` = `$HOME/<path to your crewkit clone>`: the clone you are installing from,

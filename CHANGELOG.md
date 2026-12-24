@@ -6,6 +6,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Fixed
 
+- The README quickstart and `docs/install.md` say that an AI agent's permission check may stop `install.sh`, even the dry run, and that the person then runs the line or gives leave in their own settings (issue 33).
 - `tools/lint-slips.py`: small gaps closed, each only stricter or clearer. A near form of a date at the start of a line (`2026-3-3`, `2026/03/03`) is reported like a misshaped date; a leading `?` no longer lets the name after it count; `pending`, `later`, `not yet`, `to do`, `tba`, `to be done` and `to be written` in backticks are no names; the reasons for an empty field, a file with no common code extension and a `Test` that says "none yet" say more; and a line with many backtick runs no longer takes more than linear time.
 - The README quickstart now defines the same `crewkit_install` as `docs/install.md`, passing the bootstrap flags, and says what to do when the claude-memsync bootstrap pauses; `docs/install.md` says which ref to install; a lint keeps the two definitions the same (issue 31).
 - The u-escape lint in `tests/docs.bats` also reads the arguments of a `printf` whose format has `%b`, and of `echo -e`, which expand a `\u` or `\U` escape by the locale too (issue 65).

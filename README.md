@@ -87,6 +87,11 @@ is skipped with a note). Stock macOS bash 3.2 works.
 
 ### Steps
 
+If an AI agent follows these steps for you, its permission check may stop `install.sh`, even the
+dry run. That is meant to be so: with `--yes` the installer changes your user's settings and tools.
+Run the line yourself in your own terminal, or, if you want the agent to run it, give it leave in
+your own settings.
+
 Set your inputs, clone, and look at the plan:
 
 ```bash
