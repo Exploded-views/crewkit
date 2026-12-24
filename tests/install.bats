@@ -1863,6 +1863,221 @@ dry_run_refuses() {
   none -q '^curl' "$CALLS"
 }
 
+# rec_of: the record of what install.sh put at DG_BIN.
+rec_of() {
+  case $DG_TOOL in
+    gitleaks) printf '%s' "$DG_BIN.sha256" ;;
+    *) printf '%s' "$HOME/.local/share/crewkit/$DG_TOOL.sha256" ;;
+  esac
+}
+
+# put_in TOOL: publish TOOL's release, install it with --yes, and forget the calls that took.
+put_in() {
+  dg "$1"
+  dg_run --yes
+  [ "$status" -eq 0 ] || { echo "$1 first install: $output"; return 1; }
+  : > "$CALLS"
+}
+
+last_line() { printf '%s' "${lines[${#lines[@]}-1]}"; }
+
+# stays_current: a --yes run and a dry run both download nothing, say so, and group the step as
+# already current.
+stays_current() {
+  : > "$CALLS"
+  dg_run --yes
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL: $output"; return 1; }
+  [[ $output == *"installed already"* ]] || { echo "$DG_TOOL: $output"; return 1; }
+  [ "$(last_line)" = "done: 1 steps run (1 already current: $DG_TOOL), exit 0" ]
+  none -q '^curl' "$CALLS"
+  dg_run
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL dry: $output"; return 1; }
+  [[ $output == *"installed already"* ]] || { echo "$DG_TOOL dry: $output"; return 1; }
+  [ "$(last_line)" = "dry run: 1 steps planned (1 already current: $DG_TOOL), nothing changed, exit 0" ]
+  none -q '^curl' "$CALLS"
+}
+
+# goes_in_again: a dry run plans the install, and --yes downloads and installs the release.
+goes_in_again() {
+  : > "$CALLS"
+  dg_run
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL dry: $output"; return 1; }
+  [ "$(last_line)" = "dry run: 1 steps planned (1 to install: $DG_TOOL), nothing changed, exit 0" ] \
+    || { echo "$DG_TOOL dry: $output"; return 1; }
+  dg_run --yes
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL: $output"; return 1; }
+  [ "$(last_line)" = "done: 1 steps run (1 installed: $DG_TOOL), exit 0" ] || { echo "$DG_TOOL: $output"; return 1; }
+  grep -q "^curl .*/$DG_ASSET\$" "$CALLS"
+  dg_installed
+}
+
+@test "already current: bitc, the pinned release installed already is not downloaded again" {
+  put_in bitc
+  stays_current
+}
+
+@test "already current: gitleaks, the pinned release installed already is not downloaded again" {
+  put_in gitleaks
+  stays_current
+}
+
+@test "already current: herdr, the pinned release installed already is not downloaded again" {
+  put_in herdr
+  stays_current
+}
+
+@test "already current: rtk, the pinned release installed already is not downloaded again" {
+  put_in rtk
+  stays_current
+}
+
+@test "already current: a binary replaced by another that reports the pinned version is installed again" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    dg_has "$(dg_line "$DG_PIN")"
+    goes_in_again
+  done
+}
+
+@test "already current: without a record, or with another one, the release is installed again" {
+  local t r
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    r=$(rec_of)
+    mv "$r" "$BATS_TEST_TMPDIR/rec.$t.gone"
+    goes_in_again
+    echo stale > "$r"
+    goes_in_again
+    stays_current
+  done
+}
+
+@test "already current: a record or a binary that is a link is not current" {
+  local t r
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    r=$(rec_of)
+    mv "$r" "$BATS_TEST_TMPDIR/rec.$t"
+    ln -s "$BATS_TEST_TMPDIR/rec.$t" "$r"
+    goes_in_again
+    [ ! -L "$r" ]
+    mv "$DG_BIN" "$BATS_TEST_TMPDIR/bin.$t"
+    ln -s "$BATS_TEST_TMPDIR/bin.$t" "$DG_BIN"
+    goes_in_again
+    [ ! -L "$DG_BIN" ]
+  done
+}
+
+@test "already current: a corrupt or non-executable binary is refused, not current" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    chmod 0644 "$DG_BIN"
+    dg_run --yes
+    [ "$status" -eq 1 ] || { echo "$t not executable: $output"; return 1; }
+    says_unreadable
+    printf 'garbage' > "$DG_BIN"
+    chmod 0755 "$DG_BIN"
+    dg_run
+    [ "$status" -eq 1 ] || { echo "$t corrupt: $output"; return 1; }
+    says_unreadable
+    none -q '^curl' "$CALLS"
+  done
+}
+
+@test "already current: an older installed release, record and all, is replaced by the pinned one" {
+  bitc_release v0.1.9
+  run_install --yes --only bitc
+  [ "$status" -eq 0 ]
+  dg bitc
+  goes_in_again
+  gitleaks_release v8.30.0
+  run_install --yes --only gitleaks
+  [ "$status" -eq 0 ]
+  dg gitleaks
+  goes_in_again
+  herdr_release v0.9.4
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  dg herdr
+  goes_in_again
+  rtk_release v1.0.9
+  run_install --yes --only rtk
+  [ "$status" -eq 0 ]
+  dg rtk
+  goes_in_again
+}
+
+# Two builds can report one version: the fork's herdr prints only its base version.
+@test "already current: a newly pinned build of the same version is installed (herdr, rtk)" {
+  put_in herdr
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stage-herdr/herdr"
+  tar -czf "$FIXTURES/$DG_ASSET" -C "$BATS_TEST_TMPDIR/stage-herdr" herdr
+  herdr_repin v0.9.5 linux amd64
+  goes_in_again
+  stays_current
+  put_in rtk
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stage-rtk/rtk"
+  tar -czf "$FIXTURES/$DG_ASSET" -C "$BATS_TEST_TMPDIR/stage-rtk" rtk
+  sed -i.bak "s/^RTK_SHA256_linux_amd64=.*/RTK_SHA256_linux_amd64=$(sha_of "$FIXTURES/$DG_ASSET")/" "$TREE/pins/rtk.env"
+  sums rtk
+  goes_in_again
+  stays_current
+}
+
+mode_of() { ls -ld "$1" | cut -c1-10; }
+
+@test "already current: a --yes run still puts the file modes right, and a dry run leaves them" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    chmod 0775 "$DG_BIN"
+    dg_run
+    [ "$(mode_of "$DG_BIN")" = "-rwxrwxr-x" ]
+    stays_current
+    [ "$(mode_of "$DG_BIN")" = "-rwxr-xr-x" ] || { echo "$t: $(mode_of "$DG_BIN")"; return 1; }
+  done
+  dg bitc
+  chmod 0664 "$(rec_of)"
+  stays_current
+  [ "$(mode_of "$(rec_of)")" = "-rw-r--r--" ]
+}
+
+@test "already current: rtk with its hook set-up gone runs rtk init again, without a download" {
+  put_in rtk
+  mv "$HOME/.claude/settings.json" "$BATS_TEST_TMPDIR/settings.gone"
+  dg_run
+  [ "$status" -eq 0 ]
+  [ "$(last_line)" = "dry run: 1 steps planned (1 to install: rtk), nothing changed, exit 0" ]
+  dg_run --yes
+  [ "$status" -eq 0 ]
+  grep -qx 'rtk init -g --auto-patch' "$CALLS"
+  [ "$(last_line)" = "done: 1 steps run (1 installed: rtk), exit 0" ]
+  none -q '^curl' "$CALLS"
+  stays_current
+}
+
+@test "already current: herdr still runs the integration of each agent CLI, one added since included" {
+  put_in herdr
+  agent_cli codex
+  dg_run --yes
+  [ "$status" -eq 0 ]
+  grep -qx 'herdr integration install claude' "$CALLS"
+  grep -qx 'herdr integration install codex' "$CALLS"
+  none -q '^curl' "$CALLS"
+  [ "$(last_line)" = "done: 1 steps run (1 already current: herdr), exit 0" ]
+}
+
+@test "already current: memsync is not skipped, so a re-run downloads and bootstraps again" {
+  put_in memsync
+  dg_run --yes
+  [ "$status" -eq 0 ]
+  grep -q '^curl' "$CALLS"
+  grep -q '^bootstrap' "$CALLS"
+  [ "$(last_line)" = "done: 1 steps run (1 installed: memsync), exit 0" ]
+}
+
 @test "downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed" {
   newer_refused bitc
 }
