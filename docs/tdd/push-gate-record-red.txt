@@ -1,0 +1,55 @@
+push gate local run records: RED run, 2026-12-23: the new tests against the gate without them.
+
+Two pass: a skip-all remote and a local path ask for nothing (existing behaviour), and the other-owner test is skipped without root. Every other test fails, the usage test only at its last line (a good command line).
+
+1..50
+not ok 1 record: a staged, an unstaged and an untracked file each refuse
+not ok 2 record: a setting that hides untracked files changes nothing
+not ok 3 record: outside a work tree and with no commit it refuses
+not ok 4 record: anything else on the line is usage (64)
+not ok 5 record: a pass writes exactly the format, 0600 in a 0700 folder, and says one line
+not ok 6 record: the report's ran and left lines are kept, ran lines first
+not ok 7 record: an empty report is 'ran command ok'; 200 characters and 500 lines are accepted
+not ok 8 record: each bad report writes nothing and says which
+not ok 9 record: an ignored file of the checkout is not in the clone
+not ok 10 record: a clone that is not a clean copy of HEAD is refused
+not ok 11 record: a command that edits, adds, commits, or changes the index or HEAD writes nothing
+not ok 12 record: a change the clone's index does not show is still seen
+not ok 13 record: the environment the command sees
+not ok 14 record: works from a linked worktree and a subfolder
+not ok 15 record: a failing command writes nothing and leaves an older record
+not ok 16 record: push_gate.records moves the folder; a relative one is refused
+not ok 17 record: TERM midway stops the command and its children, and writes nothing
+not ok 18 record: HUP writes nothing even when the command then exits 0
+not ok 19 record: a command that ignores TERM is killed
+not ok 20 record: what the command left running is stopped before the clone is checked
+not ok 21 parts: any order gives the same joined record, the lines in the order of the parts
+not ok 22 parts: record-status names what is there and what is missing
+not ok 23 parts: the same part twice joins nothing; a failed part keeps the older part record
+not ok 24 parts: another tree, N or command never joins
+not ok 25 parts: a part of another system does not join
+not ok 26 parts: a damaged part does not join
+not ok 27 parts: two parts ending at once give the joined record
+not ok 28 reader: no record refuses, saying the one message; a record passes
+not ok 29 reader: cut off at each line, or without the last newline, or one line too many
+not ok 30 reader: wrong order, unknown version or kind, a wrong line, another tree's
+not ok 31 reader: a link, a folder, a NUL byte, too big
+ok 32 reader: a record someone else owns is none # skip needs root to make another user's file
+not ok 33 writer: a record too big for the reader is not written; a folder in the record's place fails
+not ok 34 record-check: a delete needs none; a commit that is not there refuses
+not ok 35 rules: no file and no match ask for nothing
+not ok 36 rules: the first rule whose two parts match decides, both ways
+not ok 37 rules: each bad line refuses every push, naming the line number and never its text
+not ok 38 rules: a file that cannot be read, a dangling link or a NUL byte refuses, a delete too
+not ok 39 rules: push_gate.record_rules names the file; a repository's own settings cannot
+not ok 40 hook: a push without a record is blocked before the scans, naming no ref and no URL
+not ok 41 hook: the same tree under another commit passes, a later commit is refused, the scans still run
+not ok 42 hook: a delete needs none; a tag goes by its commit's tree; a rule for tags
+not ok 43 hook: of two refs one without a record blocks; each missing tree is said once
+not ok 44 hook: a replace ref can't lend a commit another tree's record
+ok 45 hook: a skip-all remote and a local path ask for nothing, as before
+not ok 46 hook: the gate runs nothing from the repository
+not ok 47 hook: the installed gate refuses a real push without a record and passes it with one
+not ok 48 --doctor: the records line after the vendored lines, with no pattern in it
+not ok 49 --doctor: a changed record.sh makes the installed gate out of date
+not ok 50 doctor-watch: a changed rules file is said; a state file older than this says nothing
