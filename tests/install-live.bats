@@ -43,6 +43,15 @@ stub() {
   chmod +x "$T/bin/$name"
 }
 go() { run env PATH="$T/bin:$PATH" "$TOOL" "$@"; }
+# only NAME...: $T/only holds links to these tools and nothing else
+only() {
+  local c p
+  mkdir "$T/only"
+  for c in "$@"; do
+    p=$(command -v "$c") || continue
+    ln -s "$p" "$T/only/$c"
+  done
+}
 
 # untouched: LIVE is as it was, and nothing lies beside it
 untouched() {
@@ -126,6 +135,16 @@ $LIVE
   [[ $(names "$T/arch") == -n.pre-* ]]
 }
 
+@test "a relative folder with a leading dash works, and a reviewed copy named - is that file" {
+  mkdir "$T/-d"
+  cp -p "$LIVE" "$T/-d/tool.sh"
+  cp "$REV" "$T/-"
+  go - -d/tool.sh "$SHA"
+  [ "$status" -eq 0 ]
+  cmp "$REV" "$T/-d/tool.sh"
+  [ "$(names "$T/-d")" = tool.sh ]
+}
+
 @test "a read-only LIVE is replaced and stays read-only" {
   chmod 555 "$LIVE"
   go "$REV" "$LIVE" "$SHA"
@@ -136,14 +155,24 @@ $LIVE
 
 @test "without sha256sum it uses shasum" {
   command -v shasum > /dev/null || skip "no shasum here"
-  mkdir "$T/only"
-  for c in bash env dirname cat cp mv rm chmod stat mktemp date flock shasum perl awk git id ls find sed grep tr head; do
-    p=$(command -v "$c") || continue
-    ln -s "$p" "$T/only/$c"
-  done
+  only bash env cat cp mv rm chmod stat mktemp date flock shasum perl
   run env PATH="$T/only" "$TOOL" "$REV" "$LIVE" "$SHA"
   [ "$status" -eq 0 ]
   cmp "$REV" "$LIVE"
+}
+
+@test "without flock, or without any sha256 command, it is exit 78 and names what is missing" {
+  only bash env cat cp mv rm chmod stat mktemp date sha256sum shasum perl
+  run env PATH="$T/only" "$TOOL" "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 78 ]
+  [[ $output == *"flock is required"* ]]
+  mv "$T/only" "$T/only-1"
+  only bash env cat cp mv rm chmod stat mktemp date flock
+  run env PATH="$T/only" "$TOOL" "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 78 ]
+  [[ $output == *"sha256sum or shasum is required"* ]]
+  untouched
+  no_archive
 }
 
 # ---- usage and settings ----------------------------------------------------------------------
@@ -254,25 +283,74 @@ $LIVE
   [ "$status" -eq 0 ]
 }
 
+@test "a lock that is let go in time is taken: it waits" {
+  exec 8< "$T/live"
+  flock -x -n 8
+  sleep 1 3>&- &
+  pid=$!
+  exec 8<&-
+  INSTALL_LIVE_LOCK_WAIT=20 go "$REV" "$LIVE" "$SHA"
+  wait "$pid"
+  [ "$status" -eq 0 ]
+  cmp "$REV" "$LIVE"
+}
+
+@test "a flock that fails in another way is a failed step, not a busy lock" {
+  stub flock 'exit 66'
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot lock the folder"*"exit 66"* ]]
+  untouched
+  no_archive
+}
+
 # ---- refusals later on: LIVE stands, no temp file is left ---------------------------------------
 
-@test "an archive file of that name is never written over" {
+@test "an archive file of that name, from the same second, is never written over: try again, 75" {
   stub date 'echo 20260101T000000Z'
   kept=$T/arch/tool.sh.pre-20260101T000000Z-${OLD:0:12}
   echo mine > "$kept"
   go "$REV" "$LIVE" "$SHA"
-  [ "$status" -eq 1 ]
-  [[ $output == *"$kept"* ]]
+  [ "$status" -eq 75 ]
+  [[ $output == *"is there already"*"$kept"* ]]
   [ "$(cat "$kept")" = mine ]
   untouched
 }
 
-@test "an archived copy that differs from LIVE is refused" {
+@test "an archive file that can't be made is a failed step" {
+  stub date "printf '%0250d\\n' 0"
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot make the archive file"* ]]
+  untouched
+  no_archive
+}
+
+@test "a copy to the archive that breaks off is a failed step and leaves no cut-off file" {
+  stub cp 'for a; do last=$a; done' 'echo cut > "$last"' 'exit 1'
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot copy the old file to the archive"* ]]
+  untouched
+  no_archive
+}
+
+@test "nobody else can read the archived copy before it has LIVE's mode" {
+  stub cp 'for a; do last=$a; done' \
+    '{ stat -c %a "$last" 2> /dev/null || stat -f %Lp "$last"; } > "$T/first-mode"' 'exec "$REAL" "$@"'
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/first-mode")" = 600 ]
+  [ "$(mode "$T/arch/"tool.sh.pre-*)" = 755 ]
+}
+
+@test "an archived copy that differs from LIVE is refused and removed" {
   stub cp '"$REAL" "$@" || exit' 'for a; do last=$a; done' 'echo bad >> "$last"'
   go "$REV" "$LIVE" "$SHA"
   [ "$status" -eq 65 ]
   [[ $output == *"the archived copy differs"* ]]
   untouched
+  no_archive
 }
 
 @test "a temp file with other bytes is refused and removed" {
@@ -318,6 +396,43 @@ $LIVE
   untouched
 }
 
+@test "a rename that happened and still reports a failure is not called the old file" {
+  stub mv '"$REAL" "$@"' 'exit 1'
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 1 ]
+  [[ $output == *"was replaced"*"the old file is in $T/arch/tool.sh.pre-"* ]]
+  cmp "$REV" "$LIVE"
+}
+
+@test "a LIVE that is a symlink after the rename is reported, right bytes or not" {
+  stub mv '"$REAL" "$@" || exit' 'for a; do last=$a; done' '"$REAL" "$last" "$T/aside"; ln -s "$T/aside" "$last"'
+  go "$REV" "$LIVE" "$SHA"
+  [ "$status" -eq 1 ]
+  [[ $output == *"does not hold the reviewed bytes now"* ]]
+}
+
+@test "a last line that can't be written still says that LIVE was replaced" {
+  # called through bash: some env commands open a closed stdout again
+  rc=0
+  bash "$TOOL" "$REV" "$LIVE" "$SHA" >&- 2> "$T/err" || rc=$?
+  [ "$rc" -eq 1 ]
+  cmp "$REV" "$LIVE"
+  [[ $(cat "$T/err") == *"install-live: $LIVE was replaced"*"the old file is in $T/arch/tool.sh.pre-"* ]]
+}
+
+@test "a last line into a pipe that nobody reads still says that LIVE was replaced" {
+  mkfifo "$T/pipe"
+  exec 5<> "$T/pipe"
+  exec 6> "$T/pipe"
+  exec 5>&-
+  rc=0
+  env PATH="$T/bin:$PATH" "$TOOL" "$REV" "$LIVE" "$SHA" >&6 2> "$T/err" || rc=$?
+  exec 6>&-
+  [ "$rc" -eq 1 ]
+  cmp "$REV" "$LIVE"
+  [[ $(cat "$T/err") == *"install-live: $LIVE was replaced"* ]]
+}
+
 @test "wrong bytes after the rename are reported, with the place of the old file" {
   stub mv '"$REAL" "$@" || exit' 'for a; do last=$a; done' 'echo bad >> "$last"'
   go "$REV" "$LIVE" "$SHA"
@@ -338,7 +453,7 @@ $LIVE
 }
 
 @test "a signal during the rename waits: the install is finished and said" {
-  stub mv 'kill -TERM "$PPID"' 'exec "$REAL" "$@"'
+  stub mv 'for s in HUP INT TERM; do kill -"$s" "$PPID"; done' 'exec "$REAL" "$@"'
   go "$REV" "$LIVE" "$SHA"
   [ "$status" -eq 0 ]
   [[ $output == "install-live: installed $LIVE "* ]]

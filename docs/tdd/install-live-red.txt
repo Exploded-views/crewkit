@@ -81,3 +81,34 @@ not ok 26 a signal before the rename ends it with 128+N, LIVE as it was and no t
 not ok 27 a signal during the rename waits: the install is finished and said
 # (in test file tests/install-live.bats, line 343)
 #   `[ "$status" -eq 0 ]' failed
+
+# After the review: the new tests against the first version of the script; 9 of 38 fail
+not ok 7 a relative folder with a leading dash works, and a reviewed copy named - is that file
+# (in test file tests/install-live.bats, line 143)
+#   `[ "$status" -eq 0 ]' failed
+not ok 21 a flock that fails in another way is a failed step, not a busy lock
+# (in test file tests/install-live.bats, line 301)
+#   `[ "$status" -eq 1 ]' failed
+not ok 22 an archive file of that name, from the same second, is never written over: try again, 75
+# (in test file tests/install-live.bats, line 314)
+#   `[ "$status" -eq 75 ]' failed
+not ok 24 a copy to the archive that breaks off is a failed step and leaves no cut-off file
+# (from function `no_archive' in file tests/install-live.bats, line 62,
+#  in test file tests/install-live.bats, line 335)
+#   `no_archive' failed
+not ok 25 nobody else can read the archived copy before it has LIVE's mode
+# (in test file tests/install-live.bats, line 343)
+#   `[ "$(cat "$T/first-mode")" = 600 ]' failed
+not ok 26 an archived copy that differs from LIVE is refused and removed
+# (from function `no_archive' in file tests/install-live.bats, line 62,
+#  in test file tests/install-live.bats, line 353)
+#   `no_archive' failed
+not ok 32 a rename that happened and still reports a failure is not called the old file
+# (in test file tests/install-live.bats, line 403)
+#   `[[ $output == *"was replaced"*"the old file is in $T/arch/tool.sh.pre-"* ]]' failed
+not ok 34 a last line that can't be written still says that LIVE was replaced
+# (in test file tests/install-live.bats, line 420)
+#   `[[ $(cat "$T/err") == *"install-live: $LIVE was replaced"*"the old file is in $T/arch/tool.sh.pre-"* ]]' failed
+not ok 35 a last line into a pipe that nobody reads still says that LIVE was replaced
+# (in test file tests/install-live.bats, line 431)
+#   `[ "$rc" -eq 1 ]' failed
