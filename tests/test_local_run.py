@@ -53,7 +53,9 @@ env | grep -E '^(CREWKIT_RECORD|PYTHONDONTWRITEBYTECODE)' >> "$TRACE"
 echo "umask $(umask)" >> "$TRACE"
 if read -r -t 1 _; then echo "stdin open" >> "$TRACE"; fi
 if [ -n "${HANG:-}" ]; then
-  timeout 60 bash -c 'exec 3>"$HANG"; echo ready >&3; exec sleep 50' &
+  set -m # the child gets a process group of its own, and nothing passes a signal on to it
+  bash -c 'exec 3>"$HANG"; echo ready >&3; exec sleep 50' &
+  set +m
   wait
 fi
 if [ -n "${BATS_OUT:-}" ]; then cat "$BATS_OUT"; exit "${BATS_RC:-0}"; fi

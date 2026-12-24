@@ -35,6 +35,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ### Added
 
+- `tools/local-run.py` is one command for the whole local run: the quick checks, the Python test modules, the board tools' tests and the bats files, whole or as up to 16 parts split by measured time, for `push-gate.sh record` or by hand ([docs/testing.md](docs/testing.md#one-local-run-in-parts)).
 - CI runs `install.sh`'s downgrade check under bash 3.2 with a fake installed rtk: `tools/downgrade-cases.sh MAJOR.MINOR` dry-runs the rtk step with an older, a newer, a slow and a hanging one, as a step of the `bash32` and `macos` jobs. `macos` is off while the repo is private.
 - `tools/lint-skills.py` refuses a bare mid-body `! cmd` line in a tracked `tests/*.bats` file (errexit ignores a negated command, so it asserts nothing); the last line of a body and a line with `||` pass. The 17 silent lines in the suite, and 3 negations inside one-line loops that the lint cannot see yet, now end in `|| false`, and `tests/mutants/lint-bats-negation.json` pins the rule.
 - `install.sh` ends every run with one closing line naming the outcome and the exit code: `done`, `dry run`, `paused`, `failed` or `interrupted` (INT exits 130, TERM 143), and removes its work directory in every case (issue 36).

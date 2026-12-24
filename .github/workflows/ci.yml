@@ -315,6 +315,7 @@ jobs:
           - linux-gate.json@4of4
           - linux-gate-holds.json
           - linux-gate-holds-run.json
+          - local-run.json
           - mutate-check-workflows-lock.json
           - mutate-sh-lock.json
           - mutate.json@1of4
