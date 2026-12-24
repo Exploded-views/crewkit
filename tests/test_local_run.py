@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -43,6 +44,8 @@ class T(unittest.TestCase):
         with open(os.environ["TRACE"], "a") as f:
             print("module", os.path.basename(__file__), file=f)
         print("a line on stdout")
+        if os.environ.get("SKIP"):
+            self.skipTest("told to")
         if os.path.basename(__file__) in os.environ.get("FAIL", "").split():
             self.fail("told to")
 """
@@ -100,7 +103,7 @@ class Tree(unittest.TestCase):
             self.write(f"tests/{name}", MODULE)
         self.write("tools/board/ob/test_ob.py", MODULE)
         for name in BATS:
-            self.write(f"tests/{name}", "")
+            self.write(f"tests/{name}", '@test "x" { :; }\n')
         self.write("tests/run.sh", RUN_SH, 0o755)
         self.write("tests/bats-times.json", json.dumps({"alpha.bats": 40, "beta.bats": 30, "gamma.bats": 20}))
         self.write("tests/mutants/a.json", json.dumps({"mutants": [{}, {}]}))
@@ -187,7 +190,7 @@ class Usage(Tree):
             with self.subTest(args=args, env=env):
                 r = self.run_script(*args, **env)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 2/2 passed")
+                self.assertEqual(r.stdout.splitlines()[-1].split(",")[0], "local-run: part 2/2 passed")
 
     def test_plan_and_list_run_nothing(self):
         for args in (["--plan"], ["--plan", "3"], ["--list"]):
@@ -215,7 +218,7 @@ class Run(Tree):
         self.assertEqual(sorted(order[len(quick):]),
                          sorted(["bats", *[f"module {m}" for m in MODULES], "module test_ob.py"]))
         self.assertEqual(sum(1 for line in self.traced() if line.startswith("bats ")), 1)
-        self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 passed")
+        self.assertEqual(r.stdout.splitlines()[-1].split(",")[0], "local-run: part 1/1 passed")
         for name in QUICK + ("tests/test_one.py", "tools/board/ob", "bats"):
             self.assertRegex(r.stdout, rf"(?m)^{re.escape(name)}: ok .*\d+ s")
 
@@ -354,9 +357,84 @@ class Seams(Tree):
         # script must have killed its own steps, or they would be left
         self.assertLessEqual(self.module().GRACE, 2)
 
+    def test_an_old_report_does_not_outlive_the_start(self):
+        out = self.base / "report"
+        for case, env in (("a failing unit", {"FAIL": "test_one.py"}), ("a failing check", {"FAIL": "lint-kill"})):
+            with self.subTest(case=case):
+                out.write_text("ran bats 1/1 ok 9 skipped 0 files 9\n")
+                self.assertEqual(self.run_script(CREWKIT_RECORD_OUT=str(out), **env).returncode, 1)
+                self.assertFalse(out.exists())
+        with self.subTest(case="a bad table"):
+            out.write_text("ran bats 1/1 ok 9 skipped 0 files 9\n")
+            self.write("tests/bats-times.json", "no table")
+            self.assertEqual(self.run_script(CREWKIT_RECORD_OUT=str(out)).returncode, 1)
+            self.assertFalse(out.exists())
+
+    def test_the_report_appears_whole_or_not_at_all(self):
+        m, out = self.module(), self.base / "report"
+        with mock.patch.object(m.os, "replace", side_effect=OSError("no space")), self.assertRaises(OSError):
+            m.write_report(out, ["ran x"])
+        self.assertEqual(list(self.base.glob("report*")), [])
+        m.write_report(out, ["ran x", "ran y"])
+        self.assertEqual(out.read_text(), "ran x\nran y\n")
+        self.assertEqual([p.name for p in self.base.glob("*report*")], ["report"])
+
+    def plan(self, *args):
+        out = self.base / "report"
+        r = self.run_script(*args, CREWKIT_RECORD_OUT=str(out))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        first = out.read_text().splitlines()[0]
+        self.assertRegex(first, r"\Aplan [0-9a-f]{64}\Z")
+        self.assertIn(f", plan {first[5:17]}, commit ", r.stdout.splitlines()[-1])
+        return first
+
+    def test_the_parts_of_one_split_name_the_same_plan_and_any_other_split_another(self):
+        one = self.plan("--part", "1/2")
+        self.assertEqual(one, self.plan("--part", "2/2"))
+        self.assertNotEqual(one, self.plan("--part", "1/3"))
+        self.write("tests/bats-times.json", json.dumps({"alpha.bats": 41, "beta.bats": 30, "gamma.bats": 20}))
+        heavier = self.plan("--part", "1/2")
+        self.assertNotEqual(one, heavier)
+        self.write("tests/delta.bats", '@test "x" { :; }\n')   # git does not know it, the split does
+        self.assertNotEqual(heavier, self.plan("--part", "1/2"))
+        self.write("tests/local-run-times.json", json.dumps({"check lint-kill": 90}))
+        self.assertNotEqual(heavier, self.plan("--part", "1/2"))
+
+    def test_the_report_names_the_part_and_the_commit(self):
+        out = self.base / "report"
+        sha = self.git("rev-parse", "HEAD").strip()
+        r = self.run_script("--part", "2/2", CREWKIT_RECORD_OUT=str(out))
+        self.assertIn(f"ran part 2/2 of commit {sha}", out.read_text().splitlines())
+        self.assertRegex(r.stdout.splitlines()[-1], rf"\Alocal-run: part 2/2 passed, plan [0-9a-f]{{12}}, commit {sha[:12]}\Z")
+        self.write("tests/new.txt", "x")
+        r = self.run_script("--part", "2/2", CREWKIT_RECORD_OUT=str(out))
+        self.assertIn(f"ran part 2/2 of commit {sha} with uncommitted changes", out.read_text().splitlines())
+        self.assertTrue(r.stdout.splitlines()[-1].endswith(f", commit {sha[:12]} with uncommitted changes"))
+
+    def test_a_bats_file_without_a_test_fails_and_is_named(self):
+        self.write("tests/beta.bats", "# @test in a comment is none\nsetup() { :; }\n")
+        self.commit()
+        out = self.base / "report"
+        r = self.run_script(CREWKIT_RECORD_OUT=str(out))
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 FAILED: bats")
+        self.assertIn("no test in tests/beta.bats", r.stdout)
+        self.assertFalse(out.exists())
+
+    def test_a_part_with_only_skips_is_no_pass(self):
+        tap = self.base / "tap"
+        tap.write_text("1..2\nok 1 a # skip no\nok 2 b # skip no\n")
+        out = self.base / "report"
+        r = self.run_script("--part", "1/1", CREWKIT_RECORD_OUT=str(out), BATS_OUT=str(tap), SKIP="1")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 1/1 FAILED: every test was skipped")
+        self.assertFalse(out.exists())
+        # one test that ran is enough: skips are counted, not judged
+        self.assertEqual(self.run_script(BATS_OUT=str(tap)).returncode, 0)
+
 
 class Report(Tree):
-    SHAPE = re.compile(r"(ran|left) [A-Za-z0-9 ._/@:+,-]{1,200}")
+    SHAPE = re.compile(r"(ran|left) [A-Za-z0-9 ._/@:+,-]{1,200}|plan [0-9a-f]{64}")
 
     def report(self, *args, **env):
         out = self.base / "record"
@@ -366,7 +444,7 @@ class Report(Tree):
         lines = out.read_text().splitlines()
         self.assertLessEqual(len(lines), 500)
         for line in lines:
-            self.assertRegex(line, r"\A" + self.SHAPE.pattern + r"\Z")
+            self.assertRegex(line, r"\A(?:" + self.SHAPE.pattern + r")\Z")
             self.assertFalse([w for w in line.split() if w.startswith("/")], line)
         return lines
 
@@ -466,8 +544,8 @@ class Split(Tree):
 
 
 class Signals(Tree):
-    def test_int_and_term_stop_a_child_of_a_child_and_leave_nothing(self):
-        for sig, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130)):
+    def test_int_term_and_hup_stop_a_child_of_a_child_and_leave_nothing(self):
+        for sig, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)):
             with self.subTest(sig=sig):
                 fifo = self.base / f"fifo{code}"
                 os.mkfifo(fifo)
@@ -500,6 +578,18 @@ class ThisRepository(unittest.TestCase):
     """Reading only: a new CI step or job cannot be forgotten."""
 
     SETUP = ("actions/checkout", "actions/setup-python")
+
+    def test_every_tracked_test_file_is_a_unit_or_named_as_left_out(self):
+        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True, check=True)
+        tests = [p for p in listed.stdout.split("\0") if not p.startswith("tests/fixtures/")
+                 and re.search(r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.bats|[^/]*[-_]test\.sh)$", p)]
+        self.assertGreater(len(tests), 100)
+        units = self.m.unit_weights(ROOT)
+        left = " ".join(entry.report for entry in self.m.LEFT)
+        for path in tests:
+            with self.subTest(path=path):
+                name = path.split("/")[-1] if path.endswith(".bats") and path.count("/") == 1 else path
+                self.assertTrue(name in units or str(pathlib.PurePosixPath(path).parent) in units or path in left)
 
     @classmethod
     def setUpClass(cls):
