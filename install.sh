@@ -656,8 +656,8 @@ agent_kinds() {
 # command `herdr` runs. It reads PATH and link targets only: a found program is never run, and
 # nothing is changed. A version is read from a Homebrew Cellar link target and nowhere else.
 herdr_elsewhere() {
-  local LC_ALL=C ours="$HOME/.local/bin" rest="$PATH:" seen=$'\n'
-  local dir found target version first='' others=0 brewed=0
+  local LC_ALL=C ours="$HOME/.local/bin" rest="$PATH:" seen=''
+  local dir found target version other again shown mine first='' on_path=0 brewed=0
   # Cut at each colon by hand: word splitting would glob the entries.
   while [[ $rest == *:* ]]; do
     dir=${rest%%:*}
@@ -665,6 +665,7 @@ herdr_elsewhere() {
     dir=${dir:-.}
     # Ours holds herdr in PATH order even before the file is there.
     if [[ ${dir%/} == "$ours" || $dir -ef $ours ]]; then
+      on_path=1
       first=${first:-$ours/herdr}
       continue
     fi
@@ -675,9 +676,13 @@ herdr_elsewhere() {
       first=${first:-$ours/herdr}
       continue
     fi
-    [[ $seen != *$'\n'"$found"$'\n'* ]] || continue
+    # One file under two folder names is one copy.
+    again=0
+    while IFS= read -r other; do
+      if [[ -n $other && $found -ef $other ]]; then again=1; fi
+    done <<<"$seen"
+    ((!again)) || continue
     seen+=$found$'\n'
-    others=1
     first=${first:-$found}
     version=''
     if [[ -L $found ]]; then
@@ -689,17 +694,31 @@ herdr_elsewhere() {
         [[ $version =~ ^[0-9][A-Za-z0-9._+-]*$ ]] || version=''
       fi
     fi
+    # %q: a path is shown, and can be pasted, with its odd characters escaped.
+    printf -v shown %q "$found"
     if [[ -n $version ]]; then
-      echo "  another herdr found: $found (version $version, read from its Homebrew link; not run)"
+      echo "  another herdr found: $shown (version $version, read from its Homebrew link)"
     else
-      echo "  another herdr found: $found (version not read, it was not run; \`$found --version\` prints it)"
+      echo "  another herdr found: $shown (version not read; \`$shown --version\` prints it)"
     fi
   done
-  ((others)) || return 0
-  echo "  note: with this PATH the command herdr runs $first"
-  echo "  note: a herdr server already running may be another build than $ours/herdr: stop it with \`herdr server stop\` when what runs in its panes may end, then start herdr again"
-  ((brewed)) || return 0
-  echo "  note: to keep one copy, \`brew uninstall herdr\` removes the Homebrew one (\`brew unlink herdr\` only takes it off the PATH); the installer removes nothing"
+  [[ -n $seen ]] || return 0
+  printf -v mine %q "$ours/herdr"
+  printf -v shown %q "$first"
+  if [[ $first == "$ours/herdr" && ! -x $ours/herdr ]]; then
+    echo "  note: with this PATH, once installed, the command herdr will run $shown"
+  else
+    echo "  note: with this PATH the command herdr runs $shown"
+  fi
+  if [[ $first == "$ours/herdr" ]]; then
+    echo "  note: a herdr server already running keeps its build until it is restarted. Stopping it ends every session in its panes: when you can lose them, after this install, run \`herdr server stop\`, then start herdr again"
+  else
+    printf -v shown %q "${first%/*}"
+    echo "  note: to have the command herdr run $mine, put ~/.local/bin before $shown on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes"
+  fi
+  # Removing the Homebrew copy is offered only while ours is there to take its place.
+  ((brewed && on_path)) && [[ -x $ours/herdr ]] || return 0
+  echo "  note: to remove the Homebrew copy, if nothing else needs it: \`brew uninstall herdr\` (\`brew unlink herdr\` only takes it off the PATH); the installer removes nothing"
 }
 
 # herdr_integration KIND: run herdr's integration install for KIND, show its output, and keep
