@@ -594,7 +594,7 @@ timeout "${BATS_TEST_TIMEOUT:-60}" bash t.sh 11 >/dev/null
             left = self.reap(pidfile)
         took = time.monotonic() - t0
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("TIMEOUT      hangs (2 s)", r.stdout)
+        self.assertIn("TIMEOUT      hangs (limit 2 s, baseline ", r.stdout)
         self.assertNotIn("killed", r.stdout)
         self.assertIn("1 timed out", r.stdout)
         self.assertFalse(left, "the hung suite was left running")
@@ -609,7 +609,7 @@ timeout "${BATS_TEST_TIMEOUT:-60}" bash t.sh 11 >/dev/null
             r = self.run_tool(d, spec)
         finally:
             left = self.reap(pidfile)
-        self.assertIn("TIMEOUT      stubborn (1 s)", r.stdout)
+        self.assertIn("TIMEOUT      stubborn (limit 1 s, baseline ", r.stdout)
         self.assertFalse(left, "TERM was ignored and nothing sent KILL")
         self.assertLess(time.monotonic() - t0, 1 + 2 + 5)
 
@@ -1346,6 +1346,43 @@ exit $a
         self.assertIn("TIMEOUT", out)
         self.assertEqual(out.splitlines()[-1],
                          "  timing: baseline 4.0 s; 2 mutants in 32.0 s, 16.0 s a mutant (max 30.0 s)")
+
+    # A TIMEOUT says what the baseline took and what the limit was.
+    LOADED = "too loaded to judge"
+
+    def timeouts(self, baseline, count=1, limit=30):
+        """A run whose baseline takes BASELINE s and whose COUNT mutants all time out at LIMIT s."""
+        clock = [0.0, baseline] + [100.0, 100.0 + limit] * count
+        rc, out = self.timed(self.three()[:count], clock, [self.OK] + [(None, "", True)] * count,
+                             spec_extra={"mutant_timeout": limit})
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"({count} timed out)", out)
+        return out.splitlines()
+
+    def test_a_timeout_line_shows_the_limit_and_the_baseline_time(self):
+        lines = self.timeouts(4.0)
+        self.assertIn("  TIMEOUT      m0 (limit 30 s, baseline 4.0 s)", lines)
+        self.assertNotIn(self.LOADED, "\n".join(lines))
+
+    def test_a_baseline_over_half_the_limit_says_the_run_was_too_loaded_to_judge(self):
+        lines = self.timeouts(16.0)
+        at = lines.index("  TIMEOUT      m0 (limit 30 s, baseline 16.0 s)")
+        self.assertEqual(lines[at + 1], "  too loaded to judge: the unmutated suite alone took 16.0 s, more than half "
+                                        "the 30 s limit; a TIMEOUT still fails the run")
+
+    def test_a_baseline_of_exactly_half_the_limit_is_not_too_loaded(self):
+        self.assertNotIn(self.LOADED, "\n".join(self.timeouts(15.0)))
+
+    def test_too_loaded_is_said_once_however_many_mutants_time_out(self):
+        out = "\n".join(self.timeouts(16.0, count=3))
+        self.assertEqual(out.count("  TIMEOUT      "), 3, out)
+        self.assertEqual(out.count(self.LOADED), 1, out)
+
+    def test_a_slow_baseline_with_no_timeout_says_nothing_about_load(self):
+        rc, out = self.timed([self.M], [0.0, 16.0, 20.0, 21.0], [self.OK, self.KILL],
+                             spec_extra={"mutant_timeout": 30})
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn(self.LOADED, out)
 
     def test_no_mutant_run_says_so(self):
         ms = [{"name": "gone", "old": "no such text", "new": "x"}]

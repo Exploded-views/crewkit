@@ -879,7 +879,7 @@ with open(record, "w") as fh:
         finally:
             os.close(fd)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("TIMEOUT      hangs (2 s)", r.stdout)
+        self.assertIn("TIMEOUT      hangs (limit 2 s, baseline ", r.stdout)
         self.assertNotIn("killed", r.stdout)
         self.assertFalse(left, "the hung suite was left running")
 
