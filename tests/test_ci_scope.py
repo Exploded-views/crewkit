@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -350,7 +351,7 @@ def scope_step_script():
     return "\n".join(body) + "\n"
 
 
-def run_step(cwd, event="pull_request", draft="false", base="", head=""):
+def run_step(cwd, event="pull_request", draft="false", base="", head="", extra=None):
     """Run ci.yml's scope step the way a runner does (bash -e). -> (process, outputs, RUNNER_TEMP)."""
     runner_temp = pathlib.Path(tempfile.mkdtemp())
     out = pathlib.Path(tempfile.mkdtemp()) / "github-output"
@@ -358,6 +359,7 @@ def run_step(cwd, event="pull_request", draft="false", base="", head=""):
     env = {k: v for k, v in os.environ.items() if k not in ("EVENT", "DRAFT", "BASE", "HEAD", "GITHUB_OUTPUT")}
     env.update(GIT_ENV)
     env.update(EVENT=event, DRAFT=draft, BASE=base, HEAD=head, RUNNER_TEMP=str(runner_temp), GITHUB_OUTPUT=str(out))
+    env.update(extra or {})
     r = subprocess.run(["bash", "-e", "-c", scope_step_script()], cwd=cwd, env=env, capture_output=True, text=True)
     lines = out.read_text().splitlines()
     return r, lines, runner_temp
@@ -471,6 +473,29 @@ class ScopeStep(unittest.TestCase):
             root, b, h = make_repo({"tools/ci-scope.py": self.WRITE % text}, {"README.md": "x\n"})
             r, lines, _ = run_step(root, base=b, head=h)
             self.assertEqual((r.returncode, lines), (0, want), r.stdout + r.stderr)
+
+    # A base copy that hangs must not hold the job until its timeout cancels it: the pull request that fixes it
+    # would run the same copy. The copies below end by themselves after 20 s, so a step with no limit fails the
+    # test instead of hanging it.
+    HANG = "import time\nend = time.monotonic() + 20\nwhile time.monotonic() < end:\n    time.sleep(0.1)\n"
+
+    def assertHangFallsBack(self, tool):
+        root, b, h = make_repo({"docs/a.md": "a\n", "tools/ci-scope.py": tool}, {"README.md": "x\n"})
+        started = time.monotonic()
+        r, lines, _ = run_step(root, base=b, head=h, extra={"CI_SCOPE_TIMEOUT": "1"})
+        self.assertLess(time.monotonic() - started, 15, r.stdout + r.stderr)
+        self.assertFallback(r, lines, "time limit of 1 s")
+
+    def test_a_base_copy_that_hangs_falls_back_at_the_time_limit(self):
+        self.assertHangFallsBack(self.HANG)
+
+    def test_a_base_copy_that_ignores_term_is_killed_and_falls_back(self):
+        self.assertHangFallsBack("import signal\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n" + self.HANG)
+
+    def test_the_default_time_limit_is_well_under_the_jobs(self):
+        default = re.findall(r"CI_SCOPE_TIMEOUT:-(\d+)", scope_step_script())
+        self.assertEqual(len(default), 1)
+        self.assertLessEqual(int(default[0]), 120)  # the job itself is cancelled at 5 minutes
 
     def test_the_fallback_writes_each_output_once_and_nothing_else(self):
         root, b, h = make_repo({"docs/a.md": "a\n"}, {"README.md": "x\n"})
