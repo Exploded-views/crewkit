@@ -418,6 +418,19 @@ guard_downgrade() {
   fi
 }
 
+# installed_is_pinned BIN WANT RECORD [PIN_SHA]: succeed when the step need not download. The
+# version guard_downgrade just read from BIN is WANT, and RECORD holds BIN's sha256, followed by
+# PIN_SHA (the pinned download's) when given: so BIN is what this installer put there, from this
+# pin when one version can name two builds. A link, or a file that is not ours, is not current.
+installed_is_pinned() {
+  local bin=$1 want=$2 record=$3 got
+  [[ $installed == "$want" ]] || return 1
+  [[ -f $bin && ! -L $bin && -O $bin && -f $record && ! -L $record && -O $record ]] || return 1
+  got=$(sha256 "$bin" 2>/dev/null) || return 1
+  # The whole file, not its first line: tools/heavy_lock.py refuses a record with anything more.
+  cmp -s <(printf '%s\n' "$got${4:+ $4}") "$record"
+}
+
 # need_jq WHY: die naming jq unless it is on PATH.
 need_jq() {
   command -v jq >/dev/null || die "jq is not on PATH; $1"
@@ -467,6 +480,14 @@ step_bitc() {
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $bin/bitc"
   outcome=installed
   guard_downgrade bitc "$bin/bitc" "${pin_tag#v}" "${pin_tag#v}" '"release":true' "\"version\":\"$version_re\"" version --json
+  local record="$HOME/.local/share/crewkit/bitc.sha256"
+  if installed_is_pinned "$bin/bitc" "${pin_tag#v}" "$record"; then
+    echo "  bitc $pin_tag is installed already: nothing to download"
+    outcome=current
+    # The modes tools/heavy_lock.py asks for, as an install would leave them.
+    if ((yes)); then chmod 0755 "$bin/bitc"; chmod 0644 "$record"; fi
+    return 0
+  fi
   ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
@@ -513,6 +534,12 @@ step_gitleaks() {
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $dir/gitleaks"
   outcome=installed
   guard_downgrade gitleaks "$dir/gitleaks" "$ver" "$ver" '' "^v?$version_re\$" version
+  if installed_is_pinned "$dir/gitleaks" "$ver" "$dir/gitleaks.sha256"; then
+    echo "  gitleaks $pin_tag is installed already: nothing to download"
+    outcome=current
+    if ((yes)); then chmod 0755 "$dir/gitleaks"; fi
+    return 0
+  fi
   ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
@@ -640,30 +667,46 @@ step_herdr() {
   local base=${pin_tag#v}
   base=${pin_version:-${base%%-*}}
   guard_downgrade herdr "$bin/herdr" "${pin_tag#v}" "$base" '' "^herdr $version_re\$" --version
+  # herdr's version line can be the same for two builds, so the record holds the pin's sha256 too.
+  local share="$HOME/.local/share/crewkit" have=0 got
+  if installed_is_pinned "$bin/herdr" "${pin_version:-${pin_tag#v}}" "$share/herdr.sha256" "$pin_sha"; then
+    echo "  herdr $pin_tag is installed already: nothing to download"
+    # The record names the build, so it is not unknown.
+    have=1 outcome=current unknown_build=0
+  fi
   local build_note="  note: the installed herdr is $installed, the pin's base version; it prints no build number, so the build number cannot be compared and this step might go back a build"
   # A dry run has no download to compare the files with.
   if ((!yes && unknown_build)); then echo "$build_note"; fi
   ((yes)) || return 0
   # Before anything is downloaded: the claude integration is guarded with jq.
   if [[ $kinds == *claude* ]]; then need_jq "the herdr step needs it to check that the claude integration keeps your settings.json hooks"; fi
-  workdir
-  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
-  # The release's own .sha256 file must agree with the pin: it catches a pin copied wrong.
-  fetch "$pin_url/$pin_tag/$asset.sha256" "$tmp/$asset.sha256"
-  grep -qxF "$pin_sha  $asset" "$tmp/$asset.sha256" \
-    || die "$asset.sha256 for $pin_tag does not list $asset with the pinned sha256"
-  safe_extract "$tmp/$asset" "$tmp/herdr"
-  [[ -f $tmp/herdr/herdr && ! -L $tmp/herdr/herdr ]] || die "$asset has no herdr binary"
-  # The binary itself must say it is the pinned release before it replaces anything. The fork's
-  # binary prints its base version (HERDR_VERSION), not the tag, and upstream prints the same
-  # line: until fork issue 20 is fixed the pinned tarball sha256 is the real identity check,
-  # not this line. Drop HERDR_VERSION from the pin with the first pin after the fix.
-  check_version "herdr ${pin_version:-${pin_tag#v}}" "$tmp/herdr/herdr" --version
-  mkdir -p "$bin"
-  install -m 0755 "$tmp/herdr/herdr" "$bin/.herdr.new"
-  if ((unknown_build)) && ! cmp -s "$tmp/herdr/herdr" "$bin/herdr"; then echo "$build_note"; fi
-  mv -f "$bin/.herdr.new" "$bin/herdr"
-  echo "  installed herdr $pin_tag"
+  if ((have)); then
+    chmod 0755 "$bin/herdr"
+  else
+    workdir
+    fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
+    # The release's own .sha256 file must agree with the pin: it catches a pin copied wrong.
+    fetch "$pin_url/$pin_tag/$asset.sha256" "$tmp/$asset.sha256"
+    grep -qxF "$pin_sha  $asset" "$tmp/$asset.sha256" \
+      || die "$asset.sha256 for $pin_tag does not list $asset with the pinned sha256"
+    safe_extract "$tmp/$asset" "$tmp/herdr"
+    [[ -f $tmp/herdr/herdr && ! -L $tmp/herdr/herdr ]] || die "$asset has no herdr binary"
+    # The binary itself must say it is the pinned release before it replaces anything. The fork's
+    # binary prints its base version (HERDR_VERSION), not the tag, and upstream prints the same
+    # line: until fork issue 20 is fixed the pinned tarball sha256 is the real identity check,
+    # not this line. Drop HERDR_VERSION from the pin with the first pin after the fix.
+    check_version "herdr ${pin_version:-${pin_tag#v}}" "$tmp/herdr/herdr" --version
+    mkdir -p "$bin"
+    install -m 0755 "$tmp/herdr/herdr" "$bin/.herdr.new"
+    if ((unknown_build)) && ! cmp -s "$tmp/herdr/herdr" "$bin/herdr"; then echo "$build_note"; fi
+    got=$(sha256 "$bin/.herdr.new")
+    (umask 022; mkdir -p "$share")
+    printf '%s %s\n' "$got" "$pin_sha" > "$share/.herdr.sha256.new"
+    mv -f "$bin/.herdr.new" "$bin/herdr"
+    mv -f "$share/.herdr.sha256.new" "$share/herdr.sha256"
+    echo "  installed herdr $pin_tag"
+  fi
+  # The integrations run either way: an agent CLI may have been added since herdr was installed.
   local kind found=0 rc
   for kind in $kinds; do
     found=1
@@ -708,23 +751,43 @@ step_rtk() {
   echo "  then: rtk init -g --auto-patch (skipped when its hook and @RTK.md are already set up)"
   outcome=installed
   guard_downgrade rtk "$bin/rtk" "${pin_tag#v}" "${pin_tag#v}" '' "^rtk $version_re\$" --version
-  ((yes)) || return 0
-  need_jq "the rtk step needs it to check that rtk init keeps your settings.json hooks"
-  workdir
-  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
-  # The release's own checksums.txt must agree with the pin: it catches a pin copied wrong.
-  fetch "$pin_url/$pin_tag/checksums.txt" "$tmp/rtk-checksums.txt"
-  grep -qxF "$pin_sha  $asset" "$tmp/rtk-checksums.txt" \
-    || die "checksums.txt for $pin_tag does not list $asset with the pinned sha256"
-  safe_extract "$tmp/$asset" "$tmp/rtk"
-  [[ -f $tmp/rtk/rtk ]] || die "$asset has no rtk binary"
-  check_version "rtk ${pin_tag#v}" "$tmp/rtk/rtk" --version
-  mkdir -p "$bin"
-  install -m 0755 "$tmp/rtk/rtk" "$bin/.rtk.new"
-  mv -f "$bin/.rtk.new" "$bin/rtk"
-  echo "  installed rtk $pin_tag"
+  # Read before anything changes: a dry run needs it too, to say whether rtk init would run.
+  local set_up=0
   if [[ -f $settings ]] && jq -e "$hook_commands | index(\"rtk hook claude\") != null" "$settings" >/dev/null 2>&1 \
     && grep -qxF '@RTK.md' "$HOME/.claude/CLAUDE.md" 2>/dev/null; then
+    set_up=1
+  fi
+  # A replaced rtk can report the pinned version, so the record says which file was installed.
+  local share="$HOME/.local/share/crewkit" have=0 got
+  if installed_is_pinned "$bin/rtk" "${pin_tag#v}" "$share/rtk.sha256" "$pin_sha"; then
+    echo "  rtk $pin_tag is installed already: nothing to download"
+    have=1
+    if ((set_up)); then outcome=current; fi
+  fi
+  ((yes)) || return 0
+  need_jq "the rtk step needs it to check that rtk init keeps your settings.json hooks"
+  if ((have)); then
+    chmod 0755 "$bin/rtk"
+  else
+    workdir
+    fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
+    # The release's own checksums.txt must agree with the pin: it catches a pin copied wrong.
+    fetch "$pin_url/$pin_tag/checksums.txt" "$tmp/rtk-checksums.txt"
+    grep -qxF "$pin_sha  $asset" "$tmp/rtk-checksums.txt" \
+      || die "checksums.txt for $pin_tag does not list $asset with the pinned sha256"
+    safe_extract "$tmp/$asset" "$tmp/rtk"
+    [[ -f $tmp/rtk/rtk ]] || die "$asset has no rtk binary"
+    check_version "rtk ${pin_tag#v}" "$tmp/rtk/rtk" --version
+    mkdir -p "$bin"
+    install -m 0755 "$tmp/rtk/rtk" "$bin/.rtk.new"
+    got=$(sha256 "$bin/.rtk.new")
+    (umask 022; mkdir -p "$share")
+    printf '%s %s\n' "$got" "$pin_sha" > "$share/.rtk.sha256.new"
+    mv -f "$bin/.rtk.new" "$bin/rtk"
+    mv -f "$share/.rtk.sha256.new" "$share/rtk.sha256"
+    echo "  installed rtk $pin_tag"
+  fi
+  if ((set_up)); then
     echo "  rtk's hook and @RTK.md are already set up"
     return 0
   fi

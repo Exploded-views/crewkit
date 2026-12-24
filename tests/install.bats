@@ -1949,6 +1949,8 @@ goes_in_again() {
     goes_in_again
     echo stale > "$r"
     goes_in_again
+    echo extra >> "$r"
+    goes_in_again
     stays_current
   done
 }
