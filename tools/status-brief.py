@@ -40,7 +40,7 @@ items or projects file that is not the expected JSON, is refused.
 The key "api" replaces items and projects: the needs and projects rows come from the crewkit-app owner
 API (docs/clients.md of crewkit-app, "Read clients" and "Mapping for the status brief"). It is a closed
 object: "url" (an http:// or https:// base: the scheme exactly lowercase; no user info, query or fragment; a host that is not empty and holds no %, with an optional :port of 1 to 65535; plain http:// only when the lowercased host is exactly 127.0.0.1, [::1] or localhost, https:// to any other host), "token_file" (an absolute path to the plaintext
-bearer token: a regular file, not a symlink, mode exactly 0600; the token never reaches the page, stdout
+bearer token: your own regular file, not a symlink, mode exactly 0600; the token never reaches the page, stdout
 or stderr) and optionally "walled" (a list of client codenames the server holds at the counts level: their
 blocked count is shown as "unknown", never 0). "api" together with "items" or "projects" is refused, and
 so is any wrong shape of it, with exit 2, one line naming api, nothing written and no request made; items
@@ -159,7 +159,8 @@ def owner_api():
 
 
 def read_api_token(path, oa):
-    """The token in PATH, which must be a regular file (not a symlink) of mode exactly 0600."""
+    """The token in PATH, which must be a regular file (not a symlink) of mode exactly 0600, owned by the user
+    who runs the tool (as `crewkit status` asks of owner_api.token_file)."""
     if not os.path.isabs(path):
         raise Refusal("config key api.token_file must be an absolute path")
     try:
@@ -172,6 +173,8 @@ def read_api_token(path, oa):
         # checked on the open descriptor before it is read as a file: a directory opens, then fails to read
         if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
             raise Refusal("config key api.token_file must be a regular file of mode 0600")
+        if st.st_uid != os.geteuid():
+            raise Refusal("config key api.token_file belongs to another user: make it yours")
         raw = os.read(fd, 4097)
     finally:
         os.close(fd)

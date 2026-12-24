@@ -388,6 +388,7 @@ jobs:
           - status-brief.json@1of2
           - status-brief.json@2of2
           - status-brief-api.json
+          - status-brief-token.json
           - statusline-bridge.json
           - stub-jq-loud.json
           - stub-jq-loud-gh.json
