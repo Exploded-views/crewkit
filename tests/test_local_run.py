@@ -71,7 +71,7 @@ echo "1..$n"
 i=0
 while [ "$i" -lt "$n" ]; do
   i=$((i + 1))
-  if [ "$i" = 1 ]; then echo "ok $i a test # skip not here"; else echo "ok $i a test"; fi
+  if [ "$i" = 1 ] && [ "$n" -gt 1 ]; then echo "ok $i a test # skip not here"; else echo "ok $i a test"; fi
 done
 exit "${BATS_RC:-0}"
 """
