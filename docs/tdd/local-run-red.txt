@@ -7,3 +7,7 @@ Ran 26 tests
 FAILED (errors=27)
 
 FileNotFoundError: tools/local-run.py (27 times)
+
+# After a first reading of the code: two more tests (class Seams), red on the first version of the script
+Ran 2 tests
+FAILED (failures=2)

@@ -338,6 +338,23 @@ class Run(Tree):
                 self.assertEqual(r.stdout.splitlines()[-1], f"local-run: part 1/1 FAILED: {step}")
 
 
+class Seams(Tree):
+    """Where the script meets the command that records its pass."""
+
+    def test_a_part_with_nothing_to_run_is_no_pass(self):
+        out = self.base / "report"
+        r = self.run_script("--part", "16/16", CREWKIT_RECORD_OUT=str(out))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 16/16 FAILED: nothing to run")
+        self.assertEqual(self.traced(), [])
+        self.assertFalse(out.exists())
+
+    def test_its_grace_is_well_under_the_recorders(self):
+        # push-gate.sh record gives the script 5 seconds after a TERM, then kills it: by then the
+        # script must have killed its own steps, or they would be left
+        self.assertLessEqual(self.module().GRACE, 2)
+
+
 class Report(Tree):
     SHAPE = re.compile(r"(ran|left) [A-Za-z0-9 ._/@:+,-]{1,200}")
 
