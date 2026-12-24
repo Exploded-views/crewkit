@@ -369,7 +369,7 @@ joined() { echo "$RD/$(tree).full"; }
   part 3/3; [ "$status" -eq 0 ]; [ "$output" = "record: part 3/3 for tree $t; still missing: 1 2" ]
   part 1/3; [ "$output" = "record: part 1/3 for tree $t; still missing: 2" ]
   [ ! -e "$(joined)" ]
-  part 2/3; [ "$output" = "record: full record for tree $t" ]
+  part 2/3; [ "$output" = "record: full record for tree $t: all 3 parts" ]
   put "$BATS_TEST_TMPDIR/want" 'crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" \
     "command $(digest "${PART_CMD[@]}")" 'parts 3' 'ran part 1/3' 'left not 1/3' 'ran part 2/3' 'left not 2/3' 'ran part 3/3' 'left not 3/3'
   cmp "$BATS_TEST_TMPDIR/want" "$(joined)"
@@ -450,6 +450,62 @@ part records of 4: have 1 3, missing 2 4 (command $(digest "${PART_CMD[@]}" | cu
   part 2/2; [[ $output == *"still missing: 1" ]]
   [ ! -e "$(joined)" ]
   part 1/2; [[ $output == "record: full record"* ]]
+}
+
+# planned K/N: a part whose report names the plan that $SB/plan holds; the command is the same for each.
+PLAN_CMD=(sh -c '{ [ ! -s "$0" ] || echo "plan $(cat "$0")"; echo "ran part $CREWKIT_RECORD_PART"; } > "$CREWKIT_RECORD_OUT"')
+planned() { run "$GATE" record full --part "$1" -- "${PLAN_CMD[@]}" "$SB/plan"; }
+
+@test "parts: only parts of one plan join, and the last line says so" {
+  sandbox
+  local t a b; t=$(tree | cut -c1-12) a=$(digest a) b=$(digest b)
+  echo "$a" > "$SB/plan"
+  planned 1/3; planned 2/3; [ "$output" = "record: part 2/3 for tree $t; still missing: 3" ]
+  echo "$b" > "$SB/plan"
+  planned 3/3; [ "$status" -eq 0 ]
+  [ "$output" = "record: part 3/3 for tree $t; still missing: 1 2; made by another plan: 1 2" ]
+  [ ! -e "$(joined)" ]
+  run "$GATE" record-status
+  [ "$status" -eq 1 ]
+  [ "${lines[1]}" = "part records of 3: have 1 2 3, missing none, of different plans (command $(digest "${PLAN_CMD[@]}" "$SB/plan" | cut -c1-12))" ]
+  : > "$SB/plan"   # a part that names no plan is not of plan a either
+  planned 3/3; [[ $output == *"; made by another plan: 1 2" ]]
+  [ ! -e "$(joined)" ]
+  echo "$a" > "$SB/plan"
+  planned 3/3; [ "$output" = "record: full record for tree $t: all 3 parts, one plan ${a:0:12}" ]
+  put "$BATS_TEST_TMPDIR/want" 'crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" \
+    "command $(digest "${PLAN_CMD[@]}" "$SB/plan")" 'parts 3' "plan $a" 'ran part 1/3' 'ran part 2/3' 'ran part 3/3'
+  cmp "$BATS_TEST_TMPDIR/want" "$(joined)"
+  rules '. . full'; check; [ "$status" -eq 0 ]
+}
+
+@test "record: a report's plan line comes first, once, and is exact" {
+  sandbox
+  local a body; a=$(digest a)
+  rec -- sh -c 'printf "plan %s\nran x\n" "$1" > "$CREWKIT_RECORD_OUT"' _ "$a"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 6,8p "$(joined)")" = "plan $a"$'\n'"ran x"$'\n'"end 8" ]
+  mv "$RD" "$RD.first"
+  for body in "ran x\nplan $a\n" "plan $a\nplan $a\nran x\n" "plan ${a%?}\nran x\n" "plan ${a}0\nran x\n" \
+    "plan $(tr a-f A-F <<<"$a")\nran x\n" "plan \nran x\n" "plan $a\n"; do
+    rec -- sh -c 'printf "%b" "$1" > "$CREWKIT_RECORD_OUT"' _ "$body"
+    [ "$status" -eq 1 ] || { echo "$body: $output"; return 1; }
+    no_record
+  done
+}
+
+@test "reader: a plan line is taken only whole and in its place" {
+  sandbox; rules '. . full'
+  local f p bad; f=$(joined) p="plan $(digest p)"
+  good; put "$f" "${G[@]:0:5}" "$p" "${G[5]}"; check; [ "$status" -eq 0 ]
+  good; put "$f" "${G[@]:0:5}" 'parts 2' "$p" "${G[5]}"; check; [ "$status" -eq 0 ]
+  good; put "$f" "${G[@]:0:5}" "$p" 'parts 2' "${G[5]}"; check; [ "$status" -eq 1 ]
+  for bad in "${p%?}" "${p}0" "$p x" "plan"; do
+    good; put "$f" "${G[@]:0:5}" "$bad" "${G[5]}"; check
+    [ "$status" -eq 1 ] || { echo "taken: $bad"; return 1; }
+  done
+  good; put "$f" "${G[@]:0:5}" "$p" "$p" "${G[5]}"; check; [ "$status" -eq 1 ]
+  good; put "$f" "${G[@]}" "$p"; check; [ "$status" -eq 1 ]
 }
 
 @test "parts: two parts ending at once give the joined record" {
