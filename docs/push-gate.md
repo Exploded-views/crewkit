@@ -181,7 +181,8 @@ Two variables are set for it:
 - `CREWKIT_RECORD_OUT`: a file outside the clone. The command may write `ran ...` and `left ...`
   lines to it, to say what it ran and what it left out. Each is the word `ran` or `left`, a space, and 1 to 200
   characters of `A-Za-z0-9 ._/@:+,-`, no word starting with `/`, at most 500 lines. With no
-  report the record says `ran command ok`.
+  report the record says `ran command ok`. The first line may be `plan <64 hex digits>`: a sum of the
+  way the command splits its work into parts (see [Parts](#parts)).
 - `CREWKIT_RECORD_PART`: `K/N` in a part run, else unset.
 
 No record is written when the command fails, when the run changes the clone (HEAD, the index, a
@@ -210,8 +211,10 @@ no file keeps the record.
 ### Parts
 
 A long check can run in up to 16 parts. `record full --part 2/4 -- COMMAND` writes a part record.
-When all four parts of the same tree, command and system are there, the last one writes the full
-record, with the `ran` and `left` lines in the order of the parts. Parts can run hours apart, in
+When all four parts of the same tree, command, system and plan are there, the last one writes the
+full record and says so (`all 4 parts, one plan ...`). Parts whose reports name different plans never
+join: a test could have fallen between them. The message names those made by another plan, and you
+run them again. The full record comes with the `ran` and `left` lines in the order of the parts. Parts can run hours apart, in
 any order, two at once included, and a part may be run again. The command's words must be the same
 for every part, so let it read `CREWKIT_RECORD_PART`.
 

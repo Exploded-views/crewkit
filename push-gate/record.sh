@@ -26,10 +26,11 @@ record_no_nul() {
 }
 
 # record_read FILE TREE SLOT: FILE is a whole, exact record of TREE that this user owns. SLOT is
-# "full" or a part's "K/N". Sets rec_command, rec_os and the array rec_body. Anything else: 1.
+# "full" or a part's "K/N". Sets rec_command, rec_os, rec_plan (empty: it names none) and the array
+# rec_body. Anything else: 1.
 record_read() {
   local LC_ALL=C f=$1 tree=$2 slot=$3 size line n i joined=0 left=0 L
-  L=() rec_command='' rec_os='' rec_body=()
+  L=() rec_command='' rec_os='' rec_plan='' rec_body=()
   [[ -f $f && ! -L $f && -O $f ]] || return 1
   size=$(wc -c <"$f") || return 1
   ((size <= RECORD_MAX)) || return 1
@@ -52,6 +53,7 @@ record_read() {
   elif [[ ${L[5]} =~ ^parts\ ([1-9]|1[0-6])$ ]]; then
     joined=1 i=6
   fi
+  if [[ ${L[i]} =~ ^plan\ ([0-9a-f]{64})$ ]]; then rec_plan=${BASH_REMATCH[1]} i=$((i + 1)); fi
   [[ ${L[i]} == 'ran '* ]] || return 1
   for ((; i < n - 1; i++)); do
     record_line_ok "${L[i]}" || return 1
@@ -92,14 +94,22 @@ record_answers() {
     { rec_why="the local record for tree ${1:0:12} is from another command than the rule names"; return 1; }
 }
 
-# record_parts TREE N COMMAND OS: reads the N part records. Sets rec_have and rec_lack (part
-# numbers, each with a space before it) and the array rec_all (their lines, in part order).
+# record_parts TREE N COMMAND OS PLAN: reads the N part records. Sets rec_have and rec_lack (part
+# numbers, each with a space before it), rec_other (those of rec_lack that are there, but made by
+# another plan) and the array rec_all (their lines, in part order). PLAN is what each part has to
+# name, empty for none; "any" takes each, and sets rec_mixed when they differ.
 record_parts() {
-  local tree=$1 n=$2 cmd=$3 os=$4 k
-  rec_have='' rec_lack='' rec_all=()
+  local tree=$1 n=$2 cmd=$3 os=$4 plan=$5 k first=any
+  rec_have='' rec_lack='' rec_other='' rec_mixed='' rec_all=()
   for ((k = 1; k <= n; k++)); do
     if record_read "$records/$tree.full.part-$k-of-$n.${cmd:0:16}" "$tree" "$k/$n" &&
       [[ $rec_command == "$cmd"* && $rec_os == "$os" ]]; then
+      if [[ $plan != any && $rec_plan != "$plan" ]]; then
+        rec_lack+=" $k" rec_other+=" $k"
+        continue
+      fi
+      [[ $first == any || $first == "$rec_plan" ]] || rec_mixed=1
+      first=$rec_plan
       rec_have+=" $k" rec_all+=("${rec_body[@]}")
     else
       rec_lack+=" $k"
@@ -224,10 +234,10 @@ cmd_record_status() {
     n=${BASH_REMATCH[2]} d=${BASH_REMATCH[3]}
     ((n <= 16)) || continue
     [[ $seen == *" $n.$d "* ]] && continue
-    record_parts "$tree" "$n" "$d" "$os"
+    record_parts "$tree" "$n" "$d" "$os" any
     [[ -n $rec_have ]] || continue
     seen+="$n.$d "
-    echo "part records of $n: have$rec_have, missing${rec_lack:- none} (command ${d:0:12})"
+    echo "part records of $n: have$rec_have, missing${rec_lack:- none}${rec_mixed:+, of different plans} (command ${d:0:12})"
   done
   exit 1
 }
@@ -273,9 +283,10 @@ record_unchanged() {
   [[ -z $dirty ]]
 }
 
-# record_report FILE: the run's "ran" and "left" lines into the arrays ran and left (cmd_record's).
+# record_report FILE: the run's "ran" and "left" lines into the arrays ran and left, and the sum of a
+# "plan" line, which may only be the first, into plan (all three are cmd_record's).
 record_report() {
-  local f=$1 size line count=0
+  local LC_ALL=C f=$1 size line count=0
   if [[ -e $f || -L $f ]]; then
     [[ -f $f && ! -L $f ]] || record_no "the report is not a plain file"
     size=$(wc -c <"$f") || record_no "the report can't be read"
@@ -284,6 +295,7 @@ record_report() {
     while IFS= read -r line || [[ -n $line ]]; do
       count=$((count + 1))
       ((count <= 500)) || record_no "the report has more than 500 lines"
+      if ((count == 1)) && [[ $line =~ ^plan\ ([0-9a-f]{64})$ ]]; then plan=${BASH_REMATCH[1]}; continue; fi
       record_line_ok "$line" || record_no "line $count of the report is not a 'ran' or 'left' line a record can hold"
       if [[ $line == 'ran '* ]]; then ran+=("$line"); else left+=("$line"); fi
     done <"$f"
@@ -308,7 +320,7 @@ cmd_record() {
   (($#)) || usage
   load_settings || record_no "the settings can't be read"
 
-  local src sha tree dirty vars base clone index refs r name oid target os command rc ran left head
+  local src sha tree dirty vars base clone index refs r name oid target os command rc ran left head plan='' said
   [[ $(git rev-parse --is-inside-work-tree 2>/dev/null) == true ]] || record_no "not inside a work tree"
   src=$(git rev-parse --absolute-git-dir) || record_no "not inside a work tree"
   sha=$(git --no-replace-objects rev-parse --verify -q 'HEAD^{commit}') || record_no "this repository has no commit"
@@ -377,19 +389,20 @@ cmd_record() {
   head=('crewkit-record 1' "tree $tree" 'kind full' "os $os" "command $command")
   [[ -d $records ]] || (umask 077 && mkdir -p "$records") || record_no "the records folder can't be made"
   if [[ -z $part ]]; then
-    record_write "$records/$tree.full" "${head[@]}" "${ran[@]}" ${left[@]+"${left[@]}"} ||
+    record_write "$records/$tree.full" "${head[@]}" ${plan:+"plan $plan"} "${ran[@]}" ${left[@]+"${left[@]}"} ||
       record_no "the record can't be written"
   else
     record_write "$records/$tree.full.part-$k-of-$n.${command:0:16}" "${head[@]}" "part $part" \
-      "${ran[@]}" ${left[@]+"${left[@]}"} || record_no "the record can't be written"
-    record_parts "$tree" "$n" "$command" "$os"
+      ${plan:+"plan $plan"} "${ran[@]}" ${left[@]+"${left[@]}"} || record_no "the record can't be written"
+    record_parts "$tree" "$n" "$command" "$os" "$plan"
     if [[ -n $rec_lack ]]; then
-      echo "record: part $part for tree ${tree:0:12}; still missing:$rec_lack"
+      echo "record: part $part for tree ${tree:0:12}; still missing:$rec_lack${rec_other:+; made by another plan:$rec_other}"
       exit 0
     fi
-    record_write "$records/$tree.full" "${head[@]}" "parts $n" "${rec_all[@]}" ||
+    record_write "$records/$tree.full" "${head[@]}" "parts $n" ${plan:+"plan $plan"} "${rec_all[@]}" ||
       record_no "the record can't be written"
+    said=": all $n parts${plan:+, one plan ${plan:0:12}}"
   fi
-  echo "record: full record for tree ${tree:0:12}"
+  echo "record: full record for tree ${tree:0:12}${said:-}"
   exit 0
 }

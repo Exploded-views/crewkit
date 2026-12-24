@@ -92,6 +92,12 @@
     {"name": "pinned: an upper-case sum accepted", "old": "[[ $1 =~ ^[0-9a-f]{64}$ ]]", "new": "[[ $1 =~ ^[0-9a-fA-F]{64}$ ]]"},
     {"name": "pinned: a sum without full: accepted", "old": "[[ $k == full:* ]] && record_is_sum", "new": "record_is_sum"},
     {"name": "record-status: the command's sum not printed", "old": "echo \"full yes (command $rec_command)\"", "new": "echo \"full yes\""},
-    {"name": "record-status: the full record not seen", "old": "if record_read \"$records/$tree.full\" \"$tree\" full; then", "new": "if false; then"}
+    {"name": "record-status: the full record not seen", "old": "if record_read \"$records/$tree.full\" \"$tree\" full; then", "new": "if false; then"},
+    {"name": "parts: parts of different plans join", "old": "if [[ $plan != any && $rec_plan != \"$plan\" ]]; then", "new": "if false; then"},
+    {"name": "parts: the joined record does not name the plan", "old": "\"parts $n\" ${plan:+\"plan $plan\"}", "new": "\"parts $n\""},
+    {"name": "parts: a part made by another plan is not named", "old": "${rec_other:+; made by another plan:$rec_other}", "new": ""},
+    {"name": "parts: record-status does not say that plans differ", "old": "${rec_mixed:+, of different plans}", "new": ""},
+    {"name": "report: a plan line anywhere is taken", "old": "if ((count == 1)) && [[ $line =~ ^plan", "new": "if [[ $line =~ ^plan"},
+    {"name": "reader: a plan line of any shape is taken", "old": "if [[ ${L[i]} =~ ^plan\\ ([0-9a-f]{64})$ ]]; then", "new": "if [[ ${L[i]} =~ ^plan\\ (.*)$ ]]; then"}
   ]
 }
