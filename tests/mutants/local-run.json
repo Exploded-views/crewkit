@@ -62,6 +62,9 @@
     {"name": "a part given by hand is reported to the recorder", "old": "if args and variable is None and not whole or args[:1]", "new": "if args[:1]"},
     {"name": "a report is asked for and only the plan is shown", "old": " or args[:1] in ([\"--plan\"], [\"--list\"]):", "new": ":"},
     {"name": "the report does not name the part it ran", "old": "f\"plan {plan} {k}/{n}\"", "new": "f\"plan {plan} 1/1\""},
-    {"name": "the scrub's self-test is not run", "old": "(\"tools/scrub.sh\", \"--self-test\")", "new": "(\"tools/scrub.sh\", \"--secrets-only\")"}
+    {"name": "the scrub's self-test is not run", "old": "(\"tools/scrub.sh\", \"--self-test\")", "new": "(\"tools/scrub.sh\", \"--secrets-only\")"},
+    {"name": "a failed test is not named", "old": "RED.findall(text) if judge else []", "new": "[]"},
+    {"name": "a failed test of a module is not named", "old": "|(?:FAIL|ERROR): .*)\", re.M)", "new": ")\", re.M)"},
+    {"name": "where a failed bats test stands is not said", "old": "(?:\\n#.*){0,3}", "new": ""}
   ]
 }

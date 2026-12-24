@@ -14,6 +14,7 @@
     {"name": "--doctor: a bad rules file is not a FAIL", "old": "check_records || bad=1", "new": "check_records"},
     {"name": "doctor-watch: a changed rules file is not said", "old": "[[ -n $prev_rr && $rr != \"$prev_rr\" ]]", "new": "false"},
     {"name": "doctor-watch: an older state file makes a notice", "old": "[[ -n $prev_rr && $rr != \"$prev_rr\" ]]", "new": "[[ $rr != \"$prev_rr\" ]]"},
-    {"name": "doctor-watch: a changed rules file is not recorded", "old": " || $rr != \"$prev_rr\" ]]; then", "new": " ]]; then"}
+    {"name": "doctor-watch: a changed rules file is not recorded", "old": " || $rr != \"$prev_rr\" ]]; then", "new": " ]]; then"},
+    {"name": "doctor-watch: a rules file that broke and came back with other rules is not said", "old": "[[ -n $rr ]] || rr=$prev_rr", "new": ":"}
   ]
 }

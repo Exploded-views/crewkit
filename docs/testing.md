@@ -84,8 +84,9 @@ A pass is positive. A bats run needs exit 0, one plan line, as many `ok` lines a
 `not ok` and at least one test. A unittest run needs exit 0, `Ran N tests` with N at least 1 and a
 last line `OK`. A missing tool fails the step and is named. Skipped tests are counted and reported.
 A part in which every test was skipped fails, and so does a part with a bats file that holds no test.
-The run also fails when the repository changes while it goes on. Each step writes a log in a
-temporary folder that the run names.
+The run also fails when the repository changes while it goes on. A failed step names each failed test,
+then shows the last 30 lines of its output. Each step writes a log in a temporary folder that the run
+names.
 
 The last line names the plan, a sum of how the units were split, and the commit. The parts of one
 run have the same plan: only then is every unit in exactly one of them. The report for `record`

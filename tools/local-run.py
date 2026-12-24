@@ -44,6 +44,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TIMES = "tests/local-run-times.json"
 MARKDOWNLINT = "markdownlint-cli2@0.18.1"
 TAIL = 30
+# a failed test in what a runner writes: bats' line with up to 3 lines that say where, or unittest's heading
+RED = re.compile(r"^(?:not ok\b.*(?:\n#.*){0,3}|(?:FAIL|ERROR): .*)", re.M)
 GRACE = 2  # seconds from TERM to KILL; well under the 5 that `push-gate.sh record` gives this script itself
 
 
@@ -305,6 +307,7 @@ class Run:
         start = time.monotonic()
         missing = [t for t in tools if not shutil.which(t)]
         count = skipped = 0
+        text = ""
         log = self.logs / (re.sub(r"[^A-Za-z0-9._-]+", "-", name) + ".log")
         if missing:
             why = f"missing tool: {', '.join(missing)}"
@@ -330,6 +333,8 @@ class Run:
             return count, skipped
         self.failed.append(name)
         print(f"{name}: FAILED {secs} s: {why}", flush=True)
+        for line in "\n".join(RED.findall(text) if judge else []).splitlines():
+            print(f"  {line}", flush=True)
         if log.is_file():
             for line in log.read_text(errors="replace").splitlines()[-TAIL:]:
                 print(f"    {line}", flush=True)
