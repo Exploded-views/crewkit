@@ -293,6 +293,30 @@ class Run(Tree):
         self.assertIn("# line 71\n", r.stdout)
         self.assertNotIn("# line 69\n", r.stdout)
 
+    def test_every_failed_bats_test_is_named_with_its_place_wherever_it_stands(self):
+        out = self.base / "tap"
+        out.write_text("1..200\nok 1 a\nnot ok 2 an early one\n# (in test file tests/alpha.bats, line 7)\n#   `false' failed\n"
+                       + "".join(f"not ok {i} one of many\n" for i in range(3, 103))
+                       + "".join(f"ok {i} a good one\n" for i in range(103, 201)))
+        r = self.run_script(BATS_OUT=str(out), BATS_RC="1")
+        lines = r.stdout.splitlines()
+        at = lines.index("  not ok 2 an early one")
+        self.assertTrue(lines[at - 1].startswith("bats: FAILED "), lines[at - 1])
+        self.assertEqual(lines[at + 1:at + 3], ["  # (in test file tests/alpha.bats, line 7)", "  #   `false' failed"])
+        self.assertEqual([x for x in lines if x.endswith("one of many")], [f"  not ok {i} one of many" for i in range(3, 103)])
+        self.assertNotIn("ok 150 a good one", r.stdout)
+        self.assertIn("    ok 200 a good one", lines)
+
+    def test_every_failed_test_of_a_module_is_named(self):
+        self.write("tests/test_one.py", "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                        "    def test_a(self):\n        raise ValueError\n\n"
+                                        "    def test_b(self):\n        self.fail('\\n'.join(['noise'] * 100))\n\n"
+                                        "    def test_c(self):\n        self.fail('\\n'.join(['noise'] * 100))\n")
+        self.commit()
+        r = self.run_script()
+        named = [x for x in r.stdout.splitlines() if re.match(r"  \S", x)]
+        self.assertEqual([x.split(" (")[0] for x in named], ["  ERROR: test_a", "  FAIL: test_b", "  FAIL: test_c"], r.stdout)
+
     def test_each_way_a_bats_pass_is_not_positive(self):
         cases = {
             "no plan": "ok 1 a\n",

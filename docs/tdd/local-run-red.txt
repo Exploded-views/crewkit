@@ -19,3 +19,7 @@ FAILED (failures=9, errors=1)
 # After the first review: three tests more, the plan line names the part, the scrub job is run, and a step of every job
 # that counts as run has to be named
 FAILED (failures=12, errors=3) of 21 in the three classes that changed
+
+# After the first real run in parts: a test failed far above the last 30 lines, and nothing named it. Two tests more
+Ran 2 tests
+FAILED (failures=1, errors=1)

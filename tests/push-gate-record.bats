@@ -1018,3 +1018,22 @@ refused() { check; [ "$status" -eq 1 ] || { echo "taken as a record: ${1:-}"; ca
   run "$GATE" doctor-watch
   [ "$output" = "push-gate: the record rules file changed: 1 rule(s)" ]
 }
+
+@test "doctor-watch: a rules file that broke and came back with other rules is said, with the same rules it is not" {
+  "$GATE" install --global-hooks --yes >/dev/null
+  rules '. . full'
+  run "$GATE" doctor-watch
+  [ "$status" -eq 0 ]
+  rules 'no rule at all'
+  run "$GATE" doctor-watch
+  [ "$status" -eq 1 ]; [ "$output" = "push-gate: 1 FAIL: records" ]
+  rules '. . full'
+  run "$GATE" doctor-watch
+  [ "$status" -eq 0 ]; [ "$output" = "push-gate: ok" ]
+  rules 'no rule at all'
+  run "$GATE" doctor-watch
+  [ "$status" -eq 1 ]
+  rules '. . full' '. . none'
+  run "$GATE" doctor-watch
+  [ "$status" -eq 0 ]; [ "$output" = "push-gate: ok; the record rules file changed: 2 rule(s)" ]
+}
