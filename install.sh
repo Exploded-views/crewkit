@@ -716,8 +716,9 @@ herdr_elsewhere() {
     printf -v shown %q "${first%/*}"
     echo "  note: to have the command herdr run $mine, put ~/.local/bin before $shown on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes"
   fi
-  # Removing the Homebrew copy is offered only while ours is there to take its place.
-  ((brewed && on_path)) && [[ -x $ours/herdr ]] || return 0
+  # Removing the Homebrew copy is offered only while ours is there to take its place; a link
+  # may lead to that very copy.
+  ((brewed && on_path)) && [[ -x $ours/herdr && ! -L $ours/herdr ]] || return 0
   echo "  note: to remove the Homebrew copy, if nothing else needs it: \`brew uninstall herdr\` (\`brew unlink herdr\` only takes it off the PATH); the installer removes nothing"
 }
 

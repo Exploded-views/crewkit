@@ -1050,6 +1050,14 @@ keep_one_line() { printf '%s' '  note: to remove the Homebrew copy, if nothing e
   [[ $output != *"brew unlink"* ]]
   cmp "$other" "$BATS_TEST_TMPDIR/other.before"
   none -q '^other-herdr-ran' "$CALLS"
+  # With ours installed too, a copy that is not Homebrew's gets no brew advice.
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(runs_line "$HOME/.local/bin/herdr")"
+  [[ $output != *"brew uninstall"* ]]
+  none -q '^other-herdr-ran' "$CALLS"
 }
 
 @test "herdr elsewhere: ours on PATH, and a link to it from another directory, are not another copy" {
@@ -1086,6 +1094,8 @@ keep_one_line() { printf '%s' '  note: to remove the Homebrew copy, if nothing e
   # The step's downgrade check, as before, runs what is at ~/.local/bin/herdr and refuses this
   # silent stand-in; the copy is named before that.
   said "$(brew_line "$root/bin/herdr")"
+  # Removing the Homebrew copy would leave ours a link to nothing.
+  [[ $output != *"brew uninstall"* ]]
   [ "$(readlink "$HOME/.local/bin/herdr")" = "$root/bin/herdr" ]
   cmp "$root/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
 }

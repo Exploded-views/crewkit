@@ -24,3 +24,6 @@ The code took any copy that is the same file as ~/.local/bin/herdr for ours, als
 After review, the wording and the conditions of the advice, quoting, and one file under two folder names.
 Against the code of the first version, 10 of the 11 "herdr elsewhere" tests fail (all but the one that says
 the new lines are absent).
+
+After the second look: the Homebrew removal was still offered when ~/.local/bin/herdr only linked to that copy.
+not ok 5 herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named
