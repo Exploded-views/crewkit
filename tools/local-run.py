@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TIMES = "tests/local-run-times.json"
 MARKDOWNLINT = "markdownlint-cli2@0.18.1"
 TAIL = 30
-GRACE = 5
+GRACE = 2  # seconds from TERM to KILL; well under the 5 that `push-gate.sh record` gives this script itself
 
 
 def sibling(name):
@@ -376,6 +376,9 @@ def run_part(k, n):
         return 128 + run.stopped
     if run.failed:
         print(f"local-run: part {k}/{n} FAILED: {', '.join(run.failed)}", flush=True)
+        return 1
+    if not ran:
+        print(f"local-run: part {k}/{n} FAILED: nothing to run", flush=True)
         return 1
     if out:
         if k == 1:

@@ -44,6 +44,8 @@
     {"name": "TERM is not handled", "old": "signal.signal(signal.SIGTERM, run.stop)", "new": "pass"},
     {"name": "INT is not handled", "old": "signal.signal(signal.SIGINT, run.stop)", "new": "pass"},
     {"name": "a child in another group is left", "old": "below = descendants(proc.pid)", "new": "below = []"},
-    {"name": "a stopped run does not say by which signal", "old": "return 128 + run.stopped", "new": "return 1"}
+    {"name": "a stopped run does not say by which signal", "old": "return 128 + run.stopped", "new": "return 1"},
+    {"name": "a part with nothing to run passes", "old": "    if not ran:\n", "new": "    if False:\n"},
+    {"name": "the grace is as long as the recorder's", "old": "GRACE = 2 ", "new": "GRACE = 5 "}
   ]
 }

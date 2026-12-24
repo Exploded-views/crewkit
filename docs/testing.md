@@ -56,7 +56,7 @@ Part 1 runs the quick checks first: the repo-name tests, the export self-test, t
 checks that are not mutation runs, and `ci.yml`'s shellcheck commands. If one fails, the rest of
 them still run and no suite starts. Then each part runs its units: every `tests/test_*.py` module
 by itself, every `tools/board/*/` folder with tests, and its bats files in one `tests/run.sh` call.
-A failing unit does not stop the others. Units are dealt out by measured seconds, with the rule of
+A failing unit does not stop the others, and a part that finds nothing to run fails. Units are dealt out by measured seconds, with the rule of
 `tools/bats-shards.py` (`tests/bats-times.json`, `tests/local-run-times.json`). A unit with no
 entry counts as the median.
 
