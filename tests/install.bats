@@ -991,7 +991,7 @@ runs_line() { printf '  note: with this PATH the command herdr runs %s' "$1"; }
 will_line() { printf '  note: with this PATH, once installed, the command herdr will run %s' "$1"; }
 
 # shellcheck disable=SC2016  # the backticks are printed as they are
-server_line() { printf '%s' '  note: a herdr server already running keeps its build until it is restarted. Stopping it ends every session in its panes: when you can lose them, after this install, run `herdr server stop`, then start herdr again'; }
+server_line() { printf '%s' '  note: a herdr server already running keeps its build until it is restarted. If yours was started before this build was installed: stopping it ends every session in its panes, so when you can lose them, after this step, run `herdr server stop`, then start herdr again'; }
 
 # path_line DIR: the remedy when another herdr, in DIR, wins.
 path_line() { printf '  note: to have the command herdr run %s, put ~/.local/bin before %s on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes' "$HOME/.local/bin/herdr" "$1"; }
@@ -1145,6 +1145,41 @@ keep_one_line() { printf '%s' '  note: to remove the Homebrew copy, if nothing e
   [ "$status" -eq 0 ]
   said "$(path_line "$root/bin")"
   [[ $output != *"brew uninstall"* ]]
+}
+
+@test "herdr elsewhere: no removal is offered unless ~/.local/bin/herdr is the installed pinned build" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew" bin="$HOME/.local/bin" kind
+  brew_herdr "$root"
+  only_path "$bin" "$root/bin"
+  for kind in broken wrapper directory; do
+    mkdir -p "$bin"
+    mv "$bin/herdr" "$BATS_TEST_TMPDIR/was-$kind" 2>/dev/null || true
+    case $kind in
+      broken) printf '#!/bin/sh\nexit 1\n' > "$bin/herdr" ;;
+      # A wrapper that answers as the pinned release does: only its hash tells it apart.
+      wrapper) printf '#!/bin/sh\necho "herdr 0.9.5"\n' > "$bin/herdr" ;;
+      directory) mkdir "$bin/herdr" ;;
+    esac
+    [[ $kind == directory ]] || chmod +x "$bin/herdr"
+    run_install --only herdr
+    said "$(brew_line "$root/bin/herdr")"
+    [[ $output != *"brew uninstall"* ]] || { echo "offered with ours $kind"; return 1; }
+    [[ $kind != directory || $output != *"the command herdr runs $bin/herdr"* ]]
+  done
+}
+
+@test "herdr elsewhere: a dry run with the pinned release installed offers the removal" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$HOME/.local/bin" "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(keep_one_line)"
+  brew_untouched "$root"
 }
 
 @test "herdr elsewhere: one copy reached through two folder names is named once" {

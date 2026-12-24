@@ -27,3 +27,9 @@ the new lines are absent).
 
 After the second look: the Homebrew removal was still offered when ~/.local/bin/herdr only linked to that copy.
 not ok 5 herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named
+
+After the third: the removal was offered with a broken, wrapping or directory ~/.local/bin/herdr, and the server note
+spoke of "this install" on a run that installs nothing.
+not ok 3 herdr elsewhere: a plain file later on PATH is named without a version, and the command herdr runs ours
+not ok 6 herdr elsewhere: a second --yes run, with the pinned release installed already, still names the other copy
+not ok 9 herdr elsewhere: no removal is offered unless ~/.local/bin/herdr is the installed pinned build
