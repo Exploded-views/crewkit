@@ -16,6 +16,96 @@
       "name": "mutate.sh guard call without -I",
       "old": "python3 -I \"$(cd",
       "new": "python3 \"$(cd"
+    },
+    {
+      "name": "mutate.sh runs where the scope is refused",
+      "old": "python3 -I \"$scope\" --check || exit 1",
+      "new": "python3 -I \"$scope\" --check || true"
+    },
+    {
+      "name": "mutate.sh runs its suite outside the launcher",
+      "old": "python3 -I \"$scope\" -- \"$bats\" --abort",
+      "new": "\"$bats\" --abort"
+    },
+    {
+      "name": "mutate.sh takes exit 97 of a suite run for an ordinary failure",
+      "old": "  if ((suite_rc == 97)); then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "mutate.sh takes exit 126 and 127 of a suite run (not found, not executable) for ordinary failures",
+      "old": "  elif ((suite_rc == 126 || suite_rc == 127)); then",
+      "new": "  elif false; then"
+    },
+    {
+      "name": "mutate.sh ends a mutant the first set misses there, as killed",
+      "old": "  if ((suite_rc == 0)) && grep -q '^ok ' \"$tmp/suite.out\"; then return 1; fi\n",
+      "new": "  if ((suite_rc == 0)) && grep -q '^ok ' \"$tmp/suite.out\"; then return 0; fi\n"
+    },
+    {
+      "name": "mutate.sh takes a failed first set with no failing test for a kill",
+      "old": "  if ((suite_rc != 0)) && grep -q '^not ok ' \"$tmp/suite.out\"; then return 0; fi\n",
+      "new": "  if ((suite_rc != 0)); then return 0; fi\n"
+    },
+    {
+      "name": "mutate.sh takes a first set that ran no test for a pass",
+      "old": "((suite_rc == 0)) && grep -q '^ok ' \"$tmp/suite.out\"; then return 1",
+      "new": "((suite_rc == 0)); then return 1"
+    },
+    {
+      "name": "mutate.sh runs the first set for every mutant",
+      "old": "if [[ $name == \"downgrade: \"* ]] && first_set",
+      "new": "if first_set"
+    },
+    {
+      "name": "mutate.sh never runs the first set",
+      "old": "if [[ $name == \"downgrade: \"* ]] && first_set",
+      "new": "if false && first_set"
+    },
+    {
+      "name": "mutate.sh runs the first set on the unmutated install.sh",
+      "old": "  INSTALL_SH=\"$tmp/install.sh\" suite_run \"$@\"\n",
+      "new": "  suite_run \"$@\"\n"
+    },
+    {
+      "name": "mutate.sh keeps the results of earlier runs",
+      "old": "\"$root/tests/install.bats\" >\"$tmp/suite.out\"",
+      "new": "\"$root/tests/install.bats\" >>\"$tmp/suite.out\""
+    },
+    {
+      "name": "mutate.sh goes on when the first set fails unmutated",
+      "old": "if ((suite_rc != 0)) || ! grep -q '^ok ' \"$tmp/suite.out\"; then",
+      "new": "if ! grep -q '^ok ' \"$tmp/suite.out\"; then"
+    },
+    {
+      "name": "mutate.sh goes on when the first set runs no test unmutated",
+      "old": "if ((suite_rc != 0)) || ! grep -q '^ok ' \"$tmp/suite.out\"; then",
+      "new": "if ((suite_rc != 0)); then"
+    },
+    {
+      "name": "mutate.sh does not check the test a mutant names",
+      "old": "    named_test \"$name\" \"$by\"\n",
+      "new": ""
+    },
+    {
+      "name": "mutate.sh takes a named test that is not there for a pass",
+      "old": "  { ((suite_rc == 0)) && grep -q '^ok ' \"$tmp/suite.out\"; } || {",
+      "new": "  ((suite_rc == 0)) || {"
+    },
+    {
+      "name": "mutate.sh takes a named test that fails unmutated for a pass",
+      "old": "  { ((suite_rc == 0)) && grep -q '^ok ' \"$tmp/suite.out\"; } || {",
+      "new": "  grep -q 'ok ' \"$tmp/suite.out\" || {"
+    },
+    {
+      "name": "mutate.sh ends a mutant its named test misses there, as killed",
+      "old": "    if first_set \"$name\" --filter \"$(only \"$by\")\"; then echo",
+      "new": "    first_set \"$name\" --filter \"$(only \"$by\")\" || true; if true; then echo"
+    },
+    {
+      "name": "mutate.sh never runs the named test",
+      "old": "if [[ -n $by ]]; then",
+      "new": "if false; then"
     }
   ]
 }

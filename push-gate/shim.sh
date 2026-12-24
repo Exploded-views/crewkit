@@ -4,7 +4,7 @@
 # or any failure here, exits the hook with 1.
 _pg_gate="$HOME/.local/share/crewkit/gate/push-gate/push-gate.sh"
 if [ ! -x "$_pg_gate" ]; then
-  echo "push-gate shim: the gate isn't installed at ~/.local/share/crewkit/gate (push-gate.sh install --yes); refusing the push" >&2
+  echo "push-gate shim: the gate isn't installed at ~/.local/share/crewkit/gate (push-gate.sh install --global-hooks --yes); refusing the push" >&2
   exit 1
 fi
 _pg_in=$(mktemp) || exit 1

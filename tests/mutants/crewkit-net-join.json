@@ -1,0 +1,217 @@
+{
+  "target": "libexec/crewkit-net-join",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-net-join.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the key variable is not unset before the children (the doctor and tailscale inherit it)",
+      "old": "  unset \"$keyenv\"\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "the key goes to tailscale without file: (the key-file path is read as the key)",
+      "old": "upargs[3]=\"--auth-key=file:$kcopy\"",
+      "new": "upargs[3]=\"--auth-key=$kcopy\""
+    },
+    {
+      "name": "set +a is dropped (an inherited allexport exports the key variable) [key-env: an inherited SHELLOPTS=allexport does not export the key...]",
+      "old": "set +x +a\n",
+      "new": "set +x\n"
+    },
+    {
+      "name": "the ok net-client requirement is removed [preflight: a doctor that stops after the net coordinator line..., ...net line and net-mode but no net-client line...]",
+      "old": "((sawclient)) || ck_die",
+      "new": ": || ck_die"
+    },
+    {
+      "name": "the ok net-mode requirement is removed [preflight: a doctor that stops after the net coordinator line..., ...net-client but no net-mode line...]",
+      "old": "((sawmode)) || ck_die",
+      "new": ": || ck_die"
+    },
+    {
+      "name": "up is given the original key-file path, not the private copy [key-file: up gets a copy under TMPDIR..., key-file: a swap of the original after the check...]",
+      "old": "upargs[3]=\"--auth-key=file:$kcopy\"",
+      "new": "upargs[3]=\"--auth-key=file:${keyfile:-$kcopy}\""
+    },
+    {
+      "name": "--timeout=60s is removed from the up argv [join: no role's up call has ... --timeout; every happy path (want_up)]",
+      "old": "upargs=(up --timeout=60s ",
+      "new": "upargs=(up "
+    },
+    {
+      "name": "the ACL refusal is removed [key-file: a file with an ACL (a + after the mode in ls -l) is refused with 65 (macOS, or Linux with setfacl)]",
+      "old": "  [[ ${lsout:10:1} != + ]] || ck_die 65 \"the key file has an access control list (ACL); remove it\"\n",
+      "new": ""
+    },
+    {
+      "name": "the dry run does not unset the --key-env variable [dry-run: with --key-env the named variable is unset too...]",
+      "old": "*) unset \"$keyenv\" ;; esac",
+      "new": "*) : ;; esac"
+    },
+    {
+      "name": "lib/settings.sh (which runs find) is sourced before the key variable is unset",
+      "old": "  val=${!keyenv-}\n",
+      "new": "  source \"$CK_ROOT/lib/settings.sh\"\n  val=${!keyenv-}\n"
+    },
+    {
+      "name": "the temp key file is made and written at parse time, not just before up",
+      "old": "    ck_die 65 \"the --key-env variable must hold one non-empty line of at most 512 bytes\"\n  fi\n",
+      "new": "    ck_die 65 \"the --key-env variable must hold one non-empty line of at most 512 bytes\"\n  fi\n  tmpd=$(mktemp -d \"${TMPDIR:-/tmp}/crewkit-join.XXXXXX\"); printf '%s\\n' \"$val\" >\"$tmpd/key\"\n"
+    },
+    {
+      "name": "the start-the-client-first hint is never printed",
+      "old": "  ((!hint)) || echo \"crewkit: start the client first\" >&2\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "the dry-run plan prints the real socket path",
+      "old": "plan+=(\"--socket=<socket>\")",
+      "new": "plan+=(\"--socket=${nsock:-$HOME/.local/state/crewkit/tailnet/tailscaled.sock}\")"
+    },
+    {
+      "name": "the key-file mode check is widened to 0644",
+      "old": "[[ $perm == -r-------- || $perm == -rw------- ]]",
+      "new": "[[ $perm == -r-------- || $perm == -rw------- || $perm == -rw-r--r-- ]]"
+    },
+    {
+      "name": "the key-file mode check is widened to 0640 [key-file: a mode 0640 file is refused with 65 and no up call]",
+      "old": "[[ $perm == -r-------- || $perm == -rw------- ]]",
+      "new": "[[ $perm == -r-------- || $perm == -rw------- || $perm == -rw-r----- ]]"
+    },
+    {
+      "name": "the key-file mode check is widened to 0440 [key-file: a mode 0440 file is refused with 65 and no up call]",
+      "old": "[[ $perm == -r-------- || $perm == -rw------- ]]",
+      "new": "[[ $perm == -r-------- || $perm == -rw------- || $perm == -r--r----- ]]"
+    },
+    {
+      "name": "the key-file mode check is widened to 0666 [key-file: a mode 0666 file is refused with 65 and no up call]",
+      "old": "[[ $perm == -r-------- || $perm == -rw------- ]]",
+      "new": "[[ $perm == -r-------- || $perm == -rw------- || $perm == -rw-rw-rw- ]]"
+    },
+    {
+      "name": "the not-joined tolerance is widened to any net-coordinator FAIL",
+      "old": "tolerated='^FAIL net-coordinator: not joined \\(state (NeedsLogin|Stopped|NoState)\\)$'",
+      "new": "tolerated='^FAIL net-coordinator'"
+    },
+    {
+      "name": "a forbidden flag (--advertise-routes) is added to the member's up call",
+      "old": "extra=(--ssh) ;;",
+      "new": "extra=(--ssh --advertise-routes) ;;"
+    },
+    {
+      "name": "the member's --ssh is dropped",
+      "old": "extra=(--ssh) ;;",
+      "new": "extra=() ;;"
+    },
+    {
+      "name": "the lead's --shields-up is dropped",
+      "old": "lead) tags=(tag:mc) extra=(--shields-up) ;;",
+      "new": "lead) tags=(tag:mc) extra=() ;;"
+    },
+    {
+      "name": "the tag post-check is removed (any tags pass)",
+      "old": "if [[ $gtags != \"$etagsj\" ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the temp key directory is not removed",
+      "old": "    rm -rf -- \"$tmpd\"\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "the login server's https check is removed (http:// passes)",
+      "old": "login_re='^https://",
+      "new": "login_re='^https?://"
+    },
+    {
+      "name": "the preflight's net.coordinator-is-configured check is removed",
+      "old": "((sawok)) || ck_die 78 \"preflight: net.coordinator is not configured\"",
+      "new": ":"
+    },
+    {
+      "name": "container: the net.coordinator refusal is removed [container: net.coordinator unset or unknown is 78...]",
+      "old": "[[ $coord == headscale || $coord == tailscale ]] || ck_die 78",
+      "new": ": || ck_die 78"
+    },
+    {
+      "name": "container: cd / is dropped [container: every docker call runs from / with every COMPOSE_* variable unset]",
+      "old": "  cd / || ck_die 1 \"cannot cd to /\"\n",
+      "new": ""
+    },
+    {
+      "name": "container: the COMPOSE_* variables are left set [container: every docker call runs from / with every COMPOSE_* variable unset]",
+      "old": "for v in \"${!COMPOSE_@}\"; do unset \"$v\"; done",
+      "new": ":"
+    },
+    {
+      "name": "container: the docker compose refusal is removed [container preflight: a failing docker compose version...]",
+      "old": "|| ck_die 78 \"preflight: docker compose is not available",
+      "new": "|| : \"preflight: docker compose is not available"
+    },
+    {
+      "name": "container: the sidecar-does-not-answer refusal is removed [container preflight: a sidecar that does not answer..., a status that is not a JSON object...]",
+      "old": "== object ]] || ck_die 78",
+      "new": "== object ]] || : "
+    },
+    {
+      "name": "container: the unreadable-version refusal is removed [container preflight: a daemon version that cannot be read...]",
+      "old": "[[ -n $dv ]] || ck_die 78",
+      "new": "[[ -n $dv ]] || : "
+    },
+    {
+      "name": "container: the version floor refusal is removed [container preflight: a daemon below TAILSCALE_MIN...]",
+      "old": "! net_older \"$dv\" \"$floor\" || ck_die 78",
+      "new": ": || ck_die 78"
+    },
+    {
+      "name": "container: the versions are compared as text [container preflight: a daemon below TAILSCALE_MIN... compared as numbers]",
+      "old": "! net_older \"$dv\" \"$floor\"",
+      "new": "! [[ $dv < $floor ]]"
+    },
+    {
+      "name": "container: SCRIPT does not set its umask [container: with --key-file the key goes only on the sh call's stdin, into a 0600 file...]",
+      "old": "join_script='umask 077\n",
+      "new": "join_script='umask 022\n"
+    },
+    {
+      "name": "container: SCRIPT has no EXIT trap (the key file stays in the sidecar)",
+      "old": "trap rmd EXIT\n",
+      "new": "\n"
+    },
+    {
+      "name": "container: SCRIPT has no TERM trap [container: a TERM to SCRIPT's shell during up... (with a /bin/sh that skips the EXIT trap on a signal, as dash does)]",
+      "old": "trap \"exit 143\" TERM\n",
+      "new": "\n"
+    },
+    {
+      "name": "container: SCRIPT loses tailscale's status [container: a failing up is exit 1, SCRIPT returns its status...]",
+      "old": "\"--auth-key=file:$d/key\"'",
+      "new": "\"--auth-key=file:$d/key\"\nexit 0'"
+    },
+    {
+      "name": "container: the key is also passed in the exec call's argv",
+      "old": "crewkit-join \"${cargs[@]}\"",
+      "new": "crewkit-join \"${cargs[@]}\" \"$val\""
+    },
+    {
+      "name": "container: the key is sent without its newline [container: ... the key goes only on the sh call's stdin (as one line)]",
+      "old": "printf '%s\\n' \"$val\" | ",
+      "new": "printf '%s' \"$val\" | "
+    },
+    {
+      "name": "container: a failing up exec is ignored [container: a failing up is exit 1...]",
+      "old": "\"${cargs[@]}\" >/dev/null 2>&1 || upok=0",
+      "new": "\"${cargs[@]}\" >/dev/null 2>&1 || :"
+    },
+    {
+      "name": "container: the host temp key file is made as in the other modes",
+      "old": "if [[ $mode != container ]]; then",
+      "new": "if true; then"
+    },
+    {"name": "container: the key directory is in the sidecar's /tmp, not its memory", "old": "mktemp -d /dev/shm/crewkit-join.XXXXXX", "new": "mktemp -d"},
+    {"name": "container: the logout hint is the host's", "old": "[[ $mode != container ]] || logout=", "new": "[[ 1 ]] || logout="}
+  ]
+}

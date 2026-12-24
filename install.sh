@@ -31,6 +31,12 @@
 #   ./install.sh --yes           # do it
 #   ./install.sh --only plugins  # one step: bitc, gitleaks, memsync, herdr, rtk, plugins or cli (repeatable)
 #   ./install.sh --yes -- <bootstrap flags>   # flags after -- go to memsync's bootstrap.sh
+#   ./install.sh --allow-downgrade            # replace a newer or unreadable tool (not a --yes)
+#
+# No silent downgrade: before a step (bitc, gitleaks, memsync, herdr, rtk) replaces a tool, the
+# installed one is asked its version, with a 5 second limit. A newer one, or one that gives no
+# version, fails the step (in a dry run too) unless --allow-downgrade is given. A directory where
+# the program goes fails it even with the flag.
 #
 # Pins live in pins/<tool>.env: a URL, a tag and one sha256 per OS/arch. A download whose hash
 # doesn't match its pin is refused before it is unpacked or run. There is no "latest".
@@ -81,6 +87,16 @@ on_exit() {
   local rc=$? list='' where
   set +e
   trap - ERR
+  # A version command still running (a background job, which a signal to this script alone would
+  # not reach) is killed. A signal then finds stderr sent to /dev/null (guard_downgrade), so it is
+  # taken back from descriptor 9 for the closing line.
+  if [[ -n ${version_pid:-} ]]; then
+    if still_running "$version_pid"; then
+      disown "$version_pid" # no job notice after the closing line
+      kill -KILL "$version_pid" || true
+    fi
+    exec 2>&9
+  fi
   [[ -z ${tmp:-} ]] || rm -rf "$tmp" || true
   ((${started:-0})) || return "$rc"
   if [[ -n ${current:-} ]]; then where="the $current step"; else where="before any step"; fi
@@ -118,11 +134,13 @@ trap on_exit EXIT
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 yes=0
+allow_downgrade=0
 tmp=''
 current=''
 started=0
 sig=''
 bootstrap_paused=0
+version_pid=''
 steps=()
 bootstrap_args=()
 paused=()
@@ -148,6 +166,7 @@ die() { echo "install.sh: $*" >&2; exit 1; }
 while (($#)); do
   case $1 in
     --yes) yes=1 ;;
+    --allow-downgrade) allow_downgrade=1 ;;
     --only)
       [[ ${2:-} =~ ^(bitc|gitleaks|memsync|herdr|rtk|plugins|cli)$ ]] || { usage >&2; exit 64; }
       steps+=("$2"); shift ;;
@@ -271,6 +290,134 @@ check_version() {
   [[ $reported == "$want" ]] || die "the downloaded ${want%% *} reports '$reported' to ${want%% *} ${*:2}, not '$want'"
 }
 
+# A version as the downgrade guard reads it: MAJOR.MINOR.PATCH, optionally -PRERELEASE.
+version_re='([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?)'
+
+# num_order A B: set order to 1, 0 or -1 as the digit string A is above, equal to or below B.
+# By length, then text: shell arithmetic would overflow on a long field.
+num_order() {
+  local a=$1 b=$2 LC_ALL=C
+  a=${a#"${a%%[!0]*}"}
+  b=${b#"${b%%[!0]*}"}
+  if ((${#a} > ${#b})); then order=1
+  elif ((${#a} < ${#b})); then order=-1
+  elif [[ $a > $b ]]; then order=1
+  elif [[ $a < $b ]]; then order=-1
+  else order=0
+  fi
+}
+
+# version_newer A B: succeed when A is above B by semver precedence.
+version_newer() {
+  local a=$1 b=$2 LC_ALL=C ac bc ap='' bp='' x y
+  ac=${a%%-*} bc=${b%%-*}
+  if [[ $a == *-* ]]; then ap=${a#*-}; fi
+  if [[ $b == *-* ]]; then bp=${b#*-}; fi
+  for _ in 1 2 3; do
+    num_order "${ac%%.*}" "${bc%%.*}"
+    if ((order != 0)); then ((order > 0)); return; fi
+    ac=${ac#*.} bc=${bc#*.}
+  done
+  # The same numbers: a release is above its pre-releases.
+  [[ $ap != "$bp" ]] || return 1
+  [[ -n $ap ]] || return 0
+  [[ -n $bp ]] || return 1
+  # Both are pre-releases: identifier by identifier, fewer of them being lower.
+  while [[ -n $ap ]]; do
+    [[ -n $bp ]] || return 0
+    x=${ap%%.*} y=${bp%%.*}
+    if [[ $ap == *.* ]]; then ap=${ap#*.}; else ap=''; fi
+    if [[ $bp == *.* ]]; then bp=${bp#*.}; else bp=''; fi
+    if [[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]]; then num_order "$x" "$y"
+    elif [[ $x =~ ^[0-9]+$ ]]; then order=-1
+    elif [[ $y =~ ^[0-9]+$ ]]; then order=1
+    elif [[ $x > $y ]]; then order=1
+    elif [[ $x < $y ]]; then order=-1
+    else order=0
+    fi
+    if ((order != 0)); then ((order > 0)); return; fi
+  done
+  return 1
+}
+
+# still_running PID: PID is a child of ours that is still running.
+still_running() {
+  local list
+  list=$(jobs -rp)
+  [[ $'\n'$list$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
+# installed_output CMD...: run an installed tool's version command, its stdout into the work dir
+# (not a pipe, which a child it leaves behind would hold open), with nothing on stdin. Fails when
+# the command fails or is still running after about 5 s (50 polls of 0.1 s, or 5 of 1 s where
+# sleep takes no fractions); then it is killed with KILL, since TERM can be ignored. Only the
+# command itself is killed, not what it started. (Called in an `if`, so set -e is off in here.)
+installed_output() {
+  local pid polls=0 limit=50 nap=0.1 rc=0
+  "$@" </dev/null >"$tmp/installed-version" 2>/dev/null 9>&- &
+  pid=$!
+  version_pid=$pid
+  while still_running "$pid" && ((polls < limit)); do
+    if sleep "$nap"; then polls=$((polls + 1))
+    elif [[ $nap == 1 ]]; then break   # no sleep works at all: give up rather than spin
+    else nap=1 limit=5
+    fi
+  done
+  if still_running "$pid"; then kill -KILL "$pid" || true; fi
+  wait "$pid" || rc=$?
+  version_pid=''
+  return "$rc"
+}
+
+# version_in LINE NEEDS PATTERN: set installed to the version PATTERN captures, when LINE matches
+# it and holds NEEDS. ASCII only, as the pin checks are.
+version_in() {
+  local re=$3 LC_ALL=C
+  [[ $1 == *"$2"* && $1 =~ $re ]] || return 0
+  installed=${BASH_REMATCH[1]}
+}
+
+# guard_downgrade TOOL BIN PIN BASE NEEDS PATTERN ARGS...: die rather than let a step replace BIN,
+# a TOOL newer than the pin, or one whose version can't be read, unless --allow-downgrade was
+# given; a directory there is refused with or without it. `BIN ARGS...` asks the version; PATTERN
+# and NEEDS read its first line (version_in). A version with a pre-release part is compared with
+# PIN, one without with BASE: PIN itself for every tool but herdr, whose fork prints only its base
+# version. Sets installed to what it read (empty when nothing is there or it can't be read), and
+# unknown_build when that is a bare BASE under a pre-release PIN, so the builds can't be told
+# apart. A dry run too.
+installed=''
+unknown_build=0
+guard_downgrade() {
+  local tool=$1 bin=$2 pin=$3 base=$4 needs=$5 pattern=$6 line='' against
+  shift 6
+  installed='' unknown_build=0
+  [[ -e $bin || -L $bin ]] || return 0
+  # mv -f would put the new file inside a directory (or a link to one), so no flag lets it through.
+  [[ ! -d $bin ]] || die "$bin is a directory, where the $tool program goes: move it away, then re-run"
+  # Only a runnable file is asked; anything else there is unreadable.
+  if [[ -f $bin && -x $bin ]]; then
+    workdir
+    # 2>/dev/null: bash's own notice about a killed job. 9: stderr, kept for on_exit.
+    exec 9>&2
+    if installed_output "$bin" "$@" 2>/dev/null; then
+      IFS= read -r line < "$tmp/installed-version" || true
+      version_in "$line" "$needs" "$pattern"
+    fi
+  fi
+  if [[ -z $installed ]]; then
+    ((allow_downgrade)) || die "the installed $tool version can't be read ($bin), so it may be newer than the pinned $pin: not replacing it (--allow-downgrade replaces it)"
+    echo "  --allow-downgrade: $bin, whose version can't be read, gives way to $tool $pin"
+    return 0
+  fi
+  if [[ $installed == *-* ]]; then against=$pin; else against=$base; fi
+  if version_newer "$installed" "$against"; then
+    ((allow_downgrade)) || die "the installed $tool is $installed, newer than the pinned $against ($bin): not replacing it (--allow-downgrade replaces it)"
+    echo "  --allow-downgrade: $tool $installed at $bin gives way to the older $against"
+  elif [[ $installed != *-* && $installed == "$base" && $pin == *-* ]]; then
+    unknown_build=1
+  fi
+}
+
 # need_jq WHY: die naming jq unless it is on PATH.
 need_jq() {
   command -v jq >/dev/null || die "jq is not on PATH; $1"
@@ -319,6 +466,7 @@ step_bitc() {
   local asset="bitc_${pin_tag#v}_${os}_${arch}.tar.gz" bin="$HOME/.local/bin"
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $bin/bitc"
   outcome=installed
+  guard_downgrade bitc "$bin/bitc" "${pin_tag#v}" "${pin_tag#v}" '"release":true' "\"version\":\"$version_re\"" version --json
   ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
@@ -364,6 +512,7 @@ step_gitleaks() {
   local asset="gitleaks_${ver}_${os}_${garch}.tar.gz" sums="gitleaks_${ver}_checksums.txt"
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $dir/gitleaks"
   outcome=installed
+  guard_downgrade gitleaks "$dir/gitleaks" "$ver" "$ver" '' "^v?$version_re\$" version
   ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
@@ -406,6 +555,8 @@ step_memsync() {
     ((yes)) || echo "  $(pause_note "would pause")"
   else
     echo "  then: scripts/bootstrap.sh --prebuilt-dir <unpacked $top> (+${#bootstrap_args[@]} flag(s) after --)"
+    # Only the bootstrap replaces the installed one, so only then is it checked.
+    guard_downgrade memsync "$HOME/.local/bin/claude-memsync" "${pin_tag#v}" "${pin_tag#v}" '' "^claude-memsync v$version_re\$" version
   fi
   outcome=installed
   ((yes)) || return 0
@@ -485,6 +636,13 @@ step_herdr() {
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha, checked against $asset.sha256) -> $bin/herdr"
   echo "  then: herdr integration install <agent> for each agent CLI on PATH (now: ${kinds:-none})"
   outcome=installed
+  # The base version a fork build prints: HERDR_VERSION, else the tag without its pre-release part.
+  local base=${pin_tag#v}
+  base=${pin_version:-${base%%-*}}
+  guard_downgrade herdr "$bin/herdr" "${pin_tag#v}" "$base" '' "^herdr $version_re\$" --version
+  local build_note="  note: the installed herdr is $installed, the pin's base version; it prints no build number, so the build number cannot be compared and this step might go back a build"
+  # A dry run has no download to compare the files with.
+  if ((!yes && unknown_build)); then echo "$build_note"; fi
   ((yes)) || return 0
   # Before anything is downloaded: the claude integration is guarded with jq.
   if [[ $kinds == *claude* ]]; then need_jq "the herdr step needs it to check that the claude integration keeps your settings.json hooks"; fi
@@ -503,6 +661,7 @@ step_herdr() {
   check_version "herdr ${pin_version:-${pin_tag#v}}" "$tmp/herdr/herdr" --version
   mkdir -p "$bin"
   install -m 0755 "$tmp/herdr/herdr" "$bin/.herdr.new"
+  if ((unknown_build)) && ! cmp -s "$tmp/herdr/herdr" "$bin/herdr"; then echo "$build_note"; fi
   mv -f "$bin/.herdr.new" "$bin/herdr"
   echo "  installed herdr $pin_tag"
   local kind found=0 rc
@@ -548,6 +707,7 @@ step_rtk() {
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha) -> $bin/rtk"
   echo "  then: rtk init -g --auto-patch (skipped when its hook and @RTK.md are already set up)"
   outcome=installed
+  guard_downgrade rtk "$bin/rtk" "${pin_tag#v}" "${pin_tag#v}" '' "^rtk $version_re\$" --version
   ((yes)) || return 0
   need_jq "the rtk step needs it to check that rtk init keeps your settings.json hooks"
   workdir

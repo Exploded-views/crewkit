@@ -1,0 +1,12 @@
+RED at 403ab22 (tests/test_ci_gates.py, before the lock-race and lock-race-macos jobs carried a scope gate): 3 tests, 1 failure.
+FAIL: test_every_heavy_job_needs_scope_and_requires_the_full_scope (tests.test_ci_gates.CiGates.test_every_heavy_job_needs_scope_and_requires_the_full_scope)
+lock-race: scope is not in needs []
+lock-race: if is None, it must require needs.scope.outputs.scope == 'full'
+lock-race-macos: scope is not in needs []
+lock-race-macos: if is '${{ !github.event.repository.private }}', it must require needs.scope.outputs.scope == 'full'
+The other two tests (the light set names only jobs that exist; ci-ok needs every job) passed.
+
+Round 2 (review nit G1): the check's first version used its own line parser and a substring test on the if. Two fixture tests were added and run against that version: 6 tests, 2 failures.
+FAIL: test_a_guard_that_or_s_in_true_is_flagged (an if of needs.scope.outputs.scope == 'full' || true passed the substring test)
+FAIL: test_a_job_key_with_a_trailing_comment_and_no_gate_is_flagged (the commented key did not match the parser's job-key pattern, so its lines folded into the job above)
+The other four tests passed. The check now reuses tools/check-workflows.py's comment stripping, jobs() and job_guards(), and asserts each heavy job's exact guard kind (full or private-full; install for install-mutants); with that, tests.test_ci_gates and tests.test_ci_ok ran 61 tests, OK.

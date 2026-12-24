@@ -143,17 +143,17 @@
     },
     {
       "name": "break mutex never required",
-      "old": "    if ! mkdir \"$brk\" 2>/dev/null; then\n",
+      "old": "    if ! ck_excl \"$brk\"; then\n",
       "new": "    if false; then\n"
     },
     {
       "name": "a run that cannot make the break mutex goes on to break",
-      "old": "then rmdir \"$brk\" 2>/dev/null; fi\n      exit 0\n",
-      "new": "then rmdir \"$brk\" 2>/dev/null; fi\n"
+      "old": "then rm -f \"$brk\" 2>/dev/null || rmdir \"$brk\" 2>/dev/null; fi\n      exit 0\n",
+      "new": "then rm -f \"$brk\" 2>/dev/null || rmdir \"$brk\" 2>/dev/null; fi\n"
     },
     {
       "name": "stale break mutex never aged out",
-      "old": "      if [ -n \"$(find \"$brk\" -maxdepth 0 -mmin +1 2>/dev/null)\" ]; then rmdir \"$brk\" 2>/dev/null; fi\n",
+      "old": "      if [ -n \"$(find \"$brk\" -maxdepth 0 -mmin +1 2>/dev/null)\" ]; then rm -f \"$brk\" 2>/dev/null || rmdir \"$brk\" 2>/dev/null; fi\n",
       "new": "      :\n"
     },
     {
@@ -168,33 +168,43 @@
     },
     {
       "name": "holder re-read under the break mutex compares the pid only",
-      "old": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n      rmdir",
-      "new": "    if [ \"$again\" != \"$holder\" ]; then\n      rmdir"
+      "old": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n      rm -f",
+      "new": "    if [ \"$again\" != \"$holder\" ]; then\n      rm -f"
     },
     {
       "name": "break mutex kept after the holder changed under it",
-      "old": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n      rmdir \"$brk\" 2>/dev/null\n",
+      "old": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n      rm -f \"$brk\"\n",
       "new": "    if [ \"$again $again_since\" != \"$holder $since\" ]; then\n"
     },
     {
       "name": "break mutex kept after a failed break rename",
-      "old": "    if ! mv \"$lockd\" \"$broken\" 2>/dev/null; then\n      rmdir \"$brk\" 2>/dev/null\n",
+      "old": "    if ! mv \"$lockd\" \"$broken\" 2>/dev/null; then\n      rm -f \"$brk\"\n",
       "new": "    if ! mv \"$lockd\" \"$broken\" 2>/dev/null; then\n"
     },
     {
       "name": "break mutex kept after a lock was moved back",
-      "old": "      rm -rf \"$broken\" \"$lockd/${broken##*/}\"\n      rmdir \"$brk\" 2>/dev/null\n",
+      "old": "      rm -rf \"$broken\" \"$lockd/${broken##*/}\"\n      rm -f \"$brk\"\n",
       "new": "      rm -rf \"$broken\" \"$lockd/${broken##*/}\"\n"
     },
     {
       "name": "break mutex kept after the lock could not be taken",
-      "old": "    if ! try_lock; then\n      rmdir \"$brk\" 2>/dev/null\n",
+      "old": "    if ! try_lock; then\n      rm -f \"$brk\"\n",
       "new": "    if ! try_lock; then\n"
     },
     {
       "name": "break mutex kept after the lock was taken",
-      "old": "    have_lockd=1\n    rmdir \"$brk\" 2>/dev/null\n",
+      "old": "    have_lockd=1\n    rm -f \"$brk\"\n",
       "new": "    have_lockd=1\n"
+    },
+    {
+      "name": "exit trap set before the timer and memsync are forked",
+      "old": "set -m\nclaude-memsync changes --hook",
+      "new": "trap cleanup EXIT\nset -m\nclaude-memsync changes --hook"
+    },
+    {
+      "name": "exit trap never set (a finished run leaves its files)",
+      "old": "\ntrap cleanup EXIT\n",
+      "new": "\n"
     }
   ]
 }

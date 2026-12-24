@@ -3,7 +3,11 @@ name: ci
 on:
   push:
     branches: [main]
+  # ready_for_review: a draft marked ready is a new run (a draft's ci-ok fails by design).
+  # No paths, paths-ignore or branches-ignore here: ci-ok is a required check and must report on
+  # every pull request (tools/check-workflows.py refuses them); the trimming is per job, by scope.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -13,6 +17,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    # What this run needs (tools/ci-scope.py): scope is draft (nothing heavy; ci-ok fails until the PR is
+    # ready) or full; there is no docs scope. install says whether the install.sh mutation check must run.
+    # A pull request runs the BASE commit's copy of the script, never its own (a pull request that edits
+    # the script would otherwise pick its own scope). Whenever that can't be done (a push, a base that is
+    # empty or not a full SHA, a base with no such file, a failed git show), this job writes full and
+    # install itself and says why. Any error in the script fails closed (full, install). ci-ok judges the
+    # skips from these outputs (tools/ci-ok.py), so each guarded job's `if:` is exactly one of the forms
+    # tools/check-workflows.py knows, and that lint refuses a scope job that runs the checkout's copy.
+    name: scope (what this change needs)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      install: ${{ steps.scope.outputs.install }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: scope and install (tools/ci-scope.py as of the base commit)
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          full() {
+            echo "ci-scope: $1; running everything"
+            printf 'scope=full\ninstall=true\n' >> "$GITHUB_OUTPUT"
+          }
+          if [ "$EVENT" != pull_request ]; then
+            full "not a pull request"
+          elif ! printf '%s' "$BASE" | grep -Eqx '[0-9a-f]{40}|[0-9a-f]{64}'; then
+            full "BASE is not a full lowercase hex commit SHA"
+          elif ! git show "$BASE:tools/ci-scope.py" > "$RUNNER_TEMP/ci-scope.py"; then
+            full "git show $BASE:tools/ci-scope.py failed (the base commit has no such file)"
+          else
+            # The base copy writes to a temp file, not to $GITHUB_OUTPUT: a copy that fails (a syntax
+            # error, an import error, a crash) or writes nonsense must not fail this job, or the pull
+            # request that fixes it could never run. Its file is taken only after exit 0 and exactly
+            # one scope line (draft or full) and one install line (true or false).
+            scope_out="$RUNNER_TEMP/scope.out"
+            if ! GITHUB_OUTPUT="$scope_out" python3 -I "$RUNNER_TEMP/ci-scope.py"; then
+              full "the base commit's copy of the scope tool failed"
+            elif [ "$(grep -c '' "$scope_out")" = 2 ] \
+                && [ "$(grep -Ecx 'scope=(draft|full)' "$scope_out")" = 1 ] \
+                && [ "$(grep -Ecx 'install=(true|false)' "$scope_out")" = 1 ]; then
+              cat "$scope_out" >> "$GITHUB_OUTPUT"
+            else
+              full "the base commit's copy of the scope tool wrote no valid scope and install"
+            fi
+          fi
+
   scrub:
     name: scrub (secret rules)
     runs-on: ubuntu-26.04
@@ -53,10 +112,18 @@ jobs:
           python-version: "3.12"
       - name: Frontmatter, manifests, hooks, eval cases, relative links
         run: python3 tools/lint-skills.py
+      - name: Every mutation spec's largest slice fits the mutants job (tests/mutant-times.json)
+        run: python3 tools/mutant-budget.py
       - name: Workflows use GitHub-hosted runners, no pull_request_target, actions pinned by SHA
         run: python3 tools/check-workflows.py
       - name: No waiter loop that can match its own shell in a script or a brief
         run: python3 tools/lint-waiters.py
+      - name: No mkdir used as a lock
+        run: python3 tools/lint-locks.py
+      - name: The slip-log lint passes on its sample log
+        run: python3 tools/lint-slips.py tests/fixtures/lint-slips/slips.md --ratchet tests/fixtures/lint-slips/ratchet.json --today 2026-02-01
+      - name: No direct os.kill or os.killpg, and no mocked Popen without a mocked kill
+        run: python3 tools/lint-kill.py
       - name: Mutation check on the workflow lint
         run: python3 tools/mutate-check-workflows.py
       # The required check's own mutants run here too, so they keep running while the repo is
@@ -70,14 +137,23 @@ jobs:
 
   mutants:
     name: mutation check ${{ matrix.spec }}
-    # Off while the repo is private (Actions minutes); ci-ok accepts the skip only then.
-    # Run locally: crew-heavy run 3600 python3 tools/mutate.py tests/mutants/<spec>.json (see docs/testing.md).
+    # Off while the repo is private (Actions minutes); ci-ok accepts the skip only then. Also off unless
+    # the scope is full (a draft).
+    # Run locally with your own wrapper that runs one heavy job at a time (called heavyq.sh here):
+    # heavyq.sh 3600 python3 tools/mutate.py tests/mutants/<spec>.json (see docs/testing.md).
     # mutate.py runs the mutants one at a time, so a big spec is split: an entry NAME.json@KofN runs the
     # Kth of N interleaved slices (mutate.py --slice K/N), and a spec is listed as all N of its slices.
-    # N is the smallest that keeps one job under an hour (its baseline plus its share of the mutants,
-    # from a run's measured time per mutant); the job's 90 minutes leave room for a slower runner.
+    # One rule sizes every spec: its largest slice (the baseline plus ceil(M/N) mutants at the measured
+    # seconds a mutant, M the mutant count and N the slice count) times ci_headroom in perf-budgets.json
+    # must fit this job's timeout-minutes. The measurements are in tests/mutant-times.json (taken with
+    # mutate.py --first 5, see docs/testing.md) and tools/mutant-budget.py, run in the lint job, checks
+    # the rule: a spec over budget fails it now. A spec with no measurement is judged by a bound from the
+    # table ("cleared by bound": a planning aid only, it assumes the spec is no slower than the measured
+    # ones and is not proof of fit) or listed as "needs measuring"; both fail only under --strict (the bound is not proof),
+    # which a later change turns on once the measurements land.
     # tools/lint-skills.py checks that every spec is listed whole or as every slice of one N.
-    if: ${{ !github.event.repository.private }}
+    needs: scope
+    if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     strategy:
@@ -93,6 +169,8 @@ jobs:
           - bats-shards.json
           - ci-cost-ratchet.json
           - ci-ok.json
+          - ci-scope.json
+          - ci-scope-step.json
           - coverage-py-sh.json
           - crewkit-acceptance-cli.json
           - crewkit-acceptance-doctor.json
@@ -101,10 +179,40 @@ jobs:
           - crewkit-acceptance-report.json
           - crewkit-claudesettings.json
           - crewkit-spend.json
+          - crewkit-crewline.json@1of2
+          - crewkit-crewline.json@2of2
+          - crewkit-crewline-verb.json
+          - crewkit-crewline-settings.json
+          - crewkit-staterow-settings.json
+          - crewkit-fileroute-settings.json
+          - crewkit-doctor-net-settings.json
+          - crewkit-hands-settings.json
+          - crewkit-hands.json
+          - crewkit-net-policy.json
+          - crewkit-net-client.json
+          - crewkit-net-join.json
+          - crewkit-netmodel.json
+          - crewkit-node-stack.json
+          - crewkit-node-stack-lint.json
+          - crewkit-node-stack-verb.json
+          - crewkit-doctor-node-stack.json
+          - crewkit-node-up.json
+          - crewkit-node-down.json
+          - crewkit-wake.json@1of2
+          - crewkit-wake.json@2of2
+          - crewkit-wake-socket.json
+          - crewkit-bus-listen.json
+          - crewkit-sockwrite.json
+          - crewkit-tokens.json
+          - tokens-count.json
           - coverage-sh.json
           - crewkit-common.json
           - crewkit-dispatch.json
-          - crewkit-doctor.json
+          - crewkit-doctor.json@1of3
+          - crewkit-doctor.json@2of3
+          - crewkit-doctor.json@3of3
+          - crewkit-sessiondupes.json
+          - crewkit-sessiondupes-b.json
           - crewkit-herdr.json
           - crewkit-holder.json
           - crewkit-holder-ntfy.json
@@ -118,6 +226,8 @@ jobs:
           - owner-api-brief.json
           - owner-api-url.json
           - crewkit-pointer.json
+          - crewkit-staterow.json
+          - crewkit-staterow-verb.json
           - crewkit-node-report.json
           - crewkit-reach.json
           - crewkit-registry.json
@@ -129,17 +239,37 @@ jobs:
           - crewkit-watchline-cli.json
           - crewkit-watchline-settings.json
           - crewkit-watchline-usersettings.json
+          - downgrade-cases.json
           - export.json@1of4
           - export.json@2of4
           - export.json@3of4
           - export.json@4of4
+          - gh-target-hook.json@1of12
+          - gh-target-hook.json@2of12
+          - gh-target-hook.json@3of12
+          - gh-target-hook.json@4of12
+          - gh-target-hook.json@5of12
+          - gh-target-hook.json@6of12
+          - gh-target-hook.json@7of12
+          - gh-target-hook.json@8of12
+          - gh-target-hook.json@9of12
+          - gh-target-hook.json@10of12
+          - gh-target-hook.json@11of12
+          - gh-target-hook.json@12of12
           - gh-write.json
-          - heavy-lock.json@1of2
-          - heavy-lock.json@2of2
+          - heavy-lock.json@1of6
+          - heavy-lock.json@2of6
+          - heavy-lock.json@3of6
+          - heavy-lock.json@4of6
+          - heavy-lock.json@5of6
+          - heavy-lock.json@6of6
+          - idle-hand-watch.json@1of2
+          - idle-hand-watch.json@2of2
           - install-bitc-record.json
           - install-closing-line.json
           - install-closing-split.json
           - install-hooks.json
+          - check-staged.json
           - kcov-dockerfile.json
           - land-ask-check.json@1of3
           - land-ask-check.json@2of3
@@ -165,15 +295,19 @@ jobs:
           - lane-verdict.json
           - lint-ci-ok.json
           - lint-conflicts.json
+          - lint-bats-negation.json
           - lint-mutant-matrix.json
           - lint-install-function.json
           - lint-verb-docs.json
+          - crew-checkin.json
           - memory-notices.json
           - memory-notices-shared-index.json
           - memory-notices-time-scale.json
           - coverage-py-time-scale.json
           - coverage-time-scale.json
           - run-time-scale.json
+          - lint-locks.json
+          - lint-slips.json
           - lint-markdown.json
           - lint-waiters.json
           - linux-gate.json@1of4
@@ -184,26 +318,70 @@ jobs:
           - linux-gate-holds-run.json
           - mutate-check-workflows-lock.json
           - mutate-sh-lock.json
-          - mutate.json@1of2
-          - mutate.json@2of2
-          - no-bypass-hook.json
+          - mutate.json@1of4
+          - mutate.json@2of4
+          - mutate.json@3of4
+          - mutate.json@4of4
+          - signal-scope.json
+          - safe-kill.json
+          - lint-kill.json
+          - mutant-budget.json
+          - no-bypass-hook.json@1of3
+          - no-bypass-hook.json@2of3
+          - no-bypass-hook.json@3of3
           - pane-ask-settings.json
           - pane-ask.json@1of2
           - pane-ask.json@2of2
           - public-watch.json
-          - push-gate-2.json
-          - push-gate-3.json
+          - retry-guard.json
+          - push-gate-2.json@1of4
+          - push-gate-2.json@2of4
+          - push-gate-2.json@3of4
+          - push-gate-2.json@4of4
+          - push-gate-3.json@1of4
+          - push-gate-3.json@2of4
+          - push-gate-3.json@3of4
+          - push-gate-3.json@4of4
+          - push-gate-4.json
+          - push-gate-5.json
+          - push-gate-6.json
+          - push-gate-merge.json@1of7
+          - push-gate-merge.json@2of7
+          - push-gate-merge.json@3of7
+          - push-gate-merge.json@4of7
+          - push-gate-merge.json@5of7
+          - push-gate-merge.json@6of7
+          - push-gate-merge.json@7of7
           - push-gate-dispatch.json
+          - push-gate-gosum.json@1of3
+          - push-gate-gosum.json@2of3
+          - push-gate-gosum.json@3of3
+          - push-gate-remote.json
+          - push-gate-remote-config.json@1of2
+          - push-gate-remote-config.json@2of2
           - push-gate-shim.json
-          - push-gate.json
+          - push-gate.json@1of3
+          - push-gate.json@2of3
+          - push-gate.json@3of3
+          - push-gate-refs.json
+          - run-approved-packet.json@1of4
+          - run-approved-packet.json@2of4
+          - run-approved-packet.json@3of4
+          - run-approved-packet.json@4of4
           - roles-lint.json
+          - rm-guard-hook.json@1of2
+          - rm-guard-hook.json@2of2
+          - dirty-guard-hook.json@1of3
+          - dirty-guard-hook.json@2of3
+          - dirty-guard-hook.json@3of3
           - run-shard.json
           - scrub-allow.json
           - scrub-count.json
           - scrub-history.json@1of2
           - scrub-history.json@2of2
-          - scrub-private-infra.json@1of2
-          - scrub-private-infra.json@2of2
+          - scrub-private-infra.json@1of3
+          - scrub-private-infra.json@2of3
+          - scrub-private-infra.json@3of3
           - scrub-rules.json
           - secrets-scan.json
           - settings.json
@@ -235,9 +413,14 @@ jobs:
           fi
 
   install-mutants:
+    # About 40 minutes a run: only when the change could touch install.sh or what tools/mutate.sh reads
+    # (the scope job's install output; tools/ci-scope.py lists them, and this file is one of them).
     name: mutation check on install.sh's key lines
+    needs: scope
+    if: ${{ needs.scope.outputs.install == 'true' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    # A margin, not a target: a run with the 114 mutants of today took 32 to 40 minutes.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -246,7 +429,9 @@ jobs:
         run: tools/mutate.sh
 
   shell:
+    # Runs on every pull request, draft or not, and on a push: no scope guard.
     name: shellcheck and install dry run
+    needs: scope
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -257,8 +442,8 @@ jobs:
         run: |
           # Plugin scripts are mixed bash and Python: check the ones with a bash shebang.
           mapfile -t plugin_sh < <(grep -l '^#!/usr/bin/env bash' plugins/crew-*/bin/* 2>/dev/null || true)
-          # The crewkit CLI: the dispatcher and the verbs' scripts (none yet is fine).
-          mapfile -t libexec_sh < <(compgen -G 'libexec/crewkit-*' || true)
+          # The crewkit CLI: the dispatcher and the verbs' scripts with a bash shebang (a Python verb is not shell).
+          mapfile -t libexec_sh < <(grep -l '^#!/usr/bin/env bash' libexec/crewkit-* 2>/dev/null || true)
           shellcheck -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/hooks/_dispatch
           shellcheck -s sh push-gate/shim.sh
           shellcheck -s bash tests/*.bash lib/settings.sh libexec/ck/*.sh
@@ -274,9 +459,12 @@ jobs:
     # The bats files in 4 groups, split by measured file time (tests/bats-times.json,
     # tools/bats-shards.py), so each group fits its limit. ci-ok needs this job: every shard.
     name: bats suites and performance budgets (shard ${{ matrix.shard }}/4)
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-26.04
-    # Shard 1 also runs the ck_lock race loop (up to 11 minutes).
-    timeout-minutes: ${{ matrix.shard == 1 && 25 || 15 }}
+    # Each shard is about 15 minutes by the measured times. Shard 1 also runs the ck_lock race loop, whose own
+    # limit is 11 minutes, and the Python unit tests. The limits are margins, not targets.
+    timeout-minutes: ${{ matrix.shard == 1 && 45 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -310,6 +498,18 @@ jobs:
       - name: coverage-floors unit tests
         if: ${{ matrix.shard == 1 }}
         run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: board tools' unit tests (tools/board/*/, one discover per folder)
+        if: ${{ matrix.shard == 1 }}
+        run: |
+          # One discover per folder: each test file imports its tool by bare name, so two folders in one run could clash.
+          n=0 rc=0
+          for d in tools/board/*/; do
+            compgen -G "${d}test_*.py" >/dev/null || continue
+            n=$((n + 1))
+            python3 -I -m unittest discover -s "$d" -p 'test_*.py' || rc=1
+          done
+          [ "$n" -gt 0 ] || { echo "no tools/board/*/test_*.py found" >&2; rc=1; }
+          exit "$rc"
       - name: performance budgets (perf-budgets.json; CI headroom applies)
         if: ${{ matrix.shard == 1 }}
         run: python3 tools/perf.py
@@ -318,6 +518,9 @@ jobs:
     # ck_lock's exclusivity test with a mkdir and ln that succeed on an existing target (as uutils
     # mkdir did under a race), and the flock invocations ck_lock uses, on a runner's own flock.
     name: ck_lock regression (ubuntu)
+    # Runs on the full scope only (skipped on a draft).
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -334,7 +537,9 @@ jobs:
   lock-race-macos:
     name: ck_lock regression (macOS, Homebrew flock)
     # Off while the repo is private (macOS minutes bill at 10x), like the macos job.
-    if: ${{ !github.event.repository.private }}
+    # Also off unless the scope is full (a draft).
+    needs: scope
+    if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
     runs-on: macos-26
     timeout-minutes: 10
     steps:
@@ -358,6 +563,8 @@ jobs:
     # building at once would be four times the load on the Debian snapshot mirror, which has stalled and timed out.
     # Keyed by the recipe and the pinned base image; three tries of 7 minutes each.
     name: kcov image (built once, kept in the cache)
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -395,7 +602,8 @@ jobs:
     # tools/bats-shards.py gives it, in the image kcov-image built or found in the cache.
     name: coverage under kcov (bash), shard ${{ matrix.shard }}/4
     runs-on: ubuntu-26.04
-    needs: kcov-image
+    needs: [scope, kcov-image]
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -448,9 +656,13 @@ jobs:
   coverage-py:
     # coverage.py over the plugins' Python tools in 4 groups: `tools/coverage-py.sh --shard K/4`
     # runs the bats files tools/bats-shards.py gives it (and the Python unit tests, in shard 1).
+    # 45 minutes: shard 1 holds every Python unit test and runs about 30 minutes; the limit
+    # can come down once those tests are spread over the shards.
     name: coverage.py shard ${{ matrix.shard }}/4
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -482,7 +694,8 @@ jobs:
   coverage:
     # The ratchet: the kcov report and the combined coverage.py shards, against the floors.
     name: coverage (kcov for bash, coverage.py for Python), and the ratchet
-    needs: [kcov, coverage-py]
+    needs: [scope, kcov, coverage-py]
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -558,6 +771,8 @@ jobs:
     # 3.2 and the macos job is off while the repo is private. docker run, not a container: job,
     # so the same commands run locally (with RUNNER_TEMP set to a scratch directory).
     name: install.sh under bash 3.2 (Linux)
+    needs: scope
+    if: ${{ needs.scope.outputs.scope == 'full' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
@@ -596,11 +811,15 @@ jobs:
             done
           } > "$tree/pins/memsync.env"
           docker run --rm -v "$tree:/w:ro" -w /w "$BASH32" bash ./install.sh --only memsync
+      - name: the downgrade check with a fake installed rtk, four cases (bash 3.2)
+        run: docker run --rm --network none -v "$PWD:/w:ro" -w /w "$BASH32" bash tools/downgrade-cases.sh 3.2
 
   macos:
     name: install.sh on macOS (stock bash 3.2)
     # Off while the repo is private (macOS minutes bill at 10x); bash32 covers bash 3.2 meanwhile.
-    if: ${{ !github.event.repository.private }}
+    # Also off unless the scope is full (a draft).
+    needs: scope
+    if: ${{ !github.event.repository.private && needs.scope.outputs.scope == 'full' }}
     runs-on: macos-26
     timeout-minutes: 5
     steps:
@@ -631,6 +850,8 @@ jobs:
             done
           } > pins/memsync.env
           /bin/bash ./install.sh --only memsync
+      - name: the downgrade check with a fake installed rtk, four cases (bash 3.2)
+        run: /bin/bash tools/downgrade-cases.sh 3.2
 
   ci-ok:
     # The one check meant to be required (the main-ci ruleset, currently disabled):
@@ -638,7 +859,7 @@ jobs:
     # tools/lint-skills.py fails if a job is missing from needs, so a new job can't skip it.
     name: ci-ok
     if: always()
-    needs: [scrub, secrets, lint, mutants, install-mutants, shell, tests, lock-race, lock-race-macos, kcov-image, kcov, coverage-py, coverage, bash32, macos]
+    needs: [scope, scrub, secrets, lint, mutants, install-mutants, shell, tests, lock-race, lock-race-macos, kcov-image, kcov, coverage-py, coverage, bash32, macos]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:

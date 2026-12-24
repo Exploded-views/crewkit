@@ -8,8 +8,8 @@
   "mutants": [
     {
       "name": "scans: core.quotePath escapes non-ASCII paths",
-      "old": "-c core.quotePath=false ",
-      "new": ""
+      "old": "core.quotePath=false\n",
+      "new": "\n"
     },
     {
       "name": "log: the URL's credential logged",
@@ -53,8 +53,8 @@
     },
     {
       "name": "tags: not given to gitleaks",
-      "old": "{ printf '%s' \"$tags\"\n",
-      "new": "{ :\n"
+      "old": "{ printf '%s' \"$tags\"; added <\"$gsf\"; }",
+      "new": "{ added <\"$gsf\"; }"
     },
     {
       "name": "install: the old copy not put back after a failed switch",
@@ -128,13 +128,13 @@
     },
     {
       "name": "sha256 repo: a branch delete (64 zeros) refused",
-      "old": "[[ -z ${lsha:-} || $lsha =~ ^0+$ ]] && continue",
-      "new": "[[ -z ${lsha:-} || $lsha =~ ^0{40}$ ]] && continue"
+      "old": "[[ $lsha =~ ^0+$ ]] && continue",
+      "new": "[[ $lsha =~ ^0{40}$ ]] && continue"
     },
     {
       "name": "the remote sha's shape unchecked",
-      "old": " && ${rsha:-} =~ ^[0-9a-f]{40,64}$ ]]",
-      "new": " ]]"
+      "old": "local shape=\"^.* $sha ([^ ]+) $sha\\$\"",
+      "new": "local shape=\"^.* $sha ([^ ]+) ([^ ]*)\\$\""
     },
     {
       "name": "doctor: the installed copy compared with itself",
@@ -175,6 +175,56 @@
       "name": "local paths: synced folders matched case-sensitively",
       "old": "lc=$(tr '[:upper:]' '[:lower:]' <<<\"$d/\")",
       "new": "lc=$d/"
+    },
+    {
+      "name": "shim's not-gated refusal exits 0",
+      "old": "--yes.\" >&2\n    exit 1\n  fi\n  hook=",
+      "new": "--yes.\" >&2\n    exit 0\n  fi\n  hook="
+    },
+    {
+      "name": "shim treats no core.hooksPath as covered without a global gate",
+      "old": "|| ( -z $hp && $(global_hooks_path) == \"$GATE_DIR/push-gate/hooks\" ) ]]; then",
+      "new": "|| -z $hp ]]; then"
+    },
+    {
+      "name": "doctor's repo-hooks-only not-gated FAIL dropped",
+      "old": "if ((reponly_state)) && hp=$(hooks_path \"$w\") && [[ -z $hp ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "install writes mode global under --repo-hooks-only",
+      "old": "if ((reponly)); then printf 'repo\\n' > \"$new/mode\"; else",
+      "new": "if ((reponly)); then printf 'global\\n' > \"$new/mode\"; else"
+    },
+    {
+      "name": "status installed ignores the repo mode",
+      "old": "if [[ $(gate_mode) == repo ]] || check_global >/dev/null; then",
+      "new": "if check_global >/dev/null; then"
+    },
+    {
+      "name": "shim edits the global hooks dir (local config check forced to set)",
+      "old": "if ((!own)) && [[ -n $hp && ( $hp/ != \"$top\"/* || $hp/ == *\"/../\"* ) ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "shim refuses a hooks dir inside the repository (inside-the-repo check dropped)",
+      "old": "[[ -n $hp && ( $hp/ != \"$top\"/* || $hp/ == *\"/../\"* ) ]]; then",
+      "new": "[[ -n $hp ]]; then"
+    },
+    {
+      "name": "a .. component counts as inside the repo",
+      "old": " || $hp/ == *\"/../\"* )",
+      "new": " )"
+    },
+    {
+      "name": "shim's global-dir refusal exits 0",
+      "old": "--yes.\" >&2\n    exit 1\n  fi\n  if [[ -z $hp ]]; then",
+      "new": "--yes.\" >&2\n    exit 0\n  fi\n  if [[ -z $hp ]]; then"
+    },
+    {
+      "name": "worktree-scoped hooks dir not counted as the repository's own",
+      "old": "((own)) || { git -C \"$dir\" config --worktree --get core.hooksPath >/dev/null 2>&1 && own=1; }",
+      "new": ":"
     }
   ]
 }

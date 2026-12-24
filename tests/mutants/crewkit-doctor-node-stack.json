@@ -1,0 +1,27 @@
+{
+  "target": "libexec/crewkit-doctor",
+  "suite": [
+    "bats",
+    "--abort",
+    "-f",
+    "node-stack",
+    "tests/crewkit-doctor.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a tree with no node stack is FAIL, not warn",
+      "old": "say warn node-stack \"no node stack in this tree\"",
+      "new": "say FAIL node-stack \"no node stack in this tree\""
+    },
+    {
+      "name": "a dangling pins symlink counts as no node stack",
+      "old": "[[ ! -e $nspins && ! -L $nspins ]]",
+      "new": "[[ ! -e $nspins ]]"
+    },
+    {
+      "name": "the node-stack line is always ok",
+      "old": "say \"${nsline%% *}\" node-stack",
+      "new": "say ok node-stack"
+    }
+  ]
+}

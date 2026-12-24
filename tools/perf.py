@@ -10,7 +10,7 @@ shared runners are noisier than a workstation. Scenarios:
   shared-index-150-notes       memory-notices' SessionStart index over 150 fake notes
   changes-hook-absent-overhead the guarded changes hook with claude-memsync absent, minus a
                                bare `sh -c true` (what the guard adds per prompt)
-  install-dry-run              ./install.sh with nothing pinned
+  install-dry-run              ./install.sh in an empty HOME (no tool installed to ask)
   install-plugins-rerun        ./install.sh --yes --only plugins when everything is already
                                installed, with a stub claude (install.sh's own cost; each real
                                claude CLI call adds about half a second on top)
@@ -123,7 +123,10 @@ def measure(runs, n_trials=3, only=None):
     bare = bp(["sh", "-c", "true"], input=b"{}", env=bare_env)
     out["changes-hook-absent-overhead"] = max(0.0, hook - bare)
 
-    out["install-dry-run"] = bp([str(ROOT / "install.sh")], cwd=ROOT)
+    # An empty HOME: a dry run asks an installed tool its version, and this must not run the host's.
+    empty = tmp / "dry-home"
+    empty.mkdir()
+    out["install-dry-run"] = bp([str(ROOT / "install.sh")], cwd=ROOT, env=dict(os.environ, HOME=str(empty)))
 
     home, stubs = tmp / "home", tmp / "stubs"
     home.mkdir()

@@ -1,6 +1,6 @@
 """Parity of tools/linux-gate.sh's bash32 step with ci.yml's bash32 job.
 
-ci.yml runs install.sh under bash 3.2 in a pinned image; the local gate has to run the same four
+ci.yml runs install.sh under bash 3.2 in a pinned image; the local gate has to run the same five
 checks, from the same image reference (ci.yml's, read by the gate, never a second copy of the
 digest), or a bash 3.2 break passes the gate and fails only on hosted CI. Everything compared here
 is read from the two files, not typed twice. The step's behaviour is tests/linux-gate.bats.
@@ -37,8 +37,8 @@ def need_step(test):
 
 
 def ci_commands(job):
-    """The four commands ci.yml runs in the image, in order, as the text after the image name."""
-    return re.findall(r"(?:\"\$BASH32\"|&&) (bash (?:\./install\.sh|bin/crewkit)[^'\n]*)", job)
+    """The five commands ci.yml runs in the image, in order, as the text after the image name."""
+    return re.findall(r"(?:\"\$BASH32\"|&&) (bash (?:\./install\.sh|bin/crewkit|tools/)[^'\n]*)", job)
 
 
 def only_lists(text):
@@ -64,10 +64,10 @@ class Bash32Parity(unittest.TestCase):
     def test_the_gate_has_a_bash32_step(self):
         need_step(self)
 
-    def test_the_four_commands_match_ci_in_order(self):
+    def test_the_five_commands_match_ci_in_order(self):
         body = need_step(self)
         want = ci_commands(ci_job("bash32"))
-        self.assertEqual(len(want), 4, want)
+        self.assertEqual(len(want), 5, want)
         got = re.findall(r"^\s*b32 (\d+) (\S+) (bash .+)$", body, re.M)
         self.assertEqual([c for _, _, c in got], want)
 
@@ -77,7 +77,7 @@ class Bash32Parity(unittest.TestCase):
         self.assertRegex(job, r"-eq 1\b")
         self.assertRegex(job, r"-eq 78\b")
         got = re.findall(r"^\s*b32 (\d+) (\S+) (bash .+)$", body, re.M)
-        self.assertEqual([int(r) for r, _, _ in got], [1, 0, 78, 0])
+        self.assertEqual([int(r) for r, _, _ in got], [1, 0, 78, 0, 0])
 
     def test_the_refusal_text_is_ci_s(self):
         body = need_step(self)

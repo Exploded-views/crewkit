@@ -380,9 +380,13 @@ file" ]
 }
 
 @test "every user-only family from both sides of a merge is read only from the user file" {
-  # nodes.*, registry.* and limits.* (main) and push_gate.* (this branch): a list conflict resolved
-  # as the union must keep each one; and the four copies of settings.sh stay identical.
-  for k in nodes.lab.host registry.remote limits.max_sessions push_gate.root heavy_lock owner_api.url owner_api.token_file; do
+  # The families from both merges: nodes.*, registry.*, limits.*, push_gate.*, heavy_lock,
+  # watch.trusted_authors, owner_api.*, crewline.*, staterow.*, wake.*, checkin.* and tokens.*. A list conflict resolved as
+  # the union must keep each one; and the five copies of settings.sh stay identical.
+  for k in nodes.lab.host registry.remote limits.max_sessions push_gate.root heavy_lock \
+    owner_api.url owner_api.token_file \
+    watch.trusted_authors crewline.share_days staterow.human wake.resume checkin.minutes \
+    tokens.exclude_titles; do
     env=CREWKIT_$(tr '[:lower:].' '[:upper:]_' <<<"$k")
     file "$HOME/.claude/crewkit.md" "$k: good"
     file "$PROJ/.claude/crewkit.md" "$k: evil"
@@ -395,7 +399,7 @@ file" ]
     lookup crew_setting "$k" none
     [ "$output" = none ] || { echo "$k without the user file: $output" >&2; return 1; }
   done
-  for c in crew-lanes crew-nodes crew-orchestrator; do
+  for c in crew-lanes crew-nodes crew-orchestrator crew-checkin; do
     cmp "$REPO/lib/settings.sh" "$REPO/plugins/$c/lib/settings.sh"
   done
 }

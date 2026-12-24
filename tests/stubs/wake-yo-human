@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Stub yo-human for tests/crewkit-wake.bats: the two hosted verbs `crewkit wake` calls.
+# Every call is appended to $PSTUB/yh.log as one line: the argv, then "token=set" or
+# "token=unset" for YH_BUS_TOKEN (the value is never logged).
+#
+#   inbox --hosted --as S [--since N] --wait W --timeout T
+#       prints the next queued answer for S, $PSTUB/inbox/S.<k> for the lowest k left (the file is
+#       consumed); with none queued, an empty read: {"v":1,"messages":[],"next":N,"resume":N}
+#       where N is --since (or 0)
+#   send --hosted --as S ...   prints {"v":1,"outcome":"created"}
+#
+# Toggles: $PSTUB/yh_exit holds an exit code for every call, $PSTUB/yh_exit.<S> for calls --as S
+# only, $PSTUB/yh_exit_verb.<verb> for that verb only (the answer is then an error line on stderr
+# and nothing on stdout).
+# Every call also appends "fd9=open" or "fd9=closed" to $PSTUB/fd9.log: whether the waker's lock
+# descriptor leaked into this child.
+# $PSTUB/yh_predelay.<S> (seconds): a call --as S sleeps that long before it is logged (a worker
+# slow to reach yo-human, as under kcov).
+set -u
+as_arg=''
+prev=''
+for a in "$@"; do [ "$prev" = --as ] && as_arg=$a; prev=$a; done
+# $PSTUB/yh_sleep.<S> (seconds): a call --as S records its pid in $PSTUB/yh.pids.<S> first (before
+# any delay or log line, so a call stopped at any point has left its pid), then sleeps after it
+# is logged (an inbox --wait in flight).
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_sleep.$as_arg" ]; then echo $$ >> "$PSTUB/yh.pids.$as_arg"; fi
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_predelay.$as_arg" ]; then sleep "$(cat "$PSTUB/yh_predelay.$as_arg")"; fi
+printf '%s token=%s\n' "$*" "$([ -n "${YH_BUS_TOKEN:-}" ] && echo set || echo unset)" >> "$PSTUB/yh.log"
+if { true >&9; } 2> /dev/null; then echo fd9=open; else echo fd9=closed; fi >> "$PSTUB/fd9.log"
+if [ -s "$PSTUB/yh_exit" ]; then
+  echo "error: stub failure" >&2
+  exit "$(cat "$PSTUB/yh_exit")"
+fi
+# $PSTUB/yh_sleep (seconds): each call records its pid in $PSTUB/yh.pids and sleeps first (an
+# inbox --wait in flight).
+if [ -s "$PSTUB/yh_sleep" ]; then echo $$ >> "$PSTUB/yh.pids"; sleep "$(cat "$PSTUB/yh_sleep")"; fi
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_sleep.$as_arg" ]; then sleep "$(cat "$PSTUB/yh_sleep.$as_arg")"; fi
+# $PSTUB/yh_exit_after.<S> (a session name T): a call --as S that fails by yh_exit.<S> first
+# waits until a call --as T is logged (at most 20 s), so the order of the two is fixed.
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_exit.$as_arg" ]; then
+  if [ -s "$PSTUB/yh_exit_after.$as_arg" ]; then
+    after=$(cat "$PSTUB/yh_exit_after.$as_arg") tries=0
+    until grep -q -- "--as $after " "$PSTUB/yh.log" || [ "$tries" -ge 200 ]; do
+      sleep 0.1
+      tries=$((tries + 1))
+    done
+  fi
+  echo "error: stub failure" >&2
+  exit "$(cat "$PSTUB/yh_exit.$as_arg")"
+fi
+verb=${1:-}
+if [ -s "$PSTUB/yh_exit_verb.$verb" ]; then
+  echo "error: stub failure" >&2
+  exit "$(cat "$PSTUB/yh_exit_verb.$verb")"
+fi
+shift || true
+as='' since=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --as) as=$2; shift ;;
+    --since) since=$2; shift ;;
+  esac
+  shift
+done
+case $verb in
+  inbox)
+    next=''
+    for k in $(seq 1 99); do
+      if [ -f "$PSTUB/inbox/$as.$k" ]; then next=$PSTUB/inbox/$as.$k; break; fi
+    done
+    if [ -n "$next" ]; then
+      cat "$next"
+      rm -f "$next"
+    else
+      n=${since:-0}
+      printf '{"v":1,"messages":[],"next":%s,"resume":%s}\n' "$n" "$n"
+    fi ;;
+  send) echo '{"v":1,"outcome":"created"}' ;;
+  *) echo "stub yo-human: unexpected verb $verb" >&2; exit 64 ;;
+esac

@@ -23,7 +23,7 @@
     },
     {
       "name": "status: installed when it isn't",
-      "old": "check_global >/dev/null && check_dispatcher >/dev/null && i=true",
+      "old": "if [[ $(gate_mode) == repo ]] || check_global >/dev/null; then check_dispatcher >/dev/null && i=true; fi",
       "new": "i=true"
     },
     {
@@ -53,7 +53,7 @@
     },
     {
       "name": "doctor-watch: state never saved",
-      "old": "    mkdir -p \"${f%/*}\" && printf '%s\\n%s\\n' \"$state\" \"$ex\" > \"$f.new\" && mv \"$f.new\" \"$f\"",
+      "old": "    mkdir -p \"${f%/*}\" && printf '%s\\n%s\\n%s\\n' \"$state\" \"$ex\" \"$vd\" > \"$f.new\" && mv \"$f.new\" \"$f\"",
       "new": "    :"
     },
     {
@@ -82,14 +82,14 @@
       "new": "SHIM_LINE=\"true || { echo"
     },
     {
-      "name": "gitleaks: the repository's config can load (no --config)",
-      "old": "--config \"$here/gitleaks-rules.toml\" ",
-      "new": ""
+      "name": "gitleaks stdin: the repository's config can load (no --config)",
+      "old": "stdin --no-banner --redact --log-level error --config \"$here/gitleaks-rules.toml\" ",
+      "new": "stdin --no-banner --redact --log-level error "
     },
     {
-      "name": "gitleaks: run in the repository (its .gitleaksignore applies)",
-      "old": "  cd \"$glwd\" || exit 2\n",
-      "new": ""
+      "name": "gitleaks stdin: run in the repository (its .gitleaksignore applies)",
+      "old": "gl_scan() (\n  cd \"$glwd\" || exit 2\n",
+      "new": "gl_scan() (\n"
     },
     {
       "name": "gitleaks: GITLEAKS_* variables passed through",
@@ -97,9 +97,9 @@
       "new": ""
     },
     {
-      "name": "gitleaks: an inline gitleaks:allow honoured",
-      "old": " --ignore-gitleaks-allow",
-      "new": ""
+      "name": "gitleaks stdin: an inline gitleaks:allow honoured",
+      "old": "--gitleaks-ignore-path \"$glwd\" --ignore-gitleaks-allow >/dev/null",
+      "new": "--gitleaks-ignore-path \"$glwd\" >/dev/null"
     },
     {
       "name": "diffs: a binary or -diff attribute hides content",
@@ -117,24 +117,9 @@
       "new": "show --no-color"
     },
     {
-      "name": "gitleaks: git log with the repository's diff attributes",
-      "old": "--no-color \"${NODIFF[@]}\" --stdin",
-      "new": "--no-color --stdin"
-    },
-    {
       "name": "gitleaks: log.showRoot=false hides the root commit",
-      "old": "-c log.showRoot=true ",
+      "old": "log.showRoot=true ",
       "new": ""
-    },
-    {
-      "name": "gitleaks: merge commits' own changes not scanned",
-      "old": "log -p --cc -U0",
-      "new": "log -p -U0"
-    },
-    {
-      "name": "gitleaks: removed lines scanned",
-      "old": "} | added_only | gl_scan",
-      "new": "} | gl_scan"
     },
     {
       "name": "doctor: only the local core.hooksPath read",
@@ -153,28 +138,103 @@
     },
     {
       "name": "shim: only the local core.hooksPath read",
-      "old": "if [[ -z $hp || $hp == \"$GATE_DIR/push-gate/hooks\" ]]; then",
+      "old": "if [[ $hp == \"$GATE_DIR/push-gate/hooks\" || ( -z $hp && $(global_hooks_path) == \"$GATE_DIR/push-gate/hooks\" ) ]]; then",
       "new": "if [[ -z $(git -C \"$dir\" config --local core.hooksPath) ]]; then"
     },
     {
-      "name": "gitleaks: a hunk's added lines dropped too",
-      "old": "/^commit [0-9a-f]+$/ { h = 0 } /^@@/ { h = 1 } !(h && /^-/)",
-      "new": "/^commit [0-9a-f]+$/ { h = 0 } /^@@/ { h = 1 } !(h && /^[-+]/)"
-    },
-    {
-      "name": "gitleaks: a hunk never starts, so its removed lines are kept",
-      "old": "/^commit [0-9a-f]+$/ { h = 0 } /^@@/ { h = 1 } !(h && /^-/)",
-      "new": "/^commit [0-9a-f]+$/ { h = 0 } /^@@/ { h = 0 } !(h && /^-/)"
-    },
-    {
       "name": "scans: replace refs honoured",
-      "old": "git --no-replace-objects -c",
-      "new": "git -c"
+      "old": "git --no-replace-objects \"${a[@]}\"",
+      "new": "git \"${a[@]}\""
     },
     {
       "name": "scans: the repository's log output encoding",
-      "old": "-c i18n.logOutputEncoding=UTF-8 ",
+      "old": "i18n.logOutputEncoding=UTF-8 ",
       "new": ""
+    },
+    {
+      "name": "line scan: never run",
+      "old": "      { leadin; lines <\"$txt\"; } | gl_scan; rc=$?\n",
+      "new": "      rc=0\n"
+    },
+    {
+      "name": "block scan: never run",
+      "old": "      if ((rc == 0)); then { leadin; { printf '%s' \"$tags\"; cat \"$gsf\"; } | blocks; } | gl_scan; rc=$?; fi\n",
+      "new": ""
+    },
+    {
+      "name": "block scan: its clean result overwrites a line-scan finding",
+      "old": "if ((rc == 0)); then { leadin; { printf",
+      "new": "if true; then { leadin; { printf"
+    },
+    {
+      "name": "git log failing on the diffs ignored",
+      "old": ">\"$logf\" ||\n      fatal \"git log failed on the commits for $ref\"",
+      "new": ">\"$logf\" || true"
+    },
+    {
+      "name": "git log: merges' own changes not shown (no --cc)",
+      "old": "g log -p --cc -U0",
+      "new": "g log -p -U0"
+    },
+    {
+      "name": "git log: the repository's diff attributes apply",
+      "old": "--submodule=short \"${NODIFF[@]}\" --stdin",
+      "new": "--submodule=short --stdin"
+    },
+    {
+      "name": "a line over 20,000 bytes passes unchecked",
+      "old": "'length($0) > W { exit 1 }'",
+      "new": "'length($0) > W + 1000000 { exit 1 }'"
+    },
+    {
+      "name": "a line of exactly 20,000 bytes refused",
+      "old": "'length($0) > W { exit 1 }'",
+      "new": "'length($0) >= W { exit 1 }'"
+    },
+    {
+      "name": "a line over 20,000 bytes isn't a finding",
+      "old": "the scan can't take it whole\"; findings=1",
+      "new": "the scan can't take it whole\""
+    },
+    {
+      "name": "line scan: no empty line after each line",
+      "old": "lines() { LC_ALL=C awk '{ print; print \"\" }'; }",
+      "new": "lines() { LC_ALL=C awk '{ print }'; }"
+    },
+    {
+      "name": "added: removed lines kept",
+      "old": "    h { if (substr($0, 1, n) !~ /-/) print substr($0, n + 1); next }\n",
+      "new": "    h { print substr($0, n + 1); next }\n"
+    },
+    {
+      "name": "added: the prefix columns kept",
+      "old": "print substr($0, n + 1); next }",
+      "new": "print $0; next }"
+    },
+    {
+      "name": "blocks: removed lines kept",
+      "old": "    h { if (substr($0, 1, n) !~ /-/) keep(substr($0, n + 1)); next }\n",
+      "new": "    h { keep(substr($0, n + 1)); next }\n"
+    },
+    {
+      "name": "blocks: one column too many taken as the prefix",
+      "old": "    /^@@/ { h = 1; n = 0; while (substr($0, n + 1, 1) == \"@\") n++; n--; next }\n    h { if (substr($0, 1, n) !~ /-/) kee",
+      "new": "    /^@@/ { h = 1; n = 0; while (substr($0, n + 1, 1) == \"@\") n++; next }\n    h { if (substr($0, 1, n) !~ /-/) kee"
+    },
+    {
+      "name": "blocks: windows don't overlap",
+      "old": "t + length(L[i - 1]) + 1 <= W / 2",
+      "new": "t + length(L[i - 1]) + 1 <= 0"
+    },
+    {
+      "name": "blocks: no empty line after a window",
+      "old": "        print \"\"\n        if (e > m) break\n",
+      "new": "        if (e > m) break\n"
+    },
+    {
+      "name": "blocks: a file's lines run on into the next file's",
+      "old": "    /^diff / { flush(); h = 0; st = \"diff\"; next }\n",
+      "new": "    /^diff / { h = 0; st = \"diff\"; next }\n"
     }
   ]
 }

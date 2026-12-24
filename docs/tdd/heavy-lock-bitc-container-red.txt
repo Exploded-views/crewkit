@@ -19,7 +19,7 @@ FAILED (failures=3, skipped=2)
 
 # After the tests were made hermetic (a child process checks its parent; a fake home with or without
 # bitc.toml; BITC_* stripped from the outer environment), on both platforms, the only failures are the two
-# new-ruling tests (an absent host file refuses the hold), which this record's code change then turns green:
+# new tests (an absent host file refuses the hold), which this record's code change then turns green:
 FAIL: test_an_absent_config_refuses_the_hold_and_says_why
 FAIL: test_a_missing_config_refuses_the_hold_before_bitc_runs_and_says_why
 Ran 129 tests in 8.2s (macOS) / 127 in 3.5s (container)

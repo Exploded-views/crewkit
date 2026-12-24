@@ -1,4 +1,4 @@
-Record: tests/scrub-count.bats, three guard tests added for the evidence count (follow-up ck-f68 to issue 53).
+Record: tests/scrub-count.bats, three guard tests added for the evidence count.
 These pin behaviour that tools/scrub.sh already has, so none of them failed first; they were run against the
 unchanged tool and all three passed at once. They are guards, not RED tests:
 

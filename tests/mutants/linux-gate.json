@@ -463,7 +463,7 @@
     },
     {
       "name": "libexec/crewkit-* left out of the main shellcheck command",
-      "old": "mapfile -t libexec_sh < <(compgen -G \"libexec/crewkit-*\" || true)",
+      "old": "mapfile -t libexec_sh < <(grep -l \"^#!/usr/bin/env bash\" libexec/crewkit-* 2>/dev/null || true)",
       "new": "libexec_sh=()"
     },
     {
@@ -540,6 +540,11 @@
       "name": "bash32 check (d) dropped: memsync pinned",
       "old": "  b32 0 \"$tree\" bash ./install.sh --only memsync\n",
       "new": "  :\n"
+    },
+    {
+      "name": "bash32: the downgrade cases are not run",
+      "old": "  b32 0 \"$work/repo\" bash tools/downgrade-cases.sh 3.2\n",
+      "new": ""
     },
     {
       "name": "the bash32 step after the container",

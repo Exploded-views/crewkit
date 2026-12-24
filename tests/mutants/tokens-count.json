@@ -1,0 +1,111 @@
+{
+  "target": "libexec/ck/tokens.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_tokens"
+  ],
+  "mutants": [
+    {
+      "name": "a repeated message counts again",
+      "old": "if key is None or key not in keyed:",
+      "new": "if True:"
+    },
+    {
+      "name": "the first of a repeated message is kept",
+      "old": "elif total_of(counts) > total_of(records[keyed[key]][1]):",
+      "new": "elif False:"
+    },
+    {
+      "name": "cache read is added to the total",
+      "old": "return counts[\"input\"] + counts[\"cache_write\"] + counts[\"output\"]",
+      "new": "return counts[\"input\"] + counts[\"cache_write\"] + counts[\"output\"] + counts[\"cache_read\"]"
+    },
+    {
+      "name": "entries before the window count",
+      "old": "not since <= got[1] < until",
+      "new": "not got[1] < until"
+    },
+    {
+      "name": "entries after now count",
+      "old": "not since <= got[1] < until",
+      "new": "not since <= got[1]"
+    },
+    {
+      "name": "a time without a zone counts",
+      "old": "if when.tzinfo else None",
+      "new": "if True else None"
+    },
+    {
+      "name": "a time beyond the date range ends the count",
+      "old": "except (AttributeError, TypeError, ValueError, OverflowError):",
+      "new": "except (AttributeError, TypeError, ValueError):"
+    },
+    {
+      "name": "negative and non-integer counts pass",
+      "old": "value if type(value) is int and value > 0 else 0",
+      "new": "value if isinstance(value, int) else 0"
+    },
+    {
+      "name": "an old file is read for entries",
+      "old": "got = None if old else usage_of(entry)",
+      "new": "got = usage_of(entry)"
+    },
+    {
+      "name": "an old main file gives no title",
+      "old": "if old and (is_sub or not titles):",
+      "new": "if old:"
+    },
+    {
+      "name": "nested subagent files are missed",
+      "old": "\"*/*/subagents/**/*.jsonl\"",
+      "new": "\"*/*/subagents/*.jsonl\""
+    },
+    {
+      "name": "titles are matched by case",
+      "old": "name = name.lower()",
+      "new": "name = name"
+    },
+    {
+      "name": "a title prefix does not match",
+      "old": "name.startswith(p[:-1]) if p.endswith(\"*\") else name == p",
+      "new": "name == p"
+    },
+    {
+      "name": "excluded projects count",
+      "old": "return not (project in projects or ",
+      "new": "return not ("
+    },
+    {
+      "name": "excluded session ids count",
+      "old": "sid.startswith(tuple(prefixes))\n",
+      "new": "False\n"
+    },
+    {
+      "name": "the agent name is not used",
+      "old": "known.get(\"agent-name\") or ",
+      "new": ""
+    },
+    {
+      "name": "unreadable files are not reported",
+      "old": "        unreadable.add(path)\n\n\ndef usage_of",
+      "new": "        pass\n\n\ndef usage_of"
+    },
+    {
+      "name": "thousands round down",
+      "old": "(n + 500) // 1000",
+      "new": "n // 1000"
+    },
+    {
+      "name": "an empty usage counts as a turn",
+      "old": "or not usage or when is None",
+      "new": "or when is None"
+    },
+    {
+      "name": "a folder with no transcript is silent",
+      "old": "if not transcripts:",
+      "new": "if False:"
+    }
+  ]
+}

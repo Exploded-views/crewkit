@@ -1,0 +1,95 @@
+{
+  "target": "libexec/crewkit-node-up",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-node-up.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a failed render does not stop the verb [up: an UNPINNED image is 78 and docker is not called]",
+      "old": "&& printf x) || exit $?",
+      "new": "&& printf x) || :"
+    },
+    {
+      "name": "the final newline of the rendered text is lost [up: compose gets the rendered template on stdin, under the project crewkit-node]",
+      "old": "printf '%s' \"$stack\" |",
+      "new": "printf '%s' \"${stack%$'\\n'}\" |"
+    },
+    {
+      "name": "compose runs under another project name [up: compose gets the rendered template on stdin, under the project crewkit-node]",
+      "old": "| docker compose -p crewkit-node -f - up -d --remove-orphans >&2",
+      "new": "| docker compose -p node -f - up -d --remove-orphans >&2"
+    },
+    {
+      "name": "compose is not told to remove orphans [node up: the compose call removes orphans, so a service a later template drops does not keep running]",
+      "old": "-f - up -d --remove-orphans >&2 ||",
+      "new": "-f - up -d >&2 ||"
+    },
+    {
+      "name": "the dry-run line drops the flag [up --dry-run: prints the command and runs no docker]",
+      "old": "-f - up -d --remove-orphans\\n'",
+      "new": "-f - up -d\\n'"
+    },
+    {
+      "name": "compose output reaches stdout [up: compose gets the rendered template on stdin, under the project crewkit-node]",
+      "old": "up -d --remove-orphans >&2 ||",
+      "new": "up -d --remove-orphans ||"
+    },
+    {
+      "name": "a failing up is not reported [up: a failing docker compose up is 1 and nothing says started]",
+      "old": "|| ck_die 1 \"docker compose up failed; some containers may be running, and crewkit node down stops them\"",
+      "new": "|| :"
+    },
+    {
+      "name": "compose is not probed before it is used [up: docker without the compose command is 78 and nothing is started]",
+      "old": "docker compose version >/dev/null 2>&1 ||",
+      "new": "true ||"
+    },
+    {
+      "name": "the 78 message does not name the userspace way [up: no docker on PATH is 78 and names the userspace way]",
+      "old": "crewkit net join --mode userspace)\"",
+      "new": "crewkit net join)\""
+    },
+    {
+      "name": "a dry run goes on to run docker [up --dry-run: prints the command and runs no docker]",
+      "old": "if ((dry)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "--template is not handed to the render [up: compose gets the rendered template on stdin, under the project crewkit-node]",
+      "old": "files+=(--template \"$2\")",
+      "new": ":"
+    },
+    {
+      "name": "a repeated --dry-run is accepted [up: usage errors are 64 and run no docker]",
+      "old": "--dry-run) ((!dry)) || usage; dry=1 ;;",
+      "new": "--dry-run) dry=1 ;;"
+    },
+    {
+      "name": "an unknown argument is ignored [up: usage errors are 64 and run no docker]",
+      "old": "    *) usage ;;",
+      "new": "    *) : ;;"
+    },
+    {
+      "name": "compose runs from the home directory [up: compose runs from / with no COMPOSE_ variable]",
+      "old": "cd / || ck_die 1 \"cannot cd to /\"",
+      "new": ":"
+    },
+    {
+      "name": "COMPOSE_ variables reach compose [up: compose runs from / with no COMPOSE_ variable]",
+      "old": "unset \"$v\"",
+      "new": ":"
+    },
+    {
+      "name": "--pins is not handed to the render [up: compose gets the rendered template on stdin, under the project crewkit-node]",
+      "old": "files+=(--pins \"$2\")",
+      "new": ":"
+    },
+    {
+      "name": "node up does not name the join as the next step",
+      "old": "printf 'node up: next, with the owner'\"'\"'s key: crewkit net join",
+      "new": "printf '' 'node up: next, with the owner'\"'\"'s key: crewkit net join"
+    }
+  ]
+}

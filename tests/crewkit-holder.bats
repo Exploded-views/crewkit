@@ -9,8 +9,8 @@ load helpers
 load stub-reaper
 
 # Stub daemons of an earlier run that was killed (so its teardown never ran) are stopped here; see
-# tests/stub-reaper.bash. The registry outlives the run, and lives in the user's temp directory.
-STUB_REGISTRY="${TMPDIR:-/tmp}/crewkit-bats-stubs.$(id -u)"
+# tests/stub-reaper.bash. The registry outlives the run and its temp directory: a stable per-user file.
+STUB_REGISTRY=$(stub_registry_path)
 
 setup_file() {
   reap_stale_stubs "$STUB_REGISTRY"
@@ -318,7 +318,7 @@ teardown() {
   [ "$(wc -l < "$PSTUB/daemon.pids" | tr -d " ")" = 2 ]
   sleep 0.3
   local pid
-  while read -r pid; do ! kill -0 "$pid" 2>/dev/null; done < "$PSTUB/daemon.pids"
+  while read -r pid; do ! kill -0 "$pid" 2>/dev/null || false; done < "$PSTUB/daemon.pids"
 }
 
 @test "the status table is not echoed to the container log" {
@@ -437,7 +437,7 @@ STUB
   run -0 holder
   sleep 0.3
   local pid
-  while read -r pid; do ! kill -0 "$pid" 2>/dev/null; done < "$PSTUB/daemon.pids"
+  while read -r pid; do ! kill -0 "$pid" 2>/dev/null || false; done < "$PSTUB/daemon.pids"
 }
 
 @test "a clone with no upstream branch stops with a message, not a bare git error" {

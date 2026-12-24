@@ -1,23 +1,13 @@
 # pre-commit framework config (https://pre-commit.com). Install with: pre-commit install
 # Without the framework, run tools/install-hooks.sh instead; it installs the same check.
+# For merge commits too, also run `pre-commit install --hook-type pre-merge-commit`.
 repos:
   - repo: local
     hooks:
-      - id: scrub
-        name: scrub (secrets, personal data, private denylist; counts and file names only)
-        entry: tools/scrub.sh
+      - id: check-staged
+        name: scrub, skills lint and markdownlint on the staged content (tools/check-staged.sh)
+        entry: tools/check-staged.sh
         language: script
         pass_filenames: false
         always_run: true
-      - id: lint-skills
-        name: lint skills, manifests and evals
-        entry: python3 tools/lint-skills.py
-        language: system
-        pass_filenames: false
-        always_run: true
-      - id: lint-markdown
-        name: markdownlint (staged Markdown; needs npx)
-        entry: tools/lint-markdown.sh
-        language: script
-        pass_filenames: false
-        always_run: true
+        stages: [pre-commit, pre-merge-commit]

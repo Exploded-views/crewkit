@@ -1,0 +1,335 @@
+{
+  "target": "push-gate/retry-guard.py",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/retry_guard.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the near-match is dropped",
+      "old": "            return \"near\"\n",
+      "new": "            return None\n"
+    },
+    {
+      "name": "a script file's text is not read",
+      "old": "            text = fh.read(FILE_CAP)",
+      "new": "            text = b\"\""
+    },
+    {
+      "name": "the session match is dropped (one shared log, every record matches)",
+      "old": "    return os.path.join(log_dir(), safe_name(session) + \".jsonl\")\n\n\ndef of_session(rec, sid):\n    return rec.get(\"session_id\") == sid",
+      "new": "    return os.path.join(log_dir(), \"all.jsonl\")\n\n\ndef of_session(rec, sid):\n    return True"
+    },
+    {
+      "name": "every word after an interpreter is read as a file again (no narrowing)",
+      "old": "                if script:\n                    add(script)\n",
+      "new": "                if script:\n                    for w in c[idx + 1:]:\n                        add(w)\n"
+    },
+    {
+      "name": "a unit's length cap is dropped",
+      "old": "        if len(ufp) <= cap and (not need_head or uh == head):\n",
+      "new": "        if (not need_head or uh == head):\n"
+    },
+    {
+      "name": "an interpreter reading stdin is not checked against what is piped in",
+      "old": "                    for pc, pins in pipe[:k]:\n                        for w in pc + pins:\n                            add(w)\n",
+      "new": "                    pass\n"
+    },
+    {
+      "name": "every glob is expanded, wherever it points",
+      "old": "        if pattern_reaches(pat, d) or pattern_reaches(pat, real):\n            return True\n",
+      "new": "        if any(inside(os.path.abspath(m), d) for m in glob.glob(pat)[:5000]):\n            return True\n"
+    },
+    {
+      "name": "the near-match needs every word of the record",
+      "old": "CONTAIN_BAR = 0.8\n",
+      "new": "CONTAIN_BAR = 1.0\n"
+    },
+    {
+      "name": "a cd or comment is part of the only unit (whole text only)",
+      "old": "        self.units = units\n",
+      "new": "        units = [(\"\", frozenset(fingerprint(text)))]\n        self.units = units\n"
+    },
+    {
+      "name": "interpreter options are one shared set again (bash -e read as code given)",
+      "old": "                if ch in o[\"code\"]:\n",
+      "new": "                if ch in \"cmeEp\":\n"
+    },
+    {
+      "name": "a shell's -s (code from stdin) is not read",
+      "old": "                if ch in o[\"stdin\"]:\n                    return None\n",
+      "new": ""
+    },
+    {
+      "name": "a lone - (code from stdin) is read as the script word",
+      "old": "        if a == \"-\":\n            return None\n",
+      "new": ""
+    },
+    {
+      "name": "a variable in the script path is not expanded",
+      "old": "    p = os.path.expandvars(os.path.expanduser(word))\n",
+      "new": "    p = os.path.expanduser(word)\n"
+    },
+    {
+      "name": "a * matches a leading dot",
+      "old": "        if b.startswith(\".\") and not p.startswith(\".\"):\n            return False\n",
+      "new": ""
+    },
+    {
+      "name": "a component that differs is not checked",
+      "old": "        if not fnmatch.fnmatchcase(b, p):\n            return False\n",
+      "new": ""
+    },
+    {
+      "name": "a one- or two-word record near-matches like a long one",
+      "old": "    if len(fp) < 3:\n",
+      "new": "    if len(fp) < 1:\n"
+    },
+    {
+      "name": "a Write's line need not run the refused command",
+      "old": "        if near(tfp, th, cand, is_write and bool(th)):\n",
+      "new": "        if near(tfp, th, cand, False):\n"
+    },
+    {
+      "name": "the length cap is wider (twice the record, or six more)",
+      "old": "    cap = n + max(2, n // 2)\n",
+      "new": "    cap = max(2 * n, n + 6)\n"
+    },
+    {
+      "name": "a Write is cut into shell commands, not lines",
+      "old": "    out = [Candidate(text, tool == \"Bash\")]\n",
+      "new": "    out = [Candidate(text, True)]\n"
+    },
+    {
+      "name": "the refused command without its trivial commands is not held",
+      "old": "    for p in rec.get(\"parts\") or []:\n",
+      "new": "    for p in []:\n"
+    },
+    {
+      "name": "every unit is fingerprinted again for every record (no index)",
+      "old": "    counts = {}\n    for w in fp:\n        for k in cand.index.get(w, ()):\n            counts[k] = counts.get(k, 0) + 1\n",
+      "new": "    counts = {}\n    for k, (_, ufp) in enumerate(cand.units):\n        c = len(set(fingerprint(\" \".join(sorted(ufp)))) & fp)\n        if c:\n            counts[k] = c\n"
+    },
+    {
+      "name": "a long echo or printf counts as trivial (shell words, not words)",
+      "old": "(h in SHORT_TRIVIAL and len(fingerprint(\" \".join(c))) <= 3)",
+      "new": "(h in SHORT_TRIVIAL and len(c) <= 3)"
+    },
+    {
+      "name": "file route: classifier refusals get it too",
+      "old": "        if rec.get(\"hook\") != \"classifier\" and file_route(tool, tool_input, cwd, cands, hit, rec):\n",
+      "new": "        if file_route(tool, tool_input, cwd, cands, hit, rec):\n"
+    },
+    {
+      "name": "file route: never taken",
+      "old": "        if rec.get(\"hook\") != \"classifier\" and file_route(tool, tool_input, cwd, cands, hit, rec):\n",
+      "new": "        if False and file_route(tool, tool_input, cwd, cands, hit, rec):\n"
+    },
+    {
+      "name": "file route: after a refused Write or Edit too",
+      "old": "    if rec.get(\"tool\") != \"Bash\":\n        return False\n",
+      "new": ""
+    },
+    {
+      "name": "file route: the command's own text ignored",
+      "old": "    if tool == \"Bash\" and 0 in hit:\n        return False\n",
+      "new": ""
+    },
+    {
+      "name": "file route: a NotebookEdit gets it too",
+      "old": "    if tool not in (\"Bash\", \"Write\", \"Edit\"):\n        return False\n",
+      "new": ""
+    },
+    {
+      "name": "file route: one unchanged file is enough",
+      "old": "    return bool(hit) and all(route_ok(route_text(tool, tool_input, cwd, cands, k), refused) for k in hit)\n",
+      "new": "    return bool(hit) and any(route_ok(route_text(tool, tool_input, cwd, cands, k), refused) for k in hit)\n"
+    },
+    {
+      "name": "file route: words added allowed",
+      "old": "    return bool(hit) and all(route_ok(route_text(tool, tool_input, cwd, cands, k), refused) for k in hit)\n",
+      "new": "    return bool(hit)\n"
+    },
+    {
+      "name": "file route: every # line dropped",
+      "old": "    return line_words(rest if SHELL_SHEBANG.fullmatch(first) else text)\n",
+      "new": "    return [w for w in line_words(rest if SHELL_SHEBANG.fullmatch(first) else text) if not w[0].startswith(\"#\")]\n"
+    },
+    {
+      "name": "file route: the shebang counts as words",
+      "old": "    return line_words(rest if SHELL_SHEBANG.fullmatch(first) else text)\n",
+      "new": "    return line_words(text)\n"
+    },
+    {
+      "name": "file route: any shebang skipped",
+      "old": "    return line_words(rest if SHELL_SHEBANG.fullmatch(first) else text)\n",
+      "new": "    return line_words(rest if first.startswith(\"#!\") else text)\n"
+    },
+    {
+      "name": "file route: words compared in lower case",
+      "old": "    return line_words(rest if SHELL_SHEBANG.fullmatch(first) else text)\n",
+      "new": "    return [[w.lower() for w in x] for x in line_words(rest if SHELL_SHEBANG.fullmatch(first) else text)]\n"
+    },
+    {
+      "name": "file route: replace_all ignored",
+      "old": "    return text.replace(old, new, -1 if tool_input.get(\"replace_all\") is True else 1)\n",
+      "new": "    return text.replace(old, new, 1)\n"
+    },
+    {
+      "name": "file route: a run file not read whole keeps it",
+      "old": "    if any(c.cut for c in cands):\n        return False\n",
+      "new": ""
+    },
+    {
+      "name": "file route: a run file past 1 MiB counts as whole",
+      "old": "            c.cut = len(t) < len(full) or file_size(p) > FILE_CAP\n",
+      "new": "            c.cut = len(t) < len(full)\n"
+    },
+    {
+      "name": "file route: a run file cut by the budget counts as whole",
+      "old": "            c.cut = len(t) < len(full) or file_size(p) > FILE_CAP\n",
+      "new": "            c.cut = file_size(p) > FILE_CAP\n"
+    },
+    {
+      "name": "file route: run files left out by the budget are dropped",
+      "old": "                c = Candidate(\"\", True)\n                c.cut = True\n                out.append(c)\n                continue\n",
+      "new": "                break\n"
+    },
+    {
+      "name": "file route: an Edit of a file past 1 MiB is judged by its start",
+      "old": "    if len(raw) > FILE_CAP or old not in text:\n",
+      "new": "    if old not in text:\n"
+    },
+    {
+      "name": "file route: an Edit judged by its new text",
+      "old": "    if tool == \"Edit\" and k == 0:\n        return edited_text(tool_input, cwd)\n",
+      "new": ""
+    },
+    {
+      "name": "file route: an Edit of a missing file passes",
+      "old": "    except OSError:\n        return None\n    text = raw.decode",
+      "new": "    except OSError:\n        return \"\"\n    text = raw.decode"
+    },
+    {
+      "name": "file route: an Edit whose old text is not found is judged by its new text",
+      "old": "    if len(raw) > FILE_CAP or old not in text:\n        return None\n",
+      "new": "    if len(raw) > FILE_CAP or old not in text:\n        return new\n"
+    },
+    {
+      "name": "file route: an unknown file text passes",
+      "old": "    if text is None:\n        return False\n",
+      "new": "    if text is None:\n        return True\n"
+    },
+    {
+      "name": "file route: only the first matching text is checked",
+      "old": "                hit.append(k)\n",
+      "new": "                hit.append(k)\n                break\n"
+    },
+    {
+      "name": "file route: a relative shebang is plain",
+      "old": "r\"#!\\s*(?:/usr/bin/env\\s+|(?:/usr)?/bin/)(?:ba)?sh\\s*\"",
+      "new": "r\"#!\\s*(?:/usr/bin/env\\s+)?(?:(?:/usr)?/bin/)?(?:ba)?sh\\s*\""
+    },
+    {
+      "name": "file route: the order of the words ignored",
+      "old": "    return all(w in rest for w in words)\n",
+      "new": "    return all(w in refused for w in words)\n"
+    },
+    {
+      "name": "file route: the refused lines read as one",
+      "old": "    return all(any(in_order(words, r) for r in refused) for words in others)\n",
+      "new": "    return all(in_order(words, [w for r in refused for w in r]) for words in others)\n"
+    },
+    {
+      "name": "file route: one line in order is enough",
+      "old": "    return all(any(in_order(words, r) for r in refused) for words in others)\n",
+      "new": "    return not others or any(any(in_order(words, r) for r in refused) for words in others)\n"
+    },
+    {
+      "name": "file route: continued lines not joined",
+      "old": "CONTINUED.sub(r\"\\1\", text)",
+      "new": "text"
+    },
+    {
+      "name": "file route: other separators end a line too",
+      "old": "for line in text.split(\"\\n\"))",
+      "new": "for line in text.splitlines())"
+    },
+    {
+      "name": "file route: a record without lines passes",
+      "old": "    refused = [x for x in rec.get(\"lines\") or [] if isinstance(x, list) and all(isinstance(w, str) for w in x)]\n",
+      "new": "    if not rec.get(\"lines\"):\n        return True\n    refused = [x for x in rec.get(\"lines\") or [] if isinstance(x, list) and all(isinstance(w, str) for w in x)]\n"
+    },
+    {
+      "name": "file route: lines that are not word lists are read",
+      "old": "    refused = [x for x in rec.get(\"lines\") or [] if isinstance(x, list) and all(isinstance(w, str) for w in x)]\n",
+      "new": "    refused = rec.get(\"lines\") or []\n"
+    },
+    {
+      "name": "file route: only the first refused line counts",
+      "old": "    return all(any(in_order(words, r) for r in refused) for words in others)\n",
+      "new": "    return all(any(in_order(words, r) for r in refused[:1]) for words in others)\n"
+    },
+    {
+      "name": "file route: a continued word is split in two",
+      "old": "CONTINUED.sub(r\"\\1\", text)",
+      "new": "CONTINUED.sub(r\"\\1 \", text)"
+    },
+    {
+      "name": "file route: an escaped backslash continues the line",
+      "old": "CONTINUED.sub(r\"\\1\", text)",
+      "new": "text.replace(\"\\\\\\n\", \"\")"
+    },
+    {
+      "name": "file route: the order check has no bound",
+      "old": "    if len(others) * sum(len(r) + 2 for r in refused) > ORDER_CAP:\n        return False\n",
+      "new": ""
+    },
+    {
+      "name": "file route: unchanged lines count toward the bound",
+      "old": "set(map(tuple, route_lines(text))) - set(map(tuple, refused))\n",
+      "new": "set(map(tuple, route_lines(text)))\n"
+    },
+    {
+      "name": "no verdict: recorded like a refusal",
+      "old": "        if isinstance(reason, str) and NO_VERDICT_RE.fullmatch(reason):\n            return 0\n",
+      "new": ""
+    },
+    {
+      "name": "no verdict: a text that only starts like one counts",
+      "old": "NO_VERDICT_RE.fullmatch(reason)",
+      "new": "NO_VERDICT_RE.match(reason)"
+    },
+    {
+      "name": "no verdict: a text that quotes one counts",
+      "old": "NO_VERDICT_RE.fullmatch(reason)",
+      "new": "NO_VERDICT_RE.search(reason)"
+    },
+    {
+      "name": "no verdict: a reason that is not text breaks the hook",
+      "old": "isinstance(reason, str) and NO_VERDICT_RE",
+      "new": "NO_VERDICT_RE"
+    },
+    {
+      "name": "no verdict: a missing reason counts",
+      "old": "if isinstance(reason, str) and NO_VERDICT_RE.fullmatch(reason):",
+      "new": "if reason is None or isinstance(reason, str) and NO_VERDICT_RE.fullmatch(reason):"
+    },
+    {
+      "name": "no verdict: any ending of the first text counts",
+      "old": "(?: [-\\u2014] .*)?\"",
+      "new": ".*\""
+    },
+    {
+      "name": "no verdict: the first text's details are not allowed",
+      "old": "(?: [-\\u2014] .*)?\"",
+      "new": "\""
+    },
+    {
+      "name": "no verdict: the second text's longer form is not known",
+      "old": "(?: - blocking for safety)?\", re.S",
+      "new": "\", re.S"
+    }
+  ]
+}

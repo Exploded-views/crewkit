@@ -1,6 +1,6 @@
 # Getting started
 
-This walks through a first crew: one Orchestrator session and one worker on the same repo
+This walks through a first crew: one crew lead session and one worker on the same repo
 and host. It assumes you ran [install.sh](install.md), or at least installed the plugins.
 
 ## Inputs
@@ -54,16 +54,17 @@ The plugin's skills load on demand, but some rules must apply even when no skill
 plugins by hand, copy
 [rules/CLAUDE-fragment.md](../plugins/agent-practice/rules/CLAUDE-fragment.md) there yourself.
 
-## 3. Start the Orchestrator
+## 3. Start the crew lead
 
 Start a session in a durable directory (not `/tmp`), name it `$ORCHESTRATOR_NAME`,
-and tell it it is the Orchestrator. The `orchestrator` skill takes it from there: the
-decisions log, the state file, and how it starts and briefs other sessions.
+and tell it it is the crew lead, which the `orchestrator` skill calls by its older name, the
+Orchestrator. The skill takes it from there: the decisions log, the state file, and how it
+starts and briefs other sessions.
 
 ## 4. Start a worker
 
-Ask the Orchestrator to start one, or start one yourself with a short brief that names the
-Orchestrator. Workers report to it with `SendMessage`; the `cross-session-messaging` skill
+Ask the crew lead to start one, or start one yourself with a short brief that names the
+crew lead. Workers report to it with `SendMessage`; the `cross-session-messaging` skill
 covers what a relayed approval must quote and what no relay can approve.
 
 ## 5. Optional pieces

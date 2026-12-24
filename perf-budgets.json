@@ -35,7 +35,7 @@
     },
     "changes-hook-present-fast": {
       "p95_ms": 50,
-      "note": "memory-notices' changes-hook around a stub claude-memsync that returns at once; owner's target: every per-prompt hook under 200 ms, this wrapper well inside it"
+      "note": "memory-notices' changes-hook around a stub claude-memsync that returns at once; the target is every per-prompt hook under 200 ms, this wrapper well inside it"
     },
     "changes-hook-timeout": {
       "p95_ms": 800,
@@ -44,7 +44,7 @@
     },
     "crewkit-node-report": {
       "p95_ms": 200,
-      "note": "crewkit node report with the stub herdr, three agents and a node state. Budget is the owner's 200 ms hot-path target, not a fit to the measurement: measured p95 181.8 ms at load1 6.67 (2026-10-29), when four other scenarios also ran 1.2-2x over theirs"
+      "note": "crewkit node report with the stub herdr, three agents and a node state. Budget is the 200 ms hot-path target, not a fit to a measurement"
     },
     "crewkit-status-3-nodes": {
       "p95_ms": 1360,

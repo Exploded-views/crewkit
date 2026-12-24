@@ -10,6 +10,9 @@ It needs no admin rights and writes no org-managed settings.
   `crewkit` command needs bash 4.4 or newer first on your `PATH`: the cli step checks that and,
   if it isn't, fails (exit 1) naming `brew install bash` and links nothing.
 - Claude Code (`claude`) on your `PATH`.
+- A umask of 022 (or stricter) in your shell. `crewkit doctor` warns on a looser one, such as
+  0002, which makes new files group- or other-writable; to fix it, put `umask 022` in your shell profile
+  (`~/.profile`, `~/.bashrc` or `~/.zshrc`).
 - `bash`, `curl`, `tar` and `sha256sum` (or `shasum` on macOS).
 - For the crew-orchestrator landers only: bash 4.4 or later (stock macOS bash is 3.2, so on a
   Mac run `brew install bash`), plus `gh`, `git`, `jq` and `flock` (on a Mac, `brew install flock`).
@@ -67,15 +70,66 @@ To run one step, add `--only bitc`, `--only gitleaks`, `--only memsync`, `--only
 `crewkit_install --yes --only plugins`. The installer exits 0 when everything is done, 1
 when a step failed, and 3 when it paused for a human (see [exit-codes.md](exit-codes.md)).
 
+## No silent downgrade
+
+The bitc, gitleaks, claude-memsync, herdr and rtk steps replace a tool only after asking the
+installed one its version. They ask the binary at the path they would replace, never the one on
+`PATH`:
+
+| Tool | Path under `$HOME` | Command |
+|---|---|---|
+| bitc | `.local/bin/bitc` | `version --json` (with `"release":true`) |
+| gitleaks | `.local/share/crewkit/gitleaks/gitleaks` | `version` |
+| claude-memsync | `.local/bin/claude-memsync` | `version` |
+| herdr | `.local/bin/herdr` | `--version` |
+| rtk | `.local/bin/rtk` | `--version` |
+
+- Nothing there, or a version older than or equal to the pin (by semver precedence): the step
+  installs as usual, so a stale record is put right.
+- A version newer than the pin: the step fails (exit 1), naming both versions, and changes
+  nothing.
+- Something there that gives no version (a dangling link, a file that isn't executable, a failing
+  command, unexpected output, a bitc without `"release":true`, or no answer within 5 seconds, after
+  which the command is killed): the step fails the same way.
+- A directory at the path, or a link to one: the step fails with or without `--allow-downgrade`,
+  since the new file would land inside it. Move it away, then re-run.
+
+The check comes before that step's download. Steps run in order, so an earlier step may already
+have installed its tool when a later one is refused. A dry run makes it too, so it runs the installed tool's
+version command, and it exits 1 with the same message when the check fails. `--allow-downgrade`
+lets both cases through for the steps being run, printing what is replaced. It does not imply
+`--yes`, and `--yes` alone does not let either through.
+
+claude-memsync is checked only when its bootstrap would run (flags after `--`): without flags the
+step replaces nothing.
+
+**The time limit.** Only the command the installer started is killed, when it runs past the limit
+or when the installer itself is stopped. If the installed tool is a wrapper script, a process the
+script started can outlive it.
+
+**herdr.** The fork's binary prints only its base version today, so the step reads the installed
+version against one of two things. The base version is the pin's `HERDR_VERSION`, or else the tag
+without its pre-release part.
+
+- A version with a pre-release part (`0.9.5-ev.4`) is compared with the tag, as for any other
+  tool: a newer build is refused.
+- A bare version that equals the base, under a tag with a pre-release part: the build is unknown.
+  The step installs, and when the file differs from the download it says that the build number
+  cannot be compared, so it might go back a build. A dry run has no download, so it always says so.
+- A bare version that differs from the base is compared with the base: a newer one is refused.
+- Under a tag without a pre-release part, a version equal to the tag is simply equal.
+
+So a downgrade between two fork builds that both print the bare base is not seen.
+
 ## What it does
 
 1. **bitc.** Downloads `bitc_<version>_<os>_<arch>.tar.gz` and the release's `checksums.txt`,
    checks the archive's sha256 against the pin and that `checksums.txt` lists the same hash,
    then runs the new binary's `bitc version --json`: it must report the pinned version with
    `"release":true` before it replaces any existing `bitc` in `~/.local/bin`. On macOS, the pinned
-   bitc runs local pools only: any `[providers.*]` table is refused (exit 78) until a later
-   release adds remote providers there. bitc 0.1.0 also refused a pool with a memory floor on
-   macOS; the release notes since then don't say whether that changed.
+   bitc refuses the built-in remote providers (`ssh`, `runpod` and `sprites`, exit 78); only
+   exec plugin providers run there, behind `[host] experimental_remote = true`. A pool's
+   `memory` floor is also refused there (exit 78).
 2. **gitleaks,** for the [push gate](push-gate.md). Downloads
    `gitleaks_<version>_<os>_<x64|arm64>.tar.gz` and the release's
    `gitleaks_<version>_checksums.txt`, checks the archive's sha256 against the pin and that the
@@ -155,7 +209,7 @@ when a step failed, and 3 when it paused for a human (see [exit-codes.md](exit-c
    full run that would pause at claude-memsync ends at this failure (exit 1) instead, without
    the closing "paused" summary line.
 
-A tool whose pin file still says `TAG=TODO` is skipped. bitc is pinned at v0.1.4, gitleaks at
+A tool whose pin file still says `TAG=TODO` is skipped. bitc is pinned at v0.1.8, gitleaks at
 v8.30.1, herdr at v0.9.5-ev.3 (the Exploded-views fork), rtk at v1.1.0 and claude-memsync at v0.3.0-ev.1 (a pre-release of the fork its pin's URL names).
 
 ### What it refuses
@@ -169,6 +223,8 @@ v8.30.1, herdr at v0.9.5-ev.3 (the Exploded-views fork), rtk at v1.1.0 and claud
   your locale.
 - Archive members with absolute paths or `..` parts, and anything but plain files and
   directories (links, devices, FIFOs).
+- Replacing an installed tool that is newer than its pin, or gives no version, without
+  `--allow-downgrade` (see [No silent downgrade](#no-silent-downgrade)).
 - A claude-memsync release without `claude-memsync`, `claude-memmerge` and
   `scripts/bootstrap.sh` in its `claude-utils-<tag>-<os>-<arch>/` directory, or whose
   `claude-memsync version` isn't the pinned tag (its bootstrap never runs).
@@ -212,7 +268,7 @@ between.
 | Code | Meaning |
 |---|---|
 | 0 | Done, or the dry run printed its plan. |
-| 1 | A step failed. Nothing after it ran. A failing command never leaks its own exit code. |
+| 1 | A step failed. Nothing after it ran. A failing command never leaks its own exit code. A dry run exits 1 too when an installed tool is newer than its pin or gives no version (without `--allow-downgrade`), and when the cli step finds no bash 4.4. |
 | 64 | Usage error (the codes are shared by every crewkit script; see [exit-codes.md](exit-codes.md)). |
 | 3 | Paused: claude-memsync's bootstrap needs a human. Do what it says, then re-run. |
 | 130 | Interrupted (SIGINT). The work directory is removed first. |

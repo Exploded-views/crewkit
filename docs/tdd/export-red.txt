@@ -118,7 +118,7 @@ No mutant was equivalent. Two of the first-draft fixtures still survived (the NU
    test_a_denylist_line_may_use_posix_classes
    test_numbers_and_labels_in_test_data_and_placeholders_are_fine
    test_this_tool_describes_its_limits
-After the fix the suite passes, and the export of the tree exports cleanly. Rulings applied: crewkit is left off the public list (its number and its URLs are refused until public URLs are handled); the optional denylist is read from tools/scrub.sh's path and never printed; the dev SHAs and compressed binaries are accepted gaps (the tool's header).
+After the fix the suite passes, and the export of the tree exports cleanly. Applied: crewkit is left off the public list (its number and its URLs are refused until public URLs are handled); the optional denylist is read from tools/scrub.sh's path and never printed; the dev SHAs and compressed binaries are accepted gaps (the tool's header).
 
 2026-10-28, the re-review of the refs check (fix round 2). Findings: the suite was RED at the previous commit, because the made-up default denylist word was written whole in the tests file, so the export of this tree matched itself; a repo's home page and slug forms passed (a fragment, a query, .git, doubled slashes, the raw host, the ssh form, a bare owner/repo slug, a clone command); owner and repo were checked apart (another owner's repo of a public name passed); the test-data exemption for repo numbers was wide and matched at any depth; entities, backslashes, emphasis, tags and comments hid a name or a number; a hyphen before a number sheltered it. RED, the new tests (made-up repo names only) against the previous commit's tool, python3 -m unittest tests.test_export:
   5 of the 81 tests FAIL, 37 failures with their subtests (the other new tests guard against over-refusing and pass either way):
@@ -127,7 +127,7 @@ After the fix the suite passes, and the export of the tree exports cleanly. Ruli
    test_only_exact_owner_and_repo_pairs_are_public (6 subtests)
    test_every_prose_file_counts_as_history_except_test_data (3 subtests)
    test_numbers_and_labels_in_test_data_and_placeholders_are_fine
-After the fix the suite passes, and the export of the tree exports cleanly. Rulings applied: owner/repo pairs are exact (third-party, public and placeholder); the test-data exemption is the label "public:crewkit#N" in the top-level tests/ and evals/ only; the bare owner/repo slug is refused for the known owners unless the pair is public.
+After the fix the suite passes, and the export of the tree exports cleanly. Applied: owner/repo pairs are exact (third-party, public and placeholder); the test-data exemption is the label "public:crewkit#N" in the top-level tests/ and evals/ only; the bare owner/repo slug is refused for the known owners unless the pair is public.
 
 2026-10-28, round 3 of the refs check: the crewkit repo's own home and clone URL (an optional .git, then nothing) is the one allowed link to it, for the README's clone command; numbers and every other page under it stay refused. RED, the new test against the previous commit's tool, python3 -m unittest tests.test_export:
    1 FAIL: test_crewkits_own_home_and_clone_url_pass_and_nothing_under_it_does

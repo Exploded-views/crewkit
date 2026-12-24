@@ -352,3 +352,83 @@ u_escape_files() {
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "README: a crew is not bound to one host" {
+  run grep -F -e "bound to one host" -e "A crew is bound to a host" "$REPO/README.md"
+  [ "$status" -eq 1 ]
+}
+
+@test "README and banners: crewkit is not described as running on one host" {
+  run grep -F "on one host" "$REPO/docs/assets/crewkit-light.svg" "$REPO/docs/assets/crewkit-dark.svg"
+  [ "$status" -eq 1 ]
+  run bash -c "sed -n '1,16p' \"$REPO/README.md\" | grep -F 'on one host'"
+  [ "$status" -eq 1 ]
+}
+
+@test "README: today's cross-host transport is stated, and direct crew messaging is planned after v0.1.0" {
+  grep -F "after v0.1.0" "$REPO/README.md" | grep -qi "bridge"
+}
+
+@test "README: the cross-host bus route for hands is marked planned" {
+  grep -qF "Planned: a crew lead will reach its hands on other hosts over the bus" "$REPO/README.md"
+}
+
+@test "README: a tailnet is named as the planned cross-host transport" {
+  grep -i "tailnet" "$REPO/README.md" | grep -qi "planned"
+}
+
+@test "docs: Remote Control is not named as a cross-host route" {
+  run bash -c 'for f in "$1"/README.md "$1"/roles/*/kind.md "$1"/docs/*.md; do grep -F "Remote Control" "$f" | grep -F "host" && exit 1; done; exit 0' _ "$REPO"
+  [ "$status" -eq 0 ]
+}
+
+@test "docs: no plugin README describes crewkit as running on one host" {
+  run grep -F "on one host, with one" "$REPO"/plugins/*/README.md
+  [ "$status" -eq 1 ]
+}
+
+@test "README: crew leads also work with the owner directly, besides mission control" {
+  grep -i "crew leads" "$REPO/README.md" | grep -qi "owner directly"
+  grep -qE '^[[:space:]]*owner[[:space:]].*-->[[:space:]]*devlead' "$REPO/README.md"
+}
+
+@test "README: the today/after-v0.1.0 transport framing appears once" {
+  [ "$(grep -iF "today" "$REPO/README.md" | grep -ci "bridge")" -eq 1 ]
+}
+
+@test "docs: no shared bus is named" {
+  run grep -F -i "shared bus" "$REPO/README.md" "$REPO"/docs/*.md
+  [ "$status" -eq 1 ]
+}
+
+@test "README: client isolation is per host" {
+  grep -qF "runs no other client's work" "$REPO/README.md"
+}
+
+@test "README: the resource pool is per host and the lead, gates and approvals are per crew" {
+  grep -i "per host" "$REPO/README.md" | grep -qi "pool"
+  grep -i "per crew" "$REPO/README.md" | grep -qi "gates"
+}
+
+@test "docs: no public file says hire orchestrators" {
+  run git -C "$REPO" grep -i -F -e "hire orchestrators" -- . ':!docs/tdd' ':!tests'
+  [ "$status" -eq 1 ]
+}
+
+@test "README: the glossary says orchestrator is the older name for the crew lead" {
+  grep -F "| **Crew lead** |" "$REPO/README.md" | grep -qi "older name"
+}
+
+@test "README: mission control hires crews and a crew lead hires hands" {
+  grep -i "mission control" "$REPO/README.md" | grep -qi "hires crews"
+  grep -i "crew lead" "$REPO/README.md" | grep -qi "hires hands"
+}
+
+@test "roles/hub: the hub hires crew leads" {
+  grep -qF "hire crew leads" "$REPO/roles/hub/kind.md"
+}
+
+@test "README: crewkit is framed as a meta harness, and the glossary defines it" {
+  grep -qF "| **Meta harness** |" "$REPO/README.md"
+  sed -n '1,20p' "$REPO/README.md" | grep -qi "meta harness"
+}

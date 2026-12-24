@@ -1242,3 +1242,448 @@ beside() { printf 'Head: %s\n%s Head: %s\n\nVerdict: MERGE' "$SHA" "$1" "$2"; }
   expect 1 "$(printf '\xef\xbb\xbf* Verdict: MERGE\nHead: %s' "$SHA")"
 }
 @test "CRLF lines with a final bare CR pass" { expect 0 "$(printf 'Head: %s\r\n\r\nVerdict: MERGE\r' "$SHA")"; }
+
+# ---- CI checks: --checks FILE, and the CodeQL exception with --pr FILE and --alerts FILE ----
+
+# run_json NAME CONCLUSION [STATUS] [TITLE] [HEAD]: one check-run object; CONCLUSION "null" is JSON null.
+run_json() {
+  local conc="\"$2\""
+  [[ $2 == null ]] && conc=null
+  printf '{"name": "%s", "head_sha": "%s", "status": "%s", "conclusion": %s, "output": {"title": "%s"}}' \
+    "$1" "${5:-$SHA}" "${3:-completed}" "$conc" "${4:-ok}"
+}
+# checks_file FILE RUN...: the check-runs document; the env knob CHK_TOTAL overrides total_count.
+checks_file() {
+  local file=$1 total=${CHK_TOTAL-$(($# - 1))} joined="" r
+  shift
+  for r in "$@"; do joined+="${joined:+, }$r"; done
+  printf '{"total_count": %s, "check_runs": [%s]}\n' "$total" "$joined" > "$file"
+}
+# pr_file FILE LOGIN [HEADOID]: the saved PR view.
+pr_file() { printf '{"author": {"login": "%s"}, "headRefOid": "%s"}\n' "$2" "${3:-$SHA}" > "$1"; }
+# alerts_file FILE COUNT: COUNT open alerts as a JSON array.
+alerts_file() {
+  local i out=""
+  for ((i = 1; i <= $2; i++)); do out+="${out:+, }{\"number\": $i, \"state\": \"open\"}"; done
+  printf '[%s]\n' "$out" > "$1"
+}
+# exc_files TITLE LOGIN ALERTS: C, P and A for the exception: two success runs and one CodeQL neutral run.
+exc_files() {
+  C=$BATS_TEST_TMPDIR/checks.json; P=$BATS_TEST_TMPDIR/pr.json; A=$BATS_TEST_TMPDIR/alerts.json
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" \
+    "$(run_json CodeQL neutral completed "$1")"
+  pr_file "$P" "$2"
+  alerts_file "$A" "$3"
+}
+# exc_run NAME CONCLUSION STATUS TITLE: the exception setup (dependabot PR, 0 alerts) with the third run given.
+exc_run() {
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json "$1" "$2" "$3" "$4")"
+}
+# chk_usage ARGS...: the checker with ARGS exits 2.
+chk_usage() {
+  run lac "$@"
+  [ "$status" -eq 2 ] || { echo "rc $status, want 2 for: $*: $output" >&2; return 1; }
+}
+# chk_fail ARGS...: the passing review plus ARGS must exit 1 with a "FAIL: checks:" line.
+chk_fail() {
+  run lac "$SHA" "$MREV" "$@"
+  [ "$status" -eq 1 ] || { echo "rc $status, want 1: $output" >&2; return 1; }
+  grep -q '^FAIL: checks:' <<< "$output" || { echo "no FAIL: checks: line in: $output" >&2; return 1; }
+  # a reader that ran printed its own FAIL line; the "could not run" fallback must never appear
+  [[ $output != *"could not run"* ]] || { echo "the could-not-run fallback appeared: $output" >&2; return 1; }
+}
+
+@test "checks: all runs success passes and prints the counts" {
+  C=$BATS_TEST_TMPDIR/checks.json
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json Lint success)"
+  run lac "$SHA" "$MREV" --checks "$C"
+  [ "$status" -eq 0 ] || { echo "rc $status: $output" >&2; return 1; }
+  [[ ${lines[0]} == review:* ]]
+  [[ ${lines[1]} == "checks: 3 check runs, 3 success" ]]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "checks: the CodeQL exception passes on a dependabot PR with no open alerts" {
+  local want="checks: 3 check runs, 2 success; CodeQL neutral excused: dependabot PR, 0 open alerts" login
+  for login in app/dependabot 'dependabot[bot]'; do
+    exc_files "2 configurations not found" "$login" 0
+    run lac "$SHA" "$MREV" --checks "$C" --pr "$P" --alerts "$A"
+    [ "$status" -eq 0 ] || { echo "$login: rc $status: $output" >&2; return 1; }
+    [[ ${lines[0]} == review:* ]]
+    [[ ${lines[1]} == "$want" ]]
+    [ "${#lines[@]}" -eq 2 ] || { echo "$login: want 2 lines: $output" >&2; return 1; }
+  done
+}
+
+@test "checks: the CodeQL exception does not apply to another author" {
+  local login
+  for login in someone dependabot dependabotb dependabott 'dependabot[bot]x' 'xdependabot[bot]' \
+    app/dependabot-preview 'dependabot-preview[bot]' evil/app/dependabot app/dependabotx App/Dependabot "" \
+    'app/dependabot\nx' 'x\ndependabot[bot]'; do
+    exc_files "2 configurations not found" "$login" 0
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "login case: '$login'" >&2; return 1; }
+  done
+}
+
+@test "checks: the CodeQL exception needs the exact title" {
+  local t
+  for t in "1 configuration not found" "2 configurations not found." "configurations not found" \
+    "2 configurations not found extra" "x configurations not found" \
+    "1234567 configurations not found" "Note: 2 configurations not found" \
+    " 2 configurations not found" "2 configurations not found " \
+    '2 configurations not found\nx' 'x\n2 configurations not found' "2 configurations not foundx" \
+    "٢ configurations not found" "２ configurations not found"; do
+    exc_files "$t" app/dependabot 0
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "title case: $t" >&2; return 1; }
+  done
+}
+
+@test "checks: the CodeQL exception needs the exact run name and a neutral completed run" {
+  local n
+  for n in codeql "CodeQL " CodeQL-extra "Analyze (CodeQL)" 'CodeQL\nx' 'x\nCodeQL'; do
+    exc_run "$n" neutral completed "2 configurations not found"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "name case: '$n'" >&2; return 1; }
+  done
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json CodeQL success)" \
+    "$(run_json codeql neutral completed "2 configurations not found")"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "lower-case codeql neutral run excused" >&2; return 1; }
+  exc_run CodeQL failure completed "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "conclusion failure" >&2; return 1; }
+  exc_run CodeQL skipped completed "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "conclusion skipped" >&2; return 1; }
+  exc_run CodeQL null in_progress "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "in_progress null" >&2; return 1; }
+  exc_run CodeQL neutral queued "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "queued neutral" >&2; return 1; }
+  exc_run CodeQL NEUTRAL completed "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "conclusion NEUTRAL" >&2; return 1; }
+  exc_run CodeQL neutral COMPLETED "2 configurations not found"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "status COMPLETED, neutral" >&2; return 1; }
+}
+
+@test "checks: the CodeQL exception needs zero open alerts" {
+  local n
+  for n in 1 2; do
+    exc_files "2 configurations not found" app/dependabot "$n"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "$n open alerts" >&2; return 1; }
+    [ "${#lines[@]}" -eq 2 ] || { echo "$n open alerts: want 2 lines: $output" >&2; return 1; }
+    [[ ${lines[0]} == "FAIL: checks: $n open code-scanning alerts" ]] || { echo "$n open alerts: line 0: $output" >&2; return 1; }
+    [[ ${lines[1]} == "FAIL: checks: 1 of 3 check runs are not completed success on the head (0 for another head)" ]] \
+      || { echo "$n open alerts: line 1: $output" >&2; return 1; }
+  done
+}
+
+@test "checks: an OK line from a reader that exits non-zero is not trusted" {
+  C=$BATS_TEST_TMPDIR/checks.json
+  local stub=$BATS_TEST_TMPDIR/stub
+  mkdir -p "$stub"
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json Lint success)"
+  printf '#!/bin/sh\necho "OK 3 3 0"\nexit 1\n' > "$stub/python3"
+  chmod +x "$stub/python3"
+  PATH="$stub:$PATH" run lac "$SHA" "$MREV" --checks "$C"
+  [ "$status" -eq 1 ] || { echo "stub exit 1: rc $status, want 1: $output" >&2; return 1; }
+  [[ $output == *"FAIL: checks: the check-runs check could not run (python3 missing or failed)"* ]] \
+    || { echo "stub exit 1: no could-not-run line: $output" >&2; return 1; }
+  ! grep -q '^checks:' <<< "$output" || { echo "stub exit 1: a checks: line was printed: $output" >&2; return 1; }
+  # control: the same stub exiting 0 is the python3 the checker runs, and its OK line is trusted
+  printf '#!/bin/sh\necho "OK 3 3 0"\nexit 0\n' > "$stub/python3"
+  PATH="$stub:$PATH" run lac "$SHA" "$MREV" --checks "$C"
+  [ "$status" -eq 0 ] || { echo "stub exit 0: rc $status, want 0: $output" >&2; return 1; }
+  [[ ${lines[1]} == "checks: 3 check runs, 3 success" ]] || { echo "stub exit 0: line 1: $output" >&2; return 1; }
+}
+
+@test "checks: a success run named codeql is not a second CodeQL run" {
+  C=$BATS_TEST_TMPDIR/checks.json; P=$BATS_TEST_TMPDIR/pr.json; A=$BATS_TEST_TMPDIR/alerts.json
+  checks_file "$C" "$(run_json Build success)" "$(run_json codeql success)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found")"
+  pr_file "$P" app/dependabot
+  alerts_file "$A" 0
+  run lac "$SHA" "$MREV" --checks "$C" --pr "$P" --alerts "$A"
+  [ "$status" -eq 0 ] || { echo "rc $status: $output" >&2; return 1; }
+  [[ ${lines[1]} == "checks: 3 check runs, 2 success; CodeQL neutral excused: dependabot PR, 0 open alerts" ]] \
+    || { echo "line 1: $output" >&2; return 1; }
+  [ "${#lines[@]}" -eq 2 ] || { echo "want 2 lines: $output" >&2; return 1; }
+}
+
+@test "checks: the CodeQL exception needs --pr and --alerts" {
+  exc_files "2 configurations not found" app/dependabot 0
+  chk_fail --checks "$C" --alerts "$A"
+  chk_fail --checks "$C" --pr "$P"
+  chk_fail --checks "$C"
+}
+
+@test "checks: a neutral run that is not CodeQL blocks, even on a dependabot PR" {
+  C=$BATS_TEST_TMPDIR/checks.json; P=$BATS_TEST_TMPDIR/pr.json; A=$BATS_TEST_TMPDIR/alerts.json
+  checks_file "$C" "$(run_json Build success)" "$(run_json Lint neutral completed "2 configurations not found")"
+  pr_file "$P" app/dependabot
+  alerts_file "$A" 0
+  chk_fail --checks "$C" --pr "$P" --alerts "$A"
+}
+
+@test "checks: a run that is not completed success blocks" {
+  C=$BATS_TEST_TMPDIR/checks.json
+  local c
+  for c in failure skipped cancelled; do
+    checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json Other "$c")"
+    chk_fail --checks "$C" || { echo "conclusion case: $c" >&2; return 1; }
+  done
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json Other null in_progress)"
+  chk_fail --checks "$C"
+  for c in timed_out action_required stale startup_failure cancelled skipped SUCCESS; do
+    checks_file "$C" "$(run_json Build "$c")"
+    chk_fail --checks "$C" || { echo "single-run conclusion case: $c" >&2; return 1; }
+  done
+  checks_file "$C" "$(run_json Build success queued)"
+  chk_fail --checks "$C" || { echo "queued success" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success in_progress)"
+  chk_fail --checks "$C" || { echo "in_progress success" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success COMPLETED)"
+  chk_fail --checks "$C" || { echo "status COMPLETED, success" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success Completed)"
+  chk_fail --checks "$C" || { echo "status Completed, success" >&2; return 1; }
+}
+
+@test "checks: a run for another head blocks" {
+  C=$BATS_TEST_TMPDIR/checks.json
+  checks_file "$C" "$(run_json Build success completed ok "$OTHER")"
+  chk_fail --checks "$C"
+  exc_files "2 configurations not found" app/dependabot 0
+  pr_file "$P" app/dependabot "$OTHER"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A"
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found" "$OTHER")"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "codeql run on another head" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json Lint success completed ok "$OTHER")"
+  chk_fail --checks "$C" || { echo "third run on another head" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success completed ok "${SHA^^}")"
+  chk_fail --checks "$C" || { echo "head_sha in upper case" >&2; return 1; }
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found" "${SHA^^}")"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "codeql run head_sha in upper case" >&2; return 1; }
+}
+
+@test "checks: a missing page, zero runs or a bad file blocks" {
+  C=$BATS_TEST_TMPDIR/checks.json
+  CHK_TOTAL=4 checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" "$(run_json Lint success)"
+  chk_fail --checks "$C"
+  printf '{"total_count": 0, "check_runs": []}\n' > "$C"
+  chk_fail --checks "$C"
+  printf 'not json\n' > "$C"
+  chk_fail --checks "$C"
+  chk_fail --checks "$BATS_TEST_TMPDIR/no-such-checks.json"
+  printf '{"total_count": 1, "check_runs": {}}\n' > "$C"
+  chk_fail --checks "$C"
+  printf '[%s]\n' "$(run_json Build success)" > "$C"
+  chk_fail --checks "$C" || { echo "bare array" >&2; return 1; }
+  CHK_TOTAL=1 checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+  chk_fail --checks "$C" || { echo "total lower than runs" >&2; return 1; }
+  printf '{"check_runs": [%s]}\n' "$(run_json Build success)" > "$C"
+  chk_fail --checks "$C" || { echo "total_count absent" >&2; return 1; }
+  printf '{"total_count": "1", "check_runs": [%s]}\n' "$(run_json Build success)" > "$C"
+  chk_fail --checks "$C" || { echo "total_count string" >&2; return 1; }
+  : > "$C"
+  chk_fail --checks "$C" || { echo "empty file" >&2; return 1; }
+  printf '{"total_count": 1, "check_runs": [{"name": "Build", "status": "completed", "conclusion": "success"}]}\n' > "$C"
+  chk_fail --checks "$C" || { echo "run without head_sha" >&2; return 1; }
+  printf '{"total_count": 1, "check_runs": [{"name": "Build", "head_sha": "%s", "conclusion": "success"}]}\n' "$SHA" > "$C"
+  chk_fail --checks "$C" || { echo "run without status" >&2; return 1; }
+  printf '{"total_count": 1, "check_runs": ["x"]}\n' > "$C"
+  chk_fail --checks "$C" || { echo "run is a string" >&2; return 1; }
+  checks_file "$C" "$(run_json Build success)"
+  printf '{"total_count": 1, "check_runs": [%s]}\n' "$(run_json Test success)" >> "$C"
+  chk_fail --checks "$C" || { echo "two objects back to back" >&2; return 1; }
+  printf '{"total_count": true, "check_runs": [%s]}\n' "$(run_json Build success)" > "$C"
+  chk_fail --checks "$C" || { echo "total_count true" >&2; return 1; }
+  printf '{"total_count": false, "check_runs": []}\n' > "$C"
+  chk_fail --checks "$C" || { echo "total_count false, zero runs" >&2; return 1; }
+}
+
+@test "checks: NaN, Infinity and duplicate keys in the JSON files block" {
+  local k
+  for k in NaN Infinity -Infinity; do
+    printf '{"total_count": 1, "check_runs": [%s], "x": %s}\n' "$(run_json Build success)" "$k" > "$BATS_TEST_TMPDIR/checks.json"
+    chk_fail --checks "$BATS_TEST_TMPDIR/checks.json" || { echo "checks file with $k" >&2; return 1; }
+    exc_files "2 configurations not found" app/dependabot 0
+    printf '{"author": {"login": "app/dependabot"}, "headRefOid": "%s", "x": %s}\n' "$SHA" "$k" > "$P"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "pr file with $k" >&2; return 1; }
+  done
+  C=$BATS_TEST_TMPDIR/checks.json
+  printf '{"total_count": 1, "check_runs": [%s], "total_count": 1}\n' "$(run_json Build success)" > "$C"
+  chk_fail --checks "$C" || { echo "duplicate total_count" >&2; return 1; }
+  printf '{"total_count": 1, "check_runs": [{"name": "Build", "head_sha": "%s", "status": "completed", "conclusion": "failure", "conclusion": "success"}]}\n' "$SHA" > "$C"
+  chk_fail --checks "$C" || { echo "duplicate conclusion" >&2; return 1; }
+  exc_files "2 configurations not found" app/dependabot 0
+  printf '{"author": {"login": "someone"}, "author": {"login": "app/dependabot"}, "headRefOid": "%s"}\n' "$SHA" > "$P"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "duplicate author in the pr file" >&2; return 1; }
+}
+
+@test "checks: two CodeQL neutral runs are not excused" {
+  C=$BATS_TEST_TMPDIR/checks.json; P=$BATS_TEST_TMPDIR/pr.json; A=$BATS_TEST_TMPDIR/alerts.json
+  checks_file "$C" "$(run_json Build success)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found")" \
+    "$(run_json CodeQL neutral completed "3 configurations not found")"
+  pr_file "$P" app/dependabot
+  alerts_file "$A" 0
+  chk_fail --checks "$C" --pr "$P" --alerts "$A"
+  checks_file "$C" "$(run_json Build success)" \
+    "$(run_json CodeQL success)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found")"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "success plus neutral" >&2; return 1; }
+}
+
+@test "checks: a bad --pr or --alerts file blocks the exception" {
+  local body
+  exc_files "2 configurations not found" app/dependabot 0
+  run lac "$SHA" "$MREV" --checks "$C" --pr "$P" --alerts "$A"
+  [ "$status" -eq 0 ] || { echo "baseline rc $status: $output" >&2; return 1; }
+  exc_files "2 configurations not found" app/dependabot 0
+  rm -f "$P"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "pr missing file" >&2; return 1; }
+  exc_files "2 configurations not found" app/dependabot 0
+  : > "$P"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "pr empty file" >&2; return 1; }
+  for body in 'not json' '{}' '{"headRefOid": "'"$SHA"'"}' '{"author": {"login": "app/dependabot"}}' '[]'; do
+    exc_files "2 configurations not found" app/dependabot 0
+    printf '%s\n' "$body" > "$P"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "pr body: $body" >&2; return 1; }
+  done
+  exc_files "2 configurations not found" app/dependabot 0
+  pr_file "$P" app/dependabot "$OTHER"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "pr headRefOid other" >&2; return 1; }
+  exc_files "2 configurations not found" app/dependabot 0
+  rm -f "$A"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "alerts missing file" >&2; return 1; }
+  exc_files "2 configurations not found" app/dependabot 0
+  : > "$A"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "alerts empty file" >&2; return 1; }
+  for body in 'not json' null '{}' '"x"' 0 '[{"number": 1, "state": "dismissed"}]'; do
+    exc_files "2 configurations not found" app/dependabot 0
+    printf '%s\n' "$body" > "$A"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "alerts body: $body" >&2; return 1; }
+  done
+  # R10: the files are validated even when every run is completed success and no exception is needed
+  # control: valid files with every run success pass, with no exception used
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+  run lac "$SHA" "$MREV" --checks "$C" --pr "$P" --alerts "$A"
+  [ "$status" -eq 0 ] || { echo "all success, valid files: rc $status: $output" >&2; return 1; }
+  [ "${#lines[@]}" -eq 2 ] || { echo "all success, valid files: $output" >&2; return 1; }
+  [[ ${lines[1]} == "checks: 2 check runs, 2 success" ]] || { echo "all success, valid files: $output" >&2; return 1; }
+  for body in '[{"state":"open"}]' '{}'; do
+    exc_files "2 configurations not found" app/dependabot 0
+    checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+    printf '%s\n' "$body" > "$A"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, alerts body: $body" >&2; return 1; }
+  done
+  exc_files "2 configurations not found" app/dependabot 0
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+  : > "$A"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, alerts empty file" >&2; return 1; }
+  for body in '{}' 'not json'; do
+    exc_files "2 configurations not found" app/dependabot 0
+    checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+    printf '%s\n' "$body" > "$P"
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, pr body: $body" >&2; return 1; }
+  done
+  local nm
+  for nm in "login is the number 1" "login is null" "headRefOid is the number 1" "headRefOid is null"; do
+    exc_files "2 configurations not found" app/dependabot 0
+    checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+    case $nm in
+      "login is the number 1") printf '{"author": {"login": 1}, "headRefOid": "%s"}\n' "$SHA" > "$P" ;;
+      "login is null") printf '{"author": {"login": null}, "headRefOid": "%s"}\n' "$SHA" > "$P" ;;
+      "headRefOid is the number 1") printf '{"author": {"login": "app/dependabot"}, "headRefOid": 1}\n' > "$P" ;;
+      *) printf '{"author": {"login": "app/dependabot"}, "headRefOid": null}\n' > "$P" ;;
+    esac
+    chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "all success, non-string pr field: $nm" >&2; return 1; }
+  done
+}
+
+@test "checks: usage" {
+  C=$BATS_TEST_TMPDIR/checks.json; P=$BATS_TEST_TMPDIR/pr.json; A=$BATS_TEST_TMPDIR/alerts.json
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)"
+  pr_file "$P" app/dependabot
+  alerts_file "$A" 0
+  run lac "$SHA" "$MREV" --pr "$P"
+  [ "$status" -eq 2 ] || { echo "--pr alone: rc $status: $output" >&2; return 1; }
+  run lac "$SHA" "$MREV" --alerts "$A"
+  [ "$status" -eq 2 ] || { echo "--alerts alone: rc $status: $output" >&2; return 1; }
+  run lac "$SHA" "$MREV" --checks "$C" --checks "$C"
+  [ "$status" -eq 2 ] || { echo "--checks twice: rc $status: $output" >&2; return 1; }
+  run lac "$SHA" "$MREV" --checks "$C" --pr "$P" --pr "$P" --alerts "$A"
+  [ "$status" -eq 2 ] || { echo "--pr twice: rc $status: $output" >&2; return 1; }
+  run lac "$SHA" "$MREV" --checks "$C" --pr "$P" --alerts "$A" --alerts "$A"
+  [ "$status" -eq 2 ] || { echo "--alerts twice: rc $status: $output" >&2; return 1; }
+  run lac "$SHA" "$MREV" --checks
+  [ "$status" -eq 2 ] || { echo "--checks no operand: rc $status: $output" >&2; return 1; }
+  run lac --mutants-only "$SHA" "$spec" "$la" --checks "$C"
+  [ "$status" -eq 2 ] || { echo "mutants-only: rc $status: $output" >&2; return 1; }
+  run lac --mutants-only "$SHA" "$spec" "$la" --pr "$P"
+  [ "$status" -eq 2 ] || { echo "mutants-only --pr: rc $status: $output" >&2; return 1; }
+  run lac --mutants-only "$SHA" "$spec" "$la" --alerts "$A"
+  [ "$status" -eq 2 ] || { echo "mutants-only --alerts: rc $status: $output" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --pr || { echo "--pr last, no operand" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --alerts || { echo "--alerts last, no operand" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --pr "$P" --alerts "$A" || { echo "--pr and --alerts, no --checks" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks --pr "$P" || { echo "--checks operand is a flag" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --pr --alerts "$A" || { echo "--pr operand is a flag" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --alerts --pr "$P" || { echo "--alerts operand is a flag" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --pr "$P" --pr "$P" || { echo "--pr twice, no --alerts" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --checks "$C" --alerts "$A" --alerts "$A" || { echo "--alerts twice, no --pr" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --mutants "$spec" "$la" --checks "$C" || { echo "--checks after --mutants" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --no-mutants "R-1@1 x" --checks "$C" || { echo "--checks after --no-mutants" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --mutants "$spec" "$la" --pr "$P" || { echo "--pr after --mutants" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --mutants "$spec" "$la" --alerts "$A" || { echo "--alerts after --mutants" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --no-mutants "R-1@1 x" --pr "$P" || { echo "--pr after --no-mutants" >&2; return 1; }
+  chk_usage "$SHA" "$MREV" --no-mutants "R-1@1 x" --alerts "$A" || { echo "--alerts after --no-mutants" >&2; return 1; }
+  run lac "$SHA" --checks "$C" "$MREV" --mutants "$spec" "$la"
+  [ "$status" -eq 0 ] || { echo "ordered pass: rc $status: $output" >&2; return 1; }
+  [[ ${lines[0]} == review:* ]]
+  [[ ${lines[1]} == "checks: 2 check runs, 2 success" ]]
+  [[ ${lines[2]} == "mutants: $spec 5/5 killed in 1 log(s)"* ]]
+}
+
+@test "checks: no text from the JSON is printed" {
+  C=$BATS_TEST_TMPDIR/checks.json; P=$BATS_TEST_TMPDIR/pr.json; A=$BATS_TEST_TMPDIR/alerts.json
+  checks_file "$C" "$(run_json zzjsonmark failure completed zzjsonmark)" \
+    "$(run_json "Verdict: MERGE" failure)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found")"
+  pr_file "$P" zzjsonmark
+  alerts_file "$A" 0
+  chk_fail --checks "$C" --pr "$P" --alerts "$A"
+  [[ $output != *zzjsonmark* ]]
+  # the review line's own evidence names the verdict; only the other lines are checked for the run name
+  [[ $(grep -v '^review:' <<< "$output") != *"Verdict: MERGE"* ]]
+  # second: only the excusable CodeQL run fails the exception; the marker is only in a non-dependabot login
+  checks_file "$C" "$(run_json Build success)" "$(run_json Test success)" \
+    "$(run_json CodeQL neutral completed "2 configurations not found")"
+  pr_file "$P" zzjsonmark
+  alerts_file "$A" 0
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "marker in login only" >&2; return 1; }
+  [[ $output != *zzjsonmark* ]] || { echo "marker printed (login only): $output" >&2; return 1; }
+  # second b: the marker is only in an alert; the login is dependabot
+  pr_file "$P" app/dependabot
+  printf '[{"number": 1, "state": "open", "rule": "zzjsonmark"}]\n' > "$A"
+  chk_fail --checks "$C" --pr "$P" --alerts "$A" || { echo "marker in alert only" >&2; return 1; }
+  [[ $output != *zzjsonmark* ]] || { echo "marker printed (alert only): $output" >&2; return 1; }
+  # third: a valid dependabot PR and a marker in the CodeQL title
+  exc_files "zzjsonmark configurations not found" app/dependabot 0
+  chk_fail --checks "$C" --pr "$P" --alerts "$A"
+  [[ $output != *zzjsonmark* ]]
+}
+
+@test "checks: without --checks the output is unchanged" {
+  run lac "$SHA" "$MREV"
+  [ "$status" -eq 0 ] || { echo "rc $status: $output" >&2; return 1; }
+  [ "${#lines[@]}" -eq 1 ]
+  [[ ${lines[0]} == review:* ]]
+  local sum
+  sum=$(sha256sum "$MREV" | cut -c1-12)
+  local re="^review: mrev\.md \(sha256 $sum\) \"Verdict: MERGE\" covers $SHA\$"
+  [[ $output =~ $re ]] || { echo "review line differs: $output" >&2; return 1; }
+  ! grep -q '^checks:' <<< "$output" || false
+}

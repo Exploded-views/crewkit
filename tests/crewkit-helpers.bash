@@ -10,13 +10,16 @@ ck_setup() {
   REPO=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
   TREE="$BATS_TEST_TMPDIR/tree"
   export HOME="$BATS_TEST_TMPDIR/hub"
+  # tests must never write the caller's state folder; not created here, whoever writes there makes it
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
   export PSTUB="$BATS_TEST_TMPDIR/pstub"
   export SYNC="$BATS_TEST_TMPDIR/sync.git"
   export CK_NOW=1793000000
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com
   export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   local v
-  while IFS= read -r v; do unset "$v"; done < <(compgen -v | grep '^CREWKIT_' || true)
+  # CREWKIT_TEST_TIME_SCALE is the test harness's own time scale, not a crewkit setting: keep it.
+  while IFS= read -r v; do unset "$v"; done < <(compgen -v | grep '^CREWKIT_' | grep -vx 'CREWKIT_TEST_TIME_SCALE' || true)
   unset CK_YES CK_BASH_VERSION
   mkdir -p "$TREE/push-gate" "$HOME/.claude" "$PSTUB/remote/.local/bin" "$BATS_TEST_TMPDIR/bin"
   for v in bin libexec lib plugins templates install.sh .claude-plugin; do

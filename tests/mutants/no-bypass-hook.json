@@ -64,8 +64,8 @@
     },
     {
       "name": "push -n refused too (it is --dry-run)",
-      "old": "                in_commit, in_config = sub == \"commit\", sub == \"config\"",
-      "new": "                in_commit, in_config = sub in (\"commit\", \"push\"), sub == \"config\""
+      "old": "                in_commit, in_am, in_config = sub == \"commit\", sub == \"am\", sub == \"config\"",
+      "new": "                in_commit, in_am, in_config = sub in (\"commit\", \"push\"), sub == \"am\", sub == \"config\""
     },
     {
       "name": "case-sensitive match",
@@ -124,13 +124,13 @@
     },
     {
       "name": "# mid-word starts a comment",
-      "old": "        lexer.commenters = \"\"\n",
+      "old": "    lexer.commenters = \"\"\n",
       "new": "\n"
     },
     {
       "name": "a newline joins commands",
-      "old": "shlex.shlex(text.replace(\"\\n\", \" ; \"), posix=True",
-      "new": "shlex.shlex(text, posix=True"
+      "old": "split_words(text.replace(\"\\n\", \" ; \"))",
+      "new": "split_words(text)"
     },
     {
       "name": "a hook key unset allowed",
@@ -149,8 +149,8 @@
     },
     {
       "name": "a config variable set for git allowed",
-      "old": "            if risky:\n                return risky + \" set for git\"\n",
-      "new": "            pass\n"
+      "old": "            if risky:\n                return risky + \" set for git\"\n            git, sub, git_arg = True, None, False\n",
+      "new": "            git, sub, git_arg = True, None, False\n"
     },
     {
       "name": "HOME not a config variable",
@@ -254,8 +254,8 @@
     },
     {
       "name": "a substitution starts no command",
-      "old": "        if SEPARATOR.fullmatch(lw) or raw.startswith((\"$(\", \"`\", \"(\")):",
-      "new": "        if SEPARATOR.fullmatch(lw):"
+      "old": "        if raw.startswith(\"`\") or (fresh and raw.startswith(\"$(\")):",
+      "new": "        if raw.startswith(\"`\"):"
     },
     {
       "name": "an unquoted heredoc that runs a command dropped",
@@ -339,17 +339,17 @@
     },
     {
       "name": "a nested parse error allowed",
-      "old": "        return f\"a nested command that can't be parsed, holding {m.group(0)!r}\" if m else None",
-      "new": "        return None"
+      "old": "        if m:\n            return f\"a nested command that can't be parsed, holding {m.group(0)!r}\"\n",
+      "new": "        if False:\n            return f\"a nested command that can't be parsed, holding {m.group(0)!r}\"\n"
     },
     {
       "name": "a nested parse error always refused (over-refusal)",
-      "old": "        return f\"a nested command that can't be parsed, holding {m.group(0)!r}\" if m else None",
-      "new": "        return \"a nested command that can't be parsed\""
+      "old": "holding git am -n\"\n        return None\n",
+      "new": "holding git am -n\"\n        return \"a nested command that can't be parsed\"\n"
     },
     {
       "name": "the git message exemption for any command",
-      "old": "        git_message = cmd == \"git\" and sub in MESSAGE_SUBS and (",
+      "old": "        git_message = (cmd == \"git\" or (cmd or \"\").startswith(\"git-\")) and sub in MESSAGE_SUBS and (",
       "new": "        git_message = ("
     },
     {
@@ -414,12 +414,12 @@
     },
     {
       "name": "a config value: a redirect is a value",
-      "old": "        if not m:\n            return not SEPARATOR.fullmatch(words[j])",
-      "new": "        if True:\n            return not SEPARATOR.fullmatch(words[j])"
+      "old": "        if not m:\n            return not isinstance(words[j], Op)",
+      "new": "        if True:\n            return not isinstance(words[j], Op)"
     },
     {
       "name": "a config value: a separator is a value",
-      "old": "            return not SEPARATOR.fullmatch(words[j])",
+      "old": "            return not isinstance(words[j], Op)",
       "new": "            return True"
     },
     {
@@ -471,6 +471,341 @@
       "name": "the options never clean at git config",
       "old": "                cfg_clean = True\n",
       "new": "                cfg_clean = False\n"
+    },
+    {
+      "name": "--no-verify refused only for commit and push",
+      "old": "        if abbrev_of(lw, \"--no-verify\", len(\"--no-v\")):\n",
+      "new": "        if abbrev_of(lw, \"--no-verify\", len(\"--no-v\")) and sub in (\"commit\", \"push\"):\n"
+    },
+    {
+      "name": "git commit -n seen only alone, not in a cluster",
+      "old": "        if ch == \"n\":\n            return True\n",
+      "new": "        if ch == \"n\":\n            return len(w) == 2\n"
+    },
+    {
+      "name": "git am -n not read",
+      "old": "        elif in_am and am_short_n(w):\n",
+      "new": "        elif False and am_short_n(w):\n"
+    },
+    {
+      "name": "git am -n read on merge, rebase and pull too",
+      "old": "                in_commit, in_am, in_config = sub == \"commit\", sub == \"am\", sub == \"config\"",
+      "new": "                in_commit, in_am, in_config = sub == \"commit\", sub in (\"am\", \"merge\", \"rebase\", \"pull\"), sub == \"config\""
+    },
+    {
+      "name": "a digit (-3) ends git am's cluster",
+      "old": "        if ch in \"CpS\" or not ch.isalnum():\n",
+      "new": "        if ch in \"CpS\" or not ch.isalpha():\n"
+    },
+    {
+      "name": "git am's value flags do not end the cluster",
+      "old": "        if ch in \"CpS\" or not ch.isalnum():\n",
+      "new": "        if not ch.isalnum():\n"
+    },
+    {
+      "name": "git am -n missed in a nested word that can't be parsed",
+      "old": "        if raw_git_am_n(re.sub(r\"[\\\\'\\\"]\", \"\", text)):\n",
+      "new": "        if False:\n"
+    },
+    {
+      "name": "a separator does not end git am",
+      "old": "                git = in_commit = in_am = in_config",
+      "new": "                git = in_commit = in_config"
+    },
+    {
+      "name": "git am -n in plain text read across a newline or ;",
+      "old": "    for part in re.split(r\"\\n|;|\\||(?<![<>])&(?!>)\", text):\n",
+      "new": "    for part in [text]:\n"
+    },
+    {
+      "name": "a word before git in plain text hides git am -n",
+      "old": "            if name != \"git\":\n                continue\n",
+      "new": "            if name != \"git\":\n                return False\n"
+    },
+    {
+      "name": "a git stuck to ( ` or $( in plain text not read",
+      "old": "            name = re.split(r\"[(`]\", w)[-1].rsplit(\"/\", 1)[-1]\n",
+      "new": "            name = w.rsplit(\"/\", 1)[-1]\n"
+    },
+    {
+      "name": "git am's cluster ends only at S, so an n in -C1n or -pn reads as -n",
+      "old": "        if ch in \"CpS\" or not ch.isalnum():\n",
+      "new": "        if ch in \"S\" or not ch.isalnum():\n"
+    },
+    {
+      "name": "a value option before am in plain text skips only itself",
+      "old": "                after[i] = after[min(i + (2 if words[i] in GIT_ARG_OPTS else 1), n)]\n",
+      "new": "                after[i] = after[min(i + 1, n)]\n"
+    },
+    {
+      "name": "git's global options before am in plain text not skipped",
+      "old": "                after[i] = after[min(i + (2 if words[i] in GIT_ARG_OPTS else 1), n)]\n",
+      "new": "                after[i] = i\n"
+    },
+    {
+      "name": "plain text read only up to its first git am",
+      "old": "                    return True\n                break\n",
+      "new": "                    return True\n                return False\n"
+    },
+    {
+      "name": "plain-text scan walks forward from each git (quadratic)",
+      "old": "            j = after[i + 1]\n",
+      "new": "            j = i + 1\n            while j < n and words[j].startswith(\"-\"):\n                j += 2 if words[j] in GIT_ARG_OPTS else 1\n"
+    },
+    {
+      "name": "a substitution ends git am in plain text",
+      "old": "    for part in re.split(r\"\\n|;|\\||(?<![<>])&(?!>)\", text):\n",
+      "new": "    for part in re.split(r\"\\n|;|\\||(?<![<>])&(?!>)|[()`]\", text):\n"
+    },
+    {
+      "name": "an & in a redirect ends git am in plain text",
+      "old": "    for part in re.split(r\"\\n|;|\\||(?<![<>])&(?!>)\", text):\n",
+      "new": "    for part in re.split(r\"\\n|;|\\||&\", text):\n"
+    },
+    {
+      "name": "an & before > (&>) splits plain text",
+      "old": "    for part in re.split(r\"\\n|;|\\||(?<![<>])&(?!>)\", text):\n",
+      "new": "    for part in re.split(r\"\\n|;|\\||(?<![<>])&\", text):\n"
+    },
+    {
+      "name": "an & after < (<&) splits plain text",
+      "old": "    for part in re.split(r\"\\n|;|\\||(?<![<>])&(?!>)\", text):\n",
+      "new": "    for part in re.split(r\"\\n|;|\\||(?<![>])&(?!>)\", text):\n"
+    },
+    {
+      "name": "a git word read after its first ( or backtick",
+      "old": "            name = re.split(r\"[(`]\", w)[-1].rsplit(\"/\", 1)[-1]\n",
+      "new": "            name = re.split(r\"[(`]\", w, maxsplit=1)[-1].rsplit(\"/\", 1)[-1]\n"
+    },
+    {
+      "name": "hidden -n: --attr-source takes no value",
+      "old": "                \"--attr-source\"}\n",
+      "new": "                }\n"
+    },
+    {
+      "name": "hidden -n: --attr-source not a value flag in the message line",
+      "old": "--namespace|--attr-source)\\s+",
+      "new": "--namespace)\\s+"
+    },
+    {
+      "name": "hidden -n: no dashed names",
+      "old": "    return name[4:] if name.startswith(\"git-\") and len(name) > 4 else None",
+      "new": "    return None"
+    },
+    {
+      "name": "hidden -n: a dashed git-am in plain text not read",
+      "old": "            if dashed_sub(name) == \"am\" and n_from[i + 1]:\n",
+      "new": "            if False:\n"
+    },
+    {
+      "name": "hidden -n: plain text reads only the word after a dashed git-am",
+      "old": "            n_from[i] = n_from[i + 1] or am_short_n(words[i])\n",
+      "new": "            n_from[i] = am_short_n(words[i])\n"
+    },
+    {
+      "name": "hidden -n: a dashed name with a config variable set",
+      "old": "            # command; anywhere else it is only a word (grep git-am -rn .).\n            if risky:\n                return risky + \" set for git\"\n",
+      "new": "            # command; anywhere else it is only a word (grep git-am -rn .).\n"
+    },
+    {
+      "name": "hidden -n: a dashed name is not commit or am",
+      "old": "            in_commit, in_am, in_config = sub == \"commit\", sub == \"am\", sub == \"config\"\n            cfg_clean",
+      "new": "            in_commit, in_am, in_config = False, False, sub == \"config\"\n            cfg_clean"
+    },
+    {
+      "name": "hidden -n: a ) does not go back to the outer command",
+      "old": "                if ch == \")\" and outer and not cases:",
+      "new": "                if False:"
+    },
+    {
+      "name": "hidden -n: a ( does not keep the outer command",
+      "old": "                if ch == \"(\":\n                    outer.append(",
+      "new": "                if False:\n                    outer.append("
+    },
+    {
+      "name": "hidden -n: only the fresh reading",
+      "old": "    found = (finding_in_words(words, depth, env) or finding_in_words(words, depth, env, fresh=True)\n             or (case_may_be_a_command(command, words)\n                 and finding_in_words(words, depth, env, count_case=False)))",
+      "new": "    found = (finding_in_words(words, depth, env, fresh=True))"
+    },
+    {
+      "name": "hidden -n: no fresh reading after a quoted substitution",
+      "old": " or finding_in_words(words, depth, env, fresh=True)",
+      "new": ""
+    },
+    {
+      "name": "hidden -n: an alias set with -c is not recorded",
+      "old": "                if opt == \"-c\" and lw.startswith(\"alias.\"):\n                    alias_set(aliases, w)\n",
+      "new": ""
+    },
+    {
+      "name": "hidden -n: an alias set with -calias. is not recorded",
+      "old": "            elif lw.startswith(\"-calias.\"):\n                alias_set(aliases, w[2:])\n",
+      "new": ""
+    },
+    {
+      "name": "hidden -n: an alias is not followed",
+      "old": "                sub = alias_target(aliases, lw)",
+      "new": "                sub = lw"
+    },
+    {
+      "name": "hidden -n: an alias naming an alias is not followed",
+      "old": "    while word in aliases and word not in seen:",
+      "new": "    if word in aliases and word not in seen:"
+    },
+    {
+      "name": "hidden -n: an alias name is read case-sensitively",
+      "old": "    name = name[len(\"alias.\"):].lower()",
+      "new": "    name = name[len(\"alias.\"):]"
+    },
+    {
+      "name": "review forms: quoted operators read as operators",
+      "old": "    lexer = shlex.shlex(protect(text),",
+      "new": "    lexer = shlex.shlex(text,"
+    },
+    {
+      "name": "review forms: an escaped operator read as an operator",
+      "old": "            out.append(c + PROTECT.get(text[i + 1], text[i + 1]))",
+      "new": "            out.append(c + text[i + 1])"
+    },
+    {
+      "name": "review forms: a shell alias's git subcommand not followed",
+      "old": "        aliases[name] = shell_git_sub(value[1:]) or \"!\"",
+      "new": "        aliases[name] = \"!\""
+    },
+    {
+      "name": "review forms: a later shell alias value does not replace an earlier one",
+      "old": "        aliases[name] = shell_git_sub(value[1:]) or \"!\"",
+      "new": "        aliases.setdefault(name, shell_git_sub(value[1:]) or \"!\")"
+    },
+    {
+      "name": "review forms: git's options at an alias value's front not skipped",
+      "old": "    while i < len(words) and words[i].startswith(\"-\"):\n        i += 2 if words[i] in GIT_ARG_OPTS else 1\n    aliases[name]",
+      "new": "    aliases[name]"
+    },
+    {
+      "name": "review forms: an alias value not unquoted",
+      "old": "        words = shlex.split(value)",
+      "new": "        words = value.split()"
+    },
+    {
+      "name": "review forms: a stuck substitution not read",
+      "old": "        tail = None if isinstance(raw, Op) else subst_tail(raw)",
+      "new": "        tail = None"
+    },
+    {
+      "name": "review forms: a stuck substitution before am's -n not read",
+      "old": "            if in_am and am_short_n(tail):",
+      "new": "            if False:"
+    },
+    {
+      "name": "review forms: a case pattern's ) closes a substitution",
+      "old": "                if ch == \")\" and outer and not cases:",
+      "new": "                if ch == \")\" and outer:"
+    },
+    {
+      "name": "review forms: a case statement not counted",
+      "old": "                if cmd == \"case\" and count_case:\n                    cases += 1\n",
+      "new": "                if False:\n                    cases += 1\n"
+    },
+    {
+      "name": "review forms: a dashed name read anywhere",
+      "old": "(became_cmd or cmd in RUNNERS)",
+      "new": "True"
+    },
+    {
+      "name": "review forms: a dashed plumbing name allowed",
+      "old": "            if sub in PLUMBING:\n                return \"git \" + sub\n            in_commit",
+      "new": "            in_commit"
+    },
+    {
+      "name": "review forms: an alias. value recorded after any option",
+      "old": "                if opt == \"-c\" and lw.startswith(\"alias.\"):",
+      "new": "                if lw.startswith(\"alias.\"):"
+    },
+    {
+      "name": "review forms: -C read as -c",
+      "old": "                git_arg = w     # as written",
+      "new": "                git_arg = lw     # as written"
+    },
+    {
+      "name": "review forms: the $ of $( taken as the command",
+      "old": "        if cmd_pos and raw == \"$\" and i + 1 < len(words)",
+      "new": "        if False and cmd_pos and raw == \"$\" and i + 1 < len(words)"
+    },
+    {
+      "name": "a prefix's option value read as the command",
+      "old": "            elif prefix and i > 0 and strip_subst(words[i - 1]) in PREFIX_ARG_OPTS.get(prefix, ()):",
+      "new": "            elif False:"
+    },
+    {
+      "name": "a prefix's option compared lowered",
+      "old": "            elif prefix and i > 0 and strip_subst(words[i - 1]) in PREFIX_ARG_OPTS.get(prefix, ()):",
+      "new": "            elif prefix and i > 0 and strip_subst(words[i - 1]).lower() in PREFIX_ARG_OPTS.get(prefix, ()):"
+    },
+    {
+      "name": "a keyword ends command position",
+      "old": "            elif lw in KEYWORDS:",
+      "new": "            elif False:"
+    },
+    {
+      "name": "no reading without case statements",
+      "old": "             or (case_may_be_a_command(command, words)\n                 and finding_in_words(words, depth, env, count_case=False)))",
+      "new": "             or None)"
+    },
+    {
+      "name": "case counted in every reading",
+      "old": "                if cmd == \"case\" and count_case:",
+      "new": "                if cmd == \"case\":"
+    },
+    {
+      "name": "quotes inside \"$( )\" not nested",
+      "old": "            elif text.startswith(\"$(\", i):\n                stack.append([\"sh\", 0])",
+      "new": "            elif False:\n                stack.append([\"sh\", 0])"
+    },
+    {
+      "name": "a quoted ) counted in a stuck substitution",
+      "old": "                elif ch in \"'\\\"\":\n                    q = ch\n                else:\n                    d +=",
+      "new": "                else:\n                    d +="
+    },
+    {
+      "name": "a shell alias read for its last git subcommand only",
+      "old": "    return next((s for s in (\"am\", \"commit\") if s in subs), found)",
+      "new": "    return found"
+    },
+    {
+      "name": "every ) read as closing whatever the case",
+      "old": "             or (case_may_be_a_command(command, words)\n",
+      "new": "             or (True\n"
+    },
+    {
+      "name": "a case after an operator taken for a command",
+      "old": "    return any(w == \"case\" and i > 0 and not isinstance(words[i - 1], Op)\n",
+      "new": "    return any(w == \"case\" and i > 0\n"
+    },
+    {
+      "name": "a case after a keyword taken for a command",
+      "old": "               and words[i - 1] not in KEYWORDS | {\"time\"} for i, w in enumerate(words))",
+      "new": "               and words[i - 1] not in {\"time\"} for i, w in enumerate(words))"
+    },
+    {
+      "name": "a case after a word other than an operator not seen",
+      "old": "    return any(w == \"case\" and i > 0 and not isinstance(words[i - 1], Op)\n",
+      "new": "    return any(False and w == \"case\" and i > 0 and not isinstance(words[i - 1], Op)\n"
+    },
+    {
+      "name": "a case in a quoted command not seen",
+      "old": "    if QUOTING.search(command) and any(\"case\" in w for w in words if not isinstance(w, Op)):\n",
+      "new": "    if False and QUOTING.search(command) and any(\"case\" in w for w in words if not isinstance(w, Op)):\n"
+    },
+    {
+      "name": "only a word that is exactly case seen",
+      "old": "    if QUOTING.search(command) and any(\"case\" in w for w in words if not isinstance(w, Op)):\n",
+      "new": "    if QUOTING.search(command) and any(\"case\" == w for w in words if not isinstance(w, Op)):\n"
+    },
+    {
+      "name": "a case word enough without a quote",
+      "old": "    if QUOTING.search(command) and any(\"case\" in w for w in words if not isinstance(w, Op)):\n",
+      "new": "    if any(\"case\" in w for w in words if not isinstance(w, Op)):\n"
     }
   ]
 }

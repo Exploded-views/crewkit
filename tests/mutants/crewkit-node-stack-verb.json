@@ -1,0 +1,85 @@
+{
+  "target": "libexec/crewkit-node-stack",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-node-stack.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the 78 gate is removed, so render prints while an image is UNPINNED [render: both images UNPINNED is 78, stdout empty, stderr says not pinned yet and names both keys]",
+      "old": "if [[ -n $CK_NS_UNPINNED ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "check exits non-zero on warn [check: both UNPINNED is a warn line naming (tailnet, crew), exit 0]",
+      "old": "exit \"$rc\"",
+      "new": "if [[ -n $CK_NS_UNPINNED ]]; then exit 1; fi; exit \"$rc\""
+    },
+    {
+      "name": "check exits 0 on FAIL [check: a bad pins file is one FAIL line, exit 65, nothing else on stdout]",
+      "old": "exit \"$rc\"",
+      "new": "exit 0"
+    },
+    {
+      "name": "a repeated --pins is accepted [usage: render refuses a repeated option, 64, stdout empty; usage: check refuses a repeated option, a missing value and extra arguments, 64, stdout empty]",
+      "old": "[[ -z $pins ]] || usage; ",
+      "new": ""
+    },
+    {
+      "name": "a repeated --template is accepted [usage: render refuses a repeated option, 64, stdout empty]",
+      "old": "[[ -z $tpl ]] || usage; ",
+      "new": ""
+    },
+    {
+      "name": "usage errors exit 2, not 64 [usage: node stack with no word, or an unknown word, is 64 with nothing on stdout]",
+      "old": "usage() { ck_die 64 ",
+      "new": "usage() { ck_die 2 "
+    },
+    {
+      "name": "render writes to stdout before the 78 error [render: both images UNPINNED is 78, stdout empty, stderr says not pinned yet and names both keys]",
+      "old": "ck_die 78 \"not pinned yet:",
+      "new": "printf 'partial\\n'; ck_die 78 \"not pinned yet:"
+    },
+    {
+      "name": "a usage error writes to stdout [usage: render refuses an unknown option, 64, stdout empty]",
+      "old": "usage() { ck_die 64 ",
+      "new": "usage() { echo partial; ck_die 64 "
+    },
+    {
+      "name": "a failed write of the rendered output is not reported, so render exits 0 [render: a write that fails is exit 1, not success]",
+      "old": "ck_ns_render || ck_die 1 \"the rendered template could not be written\"",
+      "new": "ck_ns_render"
+    },
+    {
+      "name": "an option is taken as the value of --pins",
+      "old": "--pins) (($# >= 2)) && [[ -n $2 && $2 != -* ]]",
+      "new": "--pins) (($# >= 2)) && [[ -n $2 ]]"
+    },
+    {
+      "name": "an option is taken as the value of --template",
+      "old": "(($# >= 2)) && [[ -n $2 && $2 != -* ]] || usage; [[ -z $tpl ]]",
+      "new": "(($# >= 2)) && [[ -n $2 ]] || usage; [[ -z $tpl ]]"
+    },
+    {
+      "name": "a relative --pins is accepted [verb: a relative --pins or --template is 64, not a file read from the home directory]",
+      "old": "[[ $pins == /* ]] || ck_die 64 \"--pins must be an absolute path or start with ~/\"",
+      "new": ":"
+    },
+    {
+      "name": "a relative --template is accepted [verb: a relative --pins or --template is 64, not a file read from the home directory]",
+      "old": "[[ $tpl == /* ]] || ck_die 64 \"--template must be an absolute path or start with ~/\"",
+      "new": ":"
+    },
+    {
+      "name": "~/ is not expanded for --pins [verb: --pins and --template that start with ~/ are read from the home directory]",
+      "old": "case $pins in '~/'*) pins=$HOME/${pins#'~/'} ;; esac",
+      "new": ":"
+    },
+    {
+      "name": "~/ is not expanded for --template [verb: --pins and --template that start with ~/ are read from the home directory]",
+      "old": "case $tpl in '~/'*) tpl=$HOME/${tpl#'~/'} ;; esac",
+      "new": ":"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# crewkit node stack render [--pins FILE] [--template FILE]
+# crewkit node stack check [--pins FILE]
+#
+# The container stack a node runs, as files only: the pins file docker/node-stack.env (two images,
+# each NAME@sha256:<64 lowercase hex> or UNPINNED) and the compose template
+# docker/node-stack.compose.yml. Nothing here runs docker or tailscale, and nothing is written.
+# FILE defaults to the file of that name in this tree ($CK_ROOT/docker/). A FILE that is given must
+# be an absolute path or start with ~/ (64 otherwise): bin/crewkit changes to HOME before the verb
+# runs. The rules for both files are libexec/ck/nodestack.sh's; docs/net.md has the prose.
+#
+#   render   print the template with the two image variables replaced by the pinned values, and
+#            nothing else changed (byte for byte). Stdout is empty on every non-zero exit, except
+#            that a failed write (exit 1) may leave part of the template there.
+#   check    print one line, and read only the pins file: `ok node-stack: pinned (2 images)`,
+#            `warn node-stack: not pinned yet (tailnet, crew)` naming exactly the UNPINNED ones, or
+#            `FAIL node-stack: <reason>` (exit 65). Never prints a digest value. This is the line
+#            `crewkit doctor` prints as its node-stack check.
+#
+# Exit: 0 done (check: ok or warn); 1 the template could not be read after it was found readable, or
+# the rendered output could not be written; 64 usage (an option's value may not start with -);
+# 65 bad data (the pins file or the template: a missing, unreadable or not-regular file, a line
+# outside the allowed shapes, a missing key, a tag in place of a digest, a variable left over);
+# 78 an image is UNPINNED (render only: images come only from CI, and the owner pins them).
+set -uo pipefail
+: "${CK_ROOT:?crewkit-node-stack is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/nodestack.sh"
+
+usage() { ck_die 64 "usage: crewkit node stack render [--pins FILE] [--template FILE] | check [--pins FILE]"; }
+
+(($#)) || usage
+word=$1
+shift
+case $word in render | check) ;; *) usage ;; esac
+
+pins='' tpl=''
+while (($#)); do
+  case $1 in
+    --pins) (($# >= 2)) && [[ -n $2 && $2 != -* ]] || usage; [[ -z $pins ]] || usage; pins=$2; shift ;;
+    --template) [[ $word == render ]] || usage; (($# >= 2)) && [[ -n $2 && $2 != -* ]] || usage; [[ -z $tpl ]] || usage; tpl=$2; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
+# bin/crewkit changes to HOME before the verb runs, so a relative path would name a file there
+if [[ -n $pins ]]; then
+  # shellcheck disable=SC2088  # the literal text ~/ is what is matched
+  case $pins in '~/'*) pins=$HOME/${pins#'~/'} ;; esac
+  [[ $pins == /* ]] || ck_die 64 "--pins must be an absolute path or start with ~/"
+fi
+if [[ -n $tpl ]]; then
+  # shellcheck disable=SC2088  # the literal text ~/ is what is matched
+  case $tpl in '~/'*) tpl=$HOME/${tpl#'~/'} ;; esac
+  [[ $tpl == /* ]] || ck_die 64 "--template must be an absolute path or start with ~/"
+fi
+pins=${pins:-$CK_ROOT/docker/node-stack.env}
+tpl=${tpl:-$CK_ROOT/docker/node-stack.compose.yml}
+
+if [[ $word == check ]]; then
+  rc=0
+  ck_ns_check_line "$pins" || rc=$?
+  exit "$rc"
+fi
+
+# render: the pins, then the template, then the pinned state; nothing is printed before the end.
+rc=0
+ck_ns_pins_load "$pins" || rc=$?
+((rc == 0)) || ck_die "$rc" "$CK_NS_ERR"
+ck_ns_template_load "$tpl" || rc=$?
+((rc == 0)) || ck_die "$rc" "$CK_NS_ERR"
+if [[ -n $CK_NS_UNPINNED ]]; then
+  ck_die 78 "not pinned yet: $CK_NS_UNPINNED_KEYS (images come only from CI, and the owner pins them in docker/node-stack.env)"
+fi
+ck_ns_render || ck_die 1 "the rendered template could not be written"
+exit 0

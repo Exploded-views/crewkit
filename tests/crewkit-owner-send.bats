@@ -528,7 +528,7 @@ w78() {
   none -q $'\033' <<<"$stderr"
 }
 
-# ---- the two buckets (MC's ruling): a duplicate ping is cheap, a silent miss is not --------------
+# ---- the two buckets: a duplicate ping is cheap, a silent miss is not ----------------------------
 # AMBIGUOUS (a request may have left): "unknown -", exit 0, so mc-notify never resends.
 # PROVEN NOT SENT: 64 and a missing binary are "refused config" (78 is its own case, above); 69 with the read channel dead,
 # failed or skipped is "failed -"; 75 is queued, which yo-human retries itself: "unknown -".

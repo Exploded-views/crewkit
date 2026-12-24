@@ -1,4 +1,4 @@
-# tools/mutate.py (issue 88): the per-mutant timeout, flushed lines and first-failing-test tests before the code. The hang tests sleep 30 s on the old code, so it ran the hung suite to its end and counted no TIMEOUT; the ten helper tests fail on the missing functions.
+# tools/mutate.py: the per-mutant timeout, flushed lines and first-failing-test tests before the code. The hang tests sleep 30 s on the old code, so it ran the hung suite to its end and counted no TIMEOUT; the ten helper tests fail on the missing functions.
 
    6 AttributeError: module 'mutate' has no attribute 'default_mutant_timeout'
    4 AttributeError: module 'mutate' has no attribute 'first_failing'

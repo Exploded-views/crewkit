@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "owner": "owner@",
+  "link_user": "relay-link",
+  "crews": {
+    "qa": {"nodes": ["qa-a", "qa-b"]},
+    "qa-2": {"nodes": ["qa2-a"]}
+  },
+  "nodes": {
+    "qa-a": {"mode": "system", "role": "member"},
+    "qa-b": {"mode": "system", "role": "member"},
+    "qa2-a": {"mode": "system", "role": "member"},
+    "r1": {"mode": "container", "role": "rented", "job": "j1"},
+    "r2": {"mode": "container", "role": "rented", "job": "j2"}
+  },
+  "jobs": {
+    "j1": {"targets": ["qa-a", "qa2-a"]},
+    "j2": {"targets": ["qa-a"]}
+  }
+}
