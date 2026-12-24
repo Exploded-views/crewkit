@@ -17,7 +17,7 @@
 #   4. checks that LIVE is still the file it archived, renames the temp file over LIVE and checks the
 #      hash once more.
 # It refuses on any mismatch. It never makes a folder. A refusal leaves LIVE as it was and leaves no
-# temp file; one after step 2 leaves the archived copy, which is harmless.
+# temp file; one after step 2 leaves the archived copy, which is complete and harmless.
 #
 # Settings, from the environment:
 #   INSTALL_LIVE_ARCHIVE    the existing folder for old copies, an absolute path. There is no default:
@@ -27,15 +27,20 @@
 # Limits: it stops mistakes, not somebody who changes the folders while it runs. Only the name LIVE
 # gets the new file: a hard link keeps the old one, and a symlink is refused. Somebody who writes to
 # LIVE between the last check and the rename loses that write. The new file belongs to whoever runs
-# the tool. A KILL can leave the temp file, .NAME.install-live.XXXXXX, beside LIVE. It does not replace
-# a stricter tool of your own, such as one that refuses protected folders or undoes a bad install.
+# the tool, with LIVE's permission bits only: no ACL or extended attribute is carried over, and a system
+# may drop setuid, setgid or sticky. Nothing is synced to the disk, so after a power loss some file
+# systems could show an empty LIVE. A KILL can leave the temp file, .NAME.install-live.XXXXXX, beside
+# LIVE, or a cut-off copy in the archive. It does not replace a stricter tool of your own, such as one
+# that refuses protected folders or undoes a bad install.
 #
 # Needs flock (docs/install.md) and sha256sum or shasum.
 #
 # Exit codes (docs/exit-codes.md): 0 installed; 1 a step failed; 64 usage; 65 refused: a hash, a file
-# or a folder is not what it should be; 75 another install holds the lock; 78 the setting is missing
-# or wrong, or a needed command is missing; 128+N stopped by signal N. LIVE is replaced only when the
-# exit is 0, or 1 with a message that says so.
+# or a folder is not what it should be; 75 another install holds the lock, or made an archive file of
+# the same name in this second; 78 the setting is missing or wrong, or a needed command is missing;
+# 128+N stopped by signal N. LIVE is replaced only when the exit is 0, or 1 with a message that says so.
+# HUP, INT and TERM (129, 130, 143) leave the old file. After another signal, such as KILL (137), LIVE is
+# either the whole old file or the whole new one: compare its sha256.
 set -euo pipefail
 
 die() { local rc=$1; shift; printf 'install-live: %s\n' "$*" >&2; exit "$rc"; }
@@ -66,19 +71,25 @@ plain_file() {
   [ -e "$2" ] || die 65 "$1 does not exist: $2"
   [ -f "$2" ] || die 65 "$1 is not a regular file: $2"
 }
+# a relative path gets ./ in front, so that one with a leading - is no option and - is no stdin
+case $rev in /*) ;; *) rev=./$rev ;; esac
+case $live in /*) ;; *) live=./$live ;; esac
 plain_file "the reviewed copy" "$rev"
 plain_file "the live path" "$live"
-case $live in */*) dir=${live%/*}/ ;; *) dir=./ ;; esac
-name=${live##*/}
-live=$dir$name   # a bare name gets ./ in front, so that one with a leading - is no option
+dir=${live%/*}/ name=${live##*/}
 [ ! "$rev" -ef "$live" ] || die 65 "the reviewed copy and the live path are the same file"
 [ "$(sha "$rev")" = "$want" ] || die 65 "the reviewed copy does not have the expected sha256"
 
 exec 9< "$dir" || die 1 "cannot open the folder of $live"
-flock -x -w "$wait" 9 || die 75 "another install holds the lock on the folder of $live (waited ${wait}s)"
+rc=0
+flock -x -w "$wait" 9 || rc=$?
+# flock ends with 1 when the time is up
+[ "$rc" != 1 ] || die 75 "another install holds the lock on the folder of $live (waited ${wait}s)"
+[ "$rc" = 0 ] || die 1 "cannot lock the folder of $live (flock exit $rc)"
 
-tmp=''
-trap '[ -z "$tmp" ] || rm -f -- "$tmp"' EXIT
+# what an early end removes: the temp file, and an archive file that is not complete yet
+tmp='' part=''
+trap '[ -z "$tmp" ] || rm -f -- "$tmp"; [ -z "$part" ] || rm -f -- "$part"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -87,9 +98,14 @@ old=$(sha "$live") || die 1 "cannot read $live"
 mode=$(mode_of "$live") || die 1 "cannot read the mode of $live"
 kept=$arch/$name.pre-$(date -u +%Y%m%dT%H%M%SZ)-${old:0:12}
 # noclobber: an archive file that is already there is never written over
-(set -C; : > "$kept") 2> /dev/null || die 1 "cannot make the archive file (is it there already?): $kept"
+if ! (umask 077; set -C; : > "$kept") 2> /dev/null; then
+  if [ -e "$kept" ] || [ -L "$kept" ]; then die 75 "an archive file of this second is there already, try again: $kept"; fi
+  die 1 "cannot make the archive file: $kept"
+fi
+part=$kept
 cp -p -- "$live" "$kept" || die 1 "cannot copy the old file to the archive: $kept"
 [ "$(sha "$kept")" = "$old" ] || die 65 "the archived copy differs from the live file: $kept"
+part=''
 
 tmp=$(mktemp "$dir.$name.install-live.XXXXXX") || die 1 "cannot make a temp file beside $live"
 cat -- "$rev" > "$tmp" || die 1 "cannot write the temp file beside $live"
@@ -98,10 +114,15 @@ chmod "$mode" "$tmp" || die 1 "cannot set the mode of the temp file beside $live
 
 plain_file "the live path" "$live"
 [ "$(sha "$live")" = "$old" ] || die 65 "the live file changed during the install: $live"
-# from here on a signal waits: the last line must say what stands at LIVE
-trap '' HUP INT TERM
-mv -f -- "$tmp" "$live" || die 1 "the rename over $live failed; the old file is still there"
-tmp=''
-[ ! -L "$live" ] && [ -f "$live" ] && [ "$(sha "$live")" = "$want" ] ||
-  die 1 "$live was replaced, but does not hold the reviewed bytes now; the old file is in $kept"
-printf 'install-live: installed %s (%s, mode %s); the old file is in %s\n' "$live" "${want:0:12}" "$mode" "$kept"
+# from here on these signals wait, and a closed pipe is an error of printf: the last line must say what
+# stands at LIVE. What stands there is looked at, whatever mv says.
+trap '' HUP INT TERM PIPE
+rc=0
+mv -f -- "$tmp" "$live" || rc=$?
+now=''
+if [ ! -L "$live" ] && [ -f "$live" ]; then now=$(sha "$live") || now=''; fi
+[ "$rc" = 0 ] || [ "$now" != "$old" ] || die 1 "the rename over $live failed; the old file is still there"
+[ "$now" = "$want" ] || die 1 "$live was replaced, but does not hold the reviewed bytes now; the old file is in $kept"
+[ "$rc" = 0 ] || die 1 "$live was replaced, though the rename reported a failure; the old file is in $kept"
+printf 'install-live: installed %s (%s, mode %s); the old file is in %s\n' "$live" "${want:0:12}" "$mode" "$kept" ||
+  die 1 "$live was replaced, but the line that says so could not be written; the old file is in $kept"
