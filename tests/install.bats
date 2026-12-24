@@ -943,6 +943,158 @@ t = tarfile.open(sys.argv[1], "w:gz"); t.add(sys.argv[2], arcname="../herdr"); t
   done
 }
 
+# --- herdr installed elsewhere: named, never run, never changed -------------------------------
+
+# only_path DIR...: PATH is the stubs, then DIR..., then the system's. The developer's own herdr
+# is left off it.
+only_path() {
+  [[ ! -e /usr/bin/herdr && ! -e /bin/herdr ]] || skip "herdr is installed system-wide"
+  local d p="$BATS_TEST_TMPDIR/stubs"
+  for d in "$@"; do p="$p:$d"; done
+  PATH="$p:/usr/bin:/bin"
+}
+
+# other_herdr FILE: a herdr that is not the installer's; running it leaves a mark in $CALLS.
+other_herdr() {
+  mkdir -p "${1%/*}"
+  # shellcheck disable=SC2016  # the format is the stub's text
+  printf '#!/bin/sh\necho "other-herdr-ran $*" >> %q\n' "$CALLS" > "$1"
+  chmod +x "$1"
+}
+
+# brew_herdr ROOT: a Homebrew layout under ROOT: ROOT/bin/herdr links into the Cellar.
+brew_herdr() {
+  other_herdr "$1/Cellar/herdr/0.9.1/bin/herdr"
+  cp "$1/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+  mkdir -p "$1/bin"
+  ln -s ../Cellar/herdr/0.9.1/bin/herdr "$1/bin/herdr"
+}
+
+# brew_untouched ROOT: the link and the file brew_herdr made are as they were, and never ran.
+brew_untouched() {
+  [ -L "$1/bin/herdr" ]
+  [ "$(readlink "$1/bin/herdr")" = ../Cellar/herdr/0.9.1/bin/herdr ]
+  cmp "$1/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+  none -q '^other-herdr-ran' "$CALLS"
+}
+
+# said LINE: LINE is one whole line of the output.
+said() { grep -qxF -- "$1" <<<"$output" || { echo "missing line: $1"; echo "$output"; return 1; }; }
+
+brew_line() { printf '  another herdr found: %s (version 0.9.1, read from its Homebrew link; not run)' "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+plain_line() { printf '  another herdr found: %s (version not read, it was not run; `%s --version` prints it)' "$1" "$1"; }
+
+runs_line() { printf '  note: with this PATH the command herdr runs %s' "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+server_line() { printf '  note: a herdr server already running may be another build than %s: stop it with `herdr server stop` when what runs in its panes may end, then start herdr again' "$HOME/.local/bin/herdr"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+keep_one_line() { printf '%s' '  note: to keep one copy, `brew uninstall herdr` removes the Homebrew one (`brew unlink herdr` only takes it off the PATH); the installer removes nothing'; }
+
+@test "herdr elsewhere: a dry run names a Homebrew copy with the version from its link, and changes nothing" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(server_line)"
+  said "$(keep_one_line)"
+  brew_untouched "$root"
+  [ ! -e "$HOME/.local/bin/herdr" ]
+  [ ! -L "$HOME/.local/bin/herdr" ]
+}
+
+@test "herdr elsewhere: --yes installs beside a Homebrew copy, names it and leaves it alone" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(server_line)"
+  said "$(keep_one_line)"
+  brew_untouched "$root"
+  [ -x "$HOME/.local/bin/herdr" ]
+  cmp "$BATS_TEST_TMPDIR/stage-herdr/herdr" "$HOME/.local/bin/herdr"
+}
+
+@test "herdr elsewhere: a plain file later on PATH is named without a version, and the command herdr runs ours" {
+  herdr_release v0.9.5
+  local other="$BATS_TEST_TMPDIR/other/herdr"
+  other_herdr "$other"
+  cp "$other" "$BATS_TEST_TMPDIR/other.before"
+  only_path "$HOME/.local/bin" "${other%/*}"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(plain_line "$other")"
+  said "$(runs_line "$HOME/.local/bin/herdr")"
+  said "$(server_line)"
+  [[ $output != *"brew uninstall"* ]]
+  [[ $output != *"brew unlink"* ]]
+  cmp "$other" "$BATS_TEST_TMPDIR/other.before"
+  none -q '^other-herdr-ran' "$CALLS"
+}
+
+@test "herdr elsewhere: ours on PATH, and a link to it from another directory, are not another copy" {
+  herdr_release v0.9.5
+  local links="$BATS_TEST_TMPDIR/links" mode
+  mkdir -p "$links"
+  only_path "$links" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "herdr:"
+  [[ $output != *"another herdr"* ]]
+  [[ $output != *"the command herdr runs"* ]]
+  [[ $output != *"server stop"* ]]
+  ln -s "$HOME/.local/bin/herdr" "$links/herdr"
+  for mode in '' --yes; do
+    # shellcheck disable=SC2086  # no argument for the dry run
+    run_install $mode --only herdr
+    [ "$status" -eq 0 ]
+    said "herdr:"
+    [[ $output != *"another herdr"* ]]
+    [[ $output != *"the command herdr runs"* ]]
+    [[ $output != *"server stop"* ]]
+  done
+}
+
+@test "herdr elsewhere: a second --yes run, with the pinned release installed already, still names the other copy" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "  herdr v0.9.5 is installed already: nothing to download"
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(server_line)"
+  said "$(keep_one_line)"
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: a directory listed twice on PATH names its copy once" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin" "$root/bin"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  [ "$(grep -cxF -- "$(brew_line "$root/bin/herdr")" <<<"$output")" -eq 1 ]
+  brew_untouched "$root"
+}
+
 @test "rtk: installs the pinned archive and runs rtk init -g" {
   rtk_release v1.1.0
   run_install --yes --only rtk
