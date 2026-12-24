@@ -132,11 +132,17 @@ fi'
   'already current: herdr downloads again@@  if installed_is_pinned "$bin/herdr"@@  if false && installed_is_pinned "$bin/herdr"'
   'already current: rtk downloads again@@  if installed_is_pinned "$bin/rtk"@@  if false && installed_is_pinned "$bin/rtk"'
   'already current: the installed version not compared@@  [[ $installed == "$want" ]] || return 1@@  :'
-  'already current: a link counts@@  [[ -f $bin && ! -L $bin && -O $bin && -f $record && ! -L $record && -O $record ]] || return 1@@  [[ -f $bin && -f $record ]] || return 1'
-  'already current: the record not compared@@  cmp -s <(printf '"'"'%s\n'"'"' "$got${4:+ $4}") "$record"@@  true'
-  'already current: only the record'"'"'s first line read@@  cmp -s <(printf '"'"'%s\n'"'"' "$got${4:+ $4}") "$record"@@  [[ $(head -n 1 "$record") == "$got${4:+ $4}" ]]'
-  'already current: the pin not compared@@  cmp -s <(printf '"'"'%s\n'"'"' "$got${4:+ $4}") "$record"@@  [[ $(cut -d'"'"' '"'"' -f1 "$record") == "$got" ]]'
-  'already current: bitc modes left as they are@@chmod 0755 "$bin/bitc"; chmod 0644 "$record"@@:'
+  'already current: a link counts@@    [[ -f $f && ! -L $f && -O $f ]] || return 1@@    [[ -f $f ]] || return 1'
+  'already current: the record not compared@@  cmp -s <(printf '"'"'%s\n'"'"' "$got") "$record"@@  true'
+  'already current: only the record'"'"'s first line read@@  cmp -s <(printf '"'"'%s\n'"'"' "$got") "$record"@@  [[ $(head -n 1 "$record") == "$got" ]]'
+  'already current: the pin not compared (herdr, rtk)@@  cmp -s <(printf '"'"'%s\n'"'"' "$got") "$record"@@  [[ $(cut -d'"'"' '"'"' -f1 "$record") == "${got%% *}" ]]'
+  'already current: the pin record not compared (bitc, gitleaks)@@    cmp -s <(printf '"'"'%s\n'"'"' "$sha") "$pinned" || return 1@@    :'
+  'already current: the pin record may be a link@@ ${pinned:+"$pinned"}; do@@; do'
+  'already current: bitc pin record not written@@  printf '"'"'%s\n'"'"' "$pin_sha" > "$share/.bitc.pin.sha256.new"@@  echo x > "$share/.bitc.pin.sha256.new"'
+  'already current: gitleaks pin record not written@@  printf '"'"'%s\n'"'"' "$pin_sha" > "$dir/.gitleaks.pin.sha256.new"@@  echo x > "$dir/.gitleaks.pin.sha256.new"'
+  'already current: bitc pin record kept while the binary is replaced@@  rm -f "$share/bitc.pin.sha256"@@  :'
+  'already current: gitleaks pin record kept while the binary is replaced@@  rm -f "$dir/gitleaks.pin.sha256"@@  :'
+  'already current: bitc modes left as they are@@chmod 0755 "$bin/bitc"; chmod 0644 "$record" "$pin_record"@@:'
   'already current: gitleaks mode left as it is@@then chmod 0755 "$dir/gitleaks"; fi@@then :; fi'
   'already current: herdr mode left as it is@@    chmod 0755 "$bin/herdr"@@    :'
   'already current: rtk mode left as it is@@    chmod 0755 "$bin/rtk"@@    :'
@@ -156,22 +162,22 @@ fi'
   'downgrade: herdr not checked@@  guard_downgrade herdr @@  : guard_downgrade herdr @@downgrade, herdr: a newer installed one is refused even with --yes; nothing downloaded or changed'
   'downgrade: rtk not checked@@  guard_downgrade rtk @@  : guard_downgrade rtk @@downgrade, rtk: a newer installed one is refused even with --yes; nothing downloaded or changed'
   'downgrade: checked only after the download@@  guard_downgrade bitc "$bin/bitc" "${pin_tag#v}" "${pin_tag#v}" '"'"'"release":true'"'"' "\"version\":\"$version_re\"" version --json
-  local record="$HOME/.local/share/crewkit/bitc.sha256"
-  if installed_is_pinned "$bin/bitc" "${pin_tag#v}" "$record"; then
+  local record="$HOME/.local/share/crewkit/bitc.sha256" pin_record="$HOME/.local/share/crewkit/bitc.pin.sha256"
+  if installed_is_pinned "$bin/bitc" "${pin_tag#v}" "$record" "$pin_sha" "$pin_record"; then
     echo "  bitc $pin_tag is installed already: nothing to download"
     outcome=current
     # The modes tools/heavy_lock.py asks for, as an install would leave them.
-    if ((yes)); then chmod 0755 "$bin/bitc"; chmod 0644 "$record"; fi
+    if ((yes)); then chmod 0755 "$bin/bitc"; chmod 0644 "$record" "$pin_record"; fi
     return 0
   fi
   ((yes)) || return 0
   workdir
-  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"@@  local record="$HOME/.local/share/crewkit/bitc.sha256"
-  if installed_is_pinned "$bin/bitc" "${pin_tag#v}" "$record"; then
+  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"@@  local record="$HOME/.local/share/crewkit/bitc.sha256" pin_record="$HOME/.local/share/crewkit/bitc.pin.sha256"
+  if installed_is_pinned "$bin/bitc" "${pin_tag#v}" "$record" "$pin_sha" "$pin_record"; then
     echo "  bitc $pin_tag is installed already: nothing to download"
     outcome=current
     # The modes tools/heavy_lock.py asks for, as an install would leave them.
-    if ((yes)); then chmod 0755 "$bin/bitc"; chmod 0644 "$record"; fi
+    if ((yes)); then chmod 0755 "$bin/bitc"; chmod 0644 "$record" "$pin_record"; fi
     return 0
   fi
   ((yes)) || return 0

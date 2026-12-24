@@ -2030,6 +2030,72 @@ goes_in_again() {
 
 mode_of() { ls -ld "$1" | cut -c1-10; }
 
+# new_build TOOL: pin another archive (bitc or gitleaks) under the same version; its binary prints
+# what the last one printed.
+new_build() {
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stage-$1/$1"
+  tar -czf "$FIXTURES/$DG_ASSET" -C "$BATS_TEST_TMPDIR/stage-$1" "$1"
+  sed -i.bak "s/_SHA256_linux_amd64=.*/_SHA256_linux_amd64=$(sha_of "$FIXTURES/$DG_ASSET")/" "$TREE/pins/$1.env"
+  case $1 in
+    bitc) sums bitc ;;
+    gitleaks) sums "gitleaks-$DG_PIN" ;;
+  esac
+}
+
+# pin_rec_of: where bitc's and gitleaks's record of the pinned archive's sha256 is.
+pin_rec_of() {
+  case $DG_TOOL in
+    gitleaks) printf '%s' "$DG_BIN.pin.sha256" ;;
+    *) printf '%s' "$HOME/.local/share/crewkit/$DG_TOOL.pin.sha256" ;;
+  esac
+}
+
+@test "already current: a changed pinned archive under the same version is installed (bitc, gitleaks)" {
+  local t
+  for t in bitc gitleaks; do
+    put_in "$t"
+    new_build "$t"
+    goes_in_again
+    stays_current
+  done
+}
+
+@test "already current: without the pin's record, or with a wrong or linked one, the release is installed again" {
+  local t p
+  for t in bitc gitleaks; do
+    put_in "$t"
+    p=$(pin_rec_of)
+    mv "$p" "$BATS_TEST_TMPDIR/pin.$t.gone"
+    goes_in_again
+    hex64 1 > "$p"
+    goes_in_again
+    mv "$p" "$BATS_TEST_TMPDIR/pin.$t"
+    ln -s "$BATS_TEST_TMPDIR/pin.$t" "$p"
+    goes_in_again
+    [ ! -L "$p" ]
+    stays_current
+  done
+}
+
+# An install that stops after the binary is replaced must not leave the old pin's record behind: if
+# the old pin then came back, it would vouch for the new pin's binary.
+@test "already current: an install that stops half way leaves no pin record (bitc, gitleaks)" {
+  local t p real
+  real=$(command -v mv)
+  for t in bitc gitleaks; do
+    put_in "$t"
+    p=$(pin_rec_of)
+    new_build "$t"
+    # shellcheck disable=SC2016  # ${!#} expands in the stub
+    printf '#!/usr/bin/env bash\ncase ${!#} in *.pin.sha256) exit 1 ;; esac\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/stubs/mv"
+    chmod +x "$BATS_TEST_TMPDIR/stubs/mv"
+    dg_run --yes
+    "$real" "$BATS_TEST_TMPDIR/stubs/mv" "$BATS_TEST_TMPDIR/mv.$t"
+    [ "$status" -eq 1 ] || { echo "$t: $output"; return 1; }
+    [ ! -e "$p" ]
+  done
+}
+
 @test "already current: a --yes run still puts the file modes right, and a dry run leaves them" {
   local t
   for t in bitc gitleaks herdr rtk; do
@@ -2041,9 +2107,10 @@ mode_of() { ls -ld "$1" | cut -c1-10; }
     [ "$(mode_of "$DG_BIN")" = "-rwxr-xr-x" ] || { echo "$t: $(mode_of "$DG_BIN")"; return 1; }
   done
   dg bitc
-  chmod 0664 "$(rec_of)"
+  chmod 0664 "$(rec_of)" "$(pin_rec_of)"
   stays_current
   [ "$(mode_of "$(rec_of)")" = "-rw-r--r--" ]
+  [ "$(mode_of "$(pin_rec_of)")" = "-rw-r--r--" ]
 }
 
 @test "already current: rtk with its hook set-up gone runs rtk init again, without a download" {

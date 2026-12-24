@@ -130,15 +130,18 @@ already. The step says so and counts as already current, in a dry run too. All o
   `herdr <version>`, as in step 4 below);
 - the binary and its record are plain files of yours, not links;
 - the record holds the binary's sha256. bitc's record is `~/.local/share/crewkit/bitc.sha256`,
-  gitleaks's is `gitleaks.sha256` beside the binary. herdr and rtk have `herdr.sha256` and
-  `rtk.sha256` in `~/.local/share/crewkit/`, which also hold the pinned archive's sha256, so a
-  newly pinned build that prints the same version is installed.
+  gitleaks's is `gitleaks.sha256` beside the binary, and herdr and rtk have `herdr.sha256` and
+  `rtk.sha256` in `~/.local/share/crewkit/`;
+- the pinned archive's sha256 is recorded too, so a newly pinned build that prints the same
+  version is installed: after the binary's in `herdr.sha256` and `rtk.sha256`, and in a file of
+  its own for the other two (`bitc.pin.sha256` and `gitleaks.pin.sha256`, beside their records,
+  which hold one hash only).
 
-Otherwise the step installs the release, as far as the downgrade check above lets it. A herdr or
-rtk installed before these records existed is downloaded once more.
+Otherwise the step installs the release, as far as the downgrade check above lets it. A tool
+installed before the record of its archive existed is downloaded once more.
 
-With `--yes`, a step that downloads nothing still gives the binary mode 0755 (and bitc's record
-0644). herdr still runs its integration for each agent CLI on PATH, so one added since gets its
+With `--yes`, a step that downloads nothing still gives the binary mode 0755 (and bitc's two
+records 0644). herdr still runs its integration for each agent CLI on PATH, so one added since gets its
 own; the step counts as already current all the same. rtk still runs `rtk init` when its hook or
 the `@RTK.md` line is missing, and then counts as installed.
 
