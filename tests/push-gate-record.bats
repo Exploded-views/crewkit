@@ -453,7 +453,7 @@ part records of 4: have 1 3, missing 2 4 (command $(digest "${PART_CMD[@]}" | cu
 }
 
 # planned K/N: a part whose report names the plan that $SB/plan holds; the command is the same for each.
-PLAN_CMD=(sh -c '{ [ ! -s "$0" ] || echo "plan $(cat "$0")"; echo "ran part $CREWKIT_RECORD_PART"; } > "$CREWKIT_RECORD_OUT"')
+PLAN_CMD=(sh -c '{ [ ! -s "$0" ] || echo "plan $(cat "$0") $CREWKIT_RECORD_PART"; echo "ran part $CREWKIT_RECORD_PART"; } > "$CREWKIT_RECORD_OUT"')
 planned() { run "$GATE" record full --part "$1" -- "${PLAN_CMD[@]}" "$SB/plan"; }
 
 @test "parts: only parts of one plan join, and the last line says so" {
@@ -482,12 +482,13 @@ planned() { run "$GATE" record full --part "$1" -- "${PLAN_CMD[@]}" "$SB/plan"; 
 @test "record: a report's plan line comes first, once, and is exact" {
   sandbox
   local a body; a=$(digest a)
-  rec -- sh -c 'printf "plan %s\nran x\n" "$1" > "$CREWKIT_RECORD_OUT"' _ "$a"
+  rec -- sh -c 'printf "plan %s 1/1\nran x\n" "$1" > "$CREWKIT_RECORD_OUT"' _ "$a"
   [ "$status" -eq 0 ]
   [ "$(sed -n 7,9p "$(joined)")" = "plan $a"$'\n'"ran x"$'\n'"end 9" ]
   mv "$RD" "$RD.first"
-  for body in "ran x\nplan $a\n" "plan $a\nplan $a\nran x\n" "plan ${a%?}\nran x\n" "plan ${a}0\nran x\n" \
-    "plan $(tr a-f A-F <<<"$a")\nran x\n" "plan \nran x\n" "plan $a\n"; do
+  for body in "ran x\nplan $a 1/1\n" "plan $a 1/1\nplan $a 1/1\nran x\n" "plan ${a%?} 1/1\nran x\n" "plan ${a}0 1/1\nran x\n" \
+    "plan $(tr a-f A-F <<<"$a") 1/1\nran x\n" "plan \nran x\n" "plan $a 1/1\n" "plan $a\nran x\n" "plan $a 0/1\nran x\n" \
+    "plan $a 1/1 x\nran x\n"; do
     rec -- sh -c 'printf "%b" "$1" > "$CREWKIT_RECORD_OUT"' _ "$body"
     [ "$status" -eq 1 ] || { echo "$body: $output"; return 1; }
     no_record
@@ -530,6 +531,84 @@ planned() { run "$GATE" record full --part "$1" -- "${PLAN_CMD[@]}" "$SB/plan"; 
     good; put "$f" "${G[@]:0:5}" "$bad" "${G[6]}"; check
     [ "$status" -eq 1 ] || { echo "taken: $bad"; return 1; }
   done
+}
+
+@test "record: nothing the command does to its clone reaches the source's files" {
+  sandbox
+  local before; before=$(find .git/objects -type f -exec ls -l {} + | sort)
+  [ -n "$before" ]
+  # the private folder is on the same file system, where git would link the files instead of copying them
+  rec -- sh -c 'find .git/objects -type f -exec chmod u+w {} + && for f in $(find .git/objects -type f); do echo x >> "$f"; done; true'
+  [ "$(find .git/objects -type f -exec ls -l {} + | sort)" = "$before" ]
+  git fsck --full
+  rec -- true
+  [ "$status" -eq 0 ]
+  [ "$(find .git/objects -type f -exec ls -l {} + | sort)" = "$before" ]
+}
+
+@test "record: a report of another part than the one asked for is refused" {
+  sandbox
+  local a; a=$(digest a)
+  rec -- sh -c 'printf "plan %s 2/3\nran x\n" "$1" > "$CREWKIT_RECORD_OUT"' _ "$a"
+  [ "$status" -eq 1 ]
+  [ "$output" = "record: the command ran part 2/3, not the whole; no record written" ]
+  rec --part 1/3 -- sh -c 'printf "plan %s 2/3\nran x\n" "$1" > "$CREWKIT_RECORD_OUT"' _ "$a"
+  [ "$status" -eq 1 ]
+  [ "$output" = "record: the command ran part 2/3, not part 1/3; no record written" ]
+  rec --part 1/3 -- sh -c 'printf "plan %s 1/1\nran x\n" "$1" > "$CREWKIT_RECORD_OUT"' _ "$a"
+  [ "$status" -eq 1 ]
+  no_record
+}
+
+# late_stop ARG...: record with ARGs, where the first uname after the command sends the recorder a TERM.
+late_stop() {
+  mkdir -p "$SB/bin"
+  printf '#!/bin/sh\nkill -TERM "$(cat "%s")"\nexec "%s" "$@"\n' "$SB/pid" "$(command -v uname)" > "$SB/bin/uname"
+  chmod +x "$SB/bin/uname"
+  run env PATH="$SB/bin:$PATH" bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$SB/pid" "$GATE" record full "$@"
+}
+
+@test "record: a stop after the command has ended writes nothing, or says what stands" {
+  sandbox
+  late_stop -- true
+  [ "$status" -eq 1 ]; [ "$output" = "record: stopped by a signal; no record written" ]
+  no_record; no_private
+  late_stop --part 1/2 -- true
+  [ "$status" -eq 1 ]
+  no_record; no_private
+}
+
+@test "record: a relative TMPDIR reaches the command as a whole path" {
+  sandbox
+  mkdir -p "$SB/t"
+  run env TMPDIR=../t "$GATE" record full -- sh -c 'case $TMPDIR in /*) mktemp ;; *) echo "relative: $TMPDIR"; exit 1 ;; esac'
+  [ "$status" -eq 0 ]
+  [ -z "$(ls -A "$SB/t" | grep crewkit-record)" ]
+}
+
+@test "record: a shallow checkout whose origin moved on after a fetch can record" {
+  sandbox
+  git push -q origin main
+  git clone -q --depth 1 "file://$R" "$SB/shallow"
+  commit b.txt b; git push -q origin main
+  cd "$SB/shallow"
+  git fetch -q --depth 1 origin
+  [ "$(git rev-parse origin/main)" != "$(git rev-parse HEAD)" ]
+  rec -- sh -c 'git rev-parse origin/main > "$1"' _ "$SB/seen"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(cat "$SB/seen")" = "$(git rev-parse origin/main)" ]
+}
+
+@test "rules: a byte that is no character does not take a ref or a URL out of a rule" {
+  local utf; utf=$(locale -a | grep -iE '^(C|en_US)\.utf-?8$' | head -1)
+  [ -n "$utf" ] || skip "no UTF-8 locale here"
+  sandbox
+  rules '. ^refs/heads/[^/]+$ full'
+  run env LC_ALL="$utf" "$GATE" record-check "$URL" $'refs/heads/caf\xe9' "$(git rev-parse HEAD)"
+  [ "$status" -eq 1 ]
+  rules '^/.*$ . full'
+  run env LC_ALL="$utf" "$GATE" record-check $'/srv/caf\xe9.git' refs/heads/main "$(git rev-parse HEAD)"
+  [ "$status" -eq 1 ]
 }
 
 @test "parts: two parts ending at once give the joined record" {
@@ -755,11 +834,12 @@ refused() { check; [ "$status" -eq 1 ] || { echo "taken as a record: ${1:-}"; ca
   # the pattern as docs/push-gate.md has it, with only the host changed to a made-up one
   local u pattern
   pattern=$(sed -n 's/ .*//; /^github.*repo/{s/^github/example/p;q;}' "$REPO/docs/push-gate.md")
-  [ "$pattern" = 'example\.com[:/]owner/repo(\.git)?$' ]
+  [ "$pattern" = 'example\.com[:/]([0-9]+/)?owner/repo(\.git)?/?$' ]
   rules "$pattern . full"
   for u in git@example.com:owner/repo.git ssh://git@example.com/owner/repo.git \
     https://example.com/owner/repo.git https://example.com/owner/repo \
-    https://user@example.com/owner/repo.git; do
+    https://user@example.com/owner/repo.git https://example.com/owner/repo/ https://example.com/owner/repo.git/ \
+    ssh://git@example.com:22/owner/repo.git; do
     URL=$u; check
     [ "$status" -eq 1 ] || { echo "not asked: $u"; return 1; }
   done

@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "local-run.py"
 
 LINTS = ("lint-skills", "mutant-budget", "check-workflows", "lint-waiters", "lint-locks", "lint-slips", "lint-kill")
-QUICK = ("repo-names", "export-self-test", *LINTS, "markdown-lint", "shellcheck")
+QUICK = ("repo-names", "export-self-test", *LINTS, "markdown-lint", "shellcheck", "scrub-self-test", "scrub-secrets")
 BATS = ("alpha.bats", "beta.bats", "gamma.bats")
 MODULES = ("test_one.py", "test_repo_names.py", "test_export.py")
 
@@ -108,6 +108,8 @@ class Tree(unittest.TestCase):
         for name in BATS:
             self.write(f"tests/{name}", '@test "x" { :; }\n')
         self.write("tests/run.sh", RUN_SH, 0o755)
+        self.write("tools/scrub.sh", '#!/usr/bin/env bash\necho "scrub $*" >> "$TRACE"\n'
+                                     'case " $FAIL " in *" scrub "*) exit 1 ;; esac\n', 0o755)
         self.write("tests/bats-times.json", json.dumps({"alpha.bats": 40, "beta.bats": 30, "gamma.bats": 20}))
         self.write("tests/mutants/a.json", json.dumps({"mutants": [{}, {}]}))
         self.write("tests/mutants/b.json", json.dumps({"mutants": [{}, {}, {}]}))
@@ -160,7 +162,7 @@ class Tree(unittest.TestCase):
             word = line.split()[0]
             if word in ("check", "module"):
                 out.append(line)
-            elif word in ("shellcheck", "npx", "bats"):
+            elif word in ("shellcheck", "npx", "bats", "scrub"):
                 if not out or out[-1] != word:
                     out.append(word)
         return out
@@ -216,8 +218,10 @@ class Run(Tree):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         order = self.order()
         quick = ["module test_repo_names.py", "module test_export.py", *[f"check {n}" for n in LINTS],
-                 "npx", "shellcheck"]
+                 "npx", "shellcheck", "scrub"]
         self.assertEqual(order[:len(quick)], quick)
+        self.assertEqual([line for line in self.traced() if line.startswith("scrub")],
+                         ["scrub --self-test", "scrub --secrets-only"])
         self.assertEqual(sorted(order[len(quick):]),
                          sorted(["bats", *[f"module {m}" for m in MODULES], "module test_ob.py"]))
         self.assertEqual(sum(1 for line in self.traced() if line.startswith("bats ")), 1)
@@ -349,7 +353,7 @@ class Seams(Tree):
 
     def test_a_part_with_nothing_to_run_is_no_pass(self):
         out = self.base / "report"
-        r = self.run_script("--part", "16/16", CREWKIT_RECORD_OUT=str(out))
+        r = self.run_script("--part", "16/16", CREWKIT_RECORD_OUT=str(out), CREWKIT_RECORD_PART="16/16")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(r.stdout.splitlines()[-1], "local-run: part 16/16 FAILED: nothing to run")
         self.assertEqual(self.traced(), [])
@@ -359,6 +363,23 @@ class Seams(Tree):
         # push-gate.sh record gives the script 5 seconds after a TERM, then kills it: by then the
         # script must have killed its own steps, or they would be left
         self.assertLessEqual(self.module().GRACE, 2)
+
+    def test_with_a_report_asked_for_the_part_is_the_recorders_to_say(self):
+        out = self.base / "report"
+        for args, env in ((["--part", "2/3"], {}), (["--list"], {}), (["--plan"], {}), (["--plan", "2"], {}),
+                          (["--list"], {"CREWKIT_RECORD_PART": "1/2"})):
+            with self.subTest(args=args, env=env):
+                out.write_text("ran an older run\n")
+                r = self.run_script(*args, CREWKIT_RECORD_OUT=str(out), **env)
+                self.assertEqual(r.returncode, 64, r.stdout)
+                self.assertIn("CREWKIT_RECORD_OUT", r.stderr)
+                self.assertEqual(self.traced(), [])
+                self.assertFalse(out.exists())
+        for args, env in ((["--part", "2/3"], {"CREWKIT_RECORD_PART": "2/3"}), (["--part", "1/1"], {}), ([], {})):
+            with self.subTest(args=args, env=env):
+                self.assertEqual(self.run_script(*args, CREWKIT_RECORD_OUT=str(out), **env).returncode, 0)
+                want = env.get("CREWKIT_RECORD_PART", "1/1")
+                self.assertTrue(out.read_text().splitlines()[0].endswith(f" {want}"))
 
     def test_an_old_report_does_not_outlive_the_start(self):
         out = self.base / "report"
@@ -384,12 +405,12 @@ class Seams(Tree):
 
     def plan(self, *args):
         out = self.base / "report"
-        r = self.run_script(*args, CREWKIT_RECORD_OUT=str(out))
+        r = self.run_script(*args, CREWKIT_RECORD_OUT=str(out), CREWKIT_RECORD_PART=args[1])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         first = out.read_text().splitlines()[0]
-        self.assertRegex(first, r"\Aplan [0-9a-f]{64}\Z")
+        self.assertRegex(first, rf"\Aplan [0-9a-f]{{64}} {args[1]}\Z")
         self.assertIn(f", plan {first[5:17]}, commit ", r.stdout.splitlines()[-1])
-        return first
+        return first.split()[1]
 
     def test_the_parts_of_one_split_name_the_same_plan_and_any_other_split_another(self):
         one = self.plan("--part", "1/2")
@@ -406,11 +427,11 @@ class Seams(Tree):
     def test_the_report_names_the_part_and_the_commit(self):
         out = self.base / "report"
         sha = self.git("rev-parse", "HEAD").strip()
-        r = self.run_script("--part", "2/2", CREWKIT_RECORD_OUT=str(out))
+        r = self.run_script("--part", "2/2", CREWKIT_RECORD_OUT=str(out), CREWKIT_RECORD_PART="2/2")
         self.assertIn(f"ran part 2/2 of commit {sha}", out.read_text().splitlines())
         self.assertRegex(r.stdout.splitlines()[-1], rf"\Alocal-run: part 2/2 passed, plan [0-9a-f]{{12}}, commit {sha[:12]}\Z")
         self.write("tests/new.txt", "x")
-        r = self.run_script("--part", "2/2", CREWKIT_RECORD_OUT=str(out))
+        r = self.run_script("--part", "2/2", CREWKIT_RECORD_OUT=str(out), CREWKIT_RECORD_PART="2/2")
         self.assertIn(f"ran part 2/2 of commit {sha} with uncommitted changes", out.read_text().splitlines())
         self.assertTrue(r.stdout.splitlines()[-1].endswith(f", commit {sha[:12]} with uncommitted changes"))
 
@@ -448,11 +469,12 @@ class Seams(Tree):
 
 
 class Report(Tree):
-    SHAPE = re.compile(r"(ran|left) [A-Za-z0-9 ._/@:+,-]{1,200}|plan [0-9a-f]{64}")
+    SHAPE = re.compile(r"(ran|left) [A-Za-z0-9 ._/@:+,-]{1,200}|plan [0-9a-f]{64} [0-9]+/[0-9]+")
 
     def report(self, *args, **env):
         out = self.base / "record"
         out.write_text("")
+        env.update({"CREWKIT_RECORD_PART": args[1]} if args else {})
         r = self.run_script(*args, CREWKIT_RECORD_OUT=str(out), **env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         lines = out.read_text().splitlines()
@@ -648,18 +670,30 @@ class ThisRepository(unittest.TestCase):
         jobs = self.jobs(text)
         covered = set(self.m.RUN_JOBS) | {j for left in self.m.LEFT for j in left.jobs}
         out = [f"job {j}" for j in jobs if j not in covered]
-        named = {c.ci_step for c in self.m.CHECKS} | {s for left in self.m.LEFT for s in left.steps}
-        out += [f"lint step {n}" for n, _ in self.steps(jobs["lint"]) if n not in named and n not in self.SETUP]
+        named = {c.ci_step for c in self.m.CHECKS} | {s for left in self.m.LEFT for s in left.steps} | set(self.m.RUN_STEPS)
+        for job in self.m.RUN_JOBS:
+            out += [f"{job} step {n}" for n, _ in self.steps(jobs[job]) if n not in named and n not in self.SETUP]
         return out
 
-    def test_every_job_and_every_lint_step_is_run_or_left_out(self):
+    def test_what_is_named_as_a_step_is_one(self):
+        steps = {n for lines in self.jobs(self.ci).values() for n, _ in self.steps(lines)}
+        named = [c.ci_step for c in self.m.CHECKS if c.ci_step] + [s for left in self.m.LEFT for s in left.steps]
+        self.assertEqual([n for n in [*named, *self.m.RUN_STEPS] if n not in steps], [])
+
+    def test_the_scrub_is_run_as_ci_runs_it(self):
+        steps = dict(self.steps(self.jobs(self.ci)["scrub"]))
+        ours = {c.ci_step: [" ".join(c.argv)] for c in self.m.CHECKS if c.name.startswith("scrub-")}
+        self.assertEqual({n: run for n, run in steps.items() if n not in self.SETUP}, ours)
+
+    def test_every_job_and_every_step_of_a_job_that_runs_is_run_or_left_out(self):
         self.assertEqual(self.forgotten(self.ci), [])
 
     def test_a_new_step_or_job_is_noticed(self):
         ci = self.ci.replace("      - name: No mkdir used as a lock\n",
                              "      - name: A new lint\n        run: true\n      - name: No mkdir used as a lock\n")
+        ci = ci.replace("      - name: Self-test the scrub rules\n", "      - name: Another scrub\n        run: true\n      - name: Self-test the scrub rules\n")
         ci += "  brand-new:\n    runs-on: x\n"
-        self.assertEqual(self.forgotten(ci), ["job brand-new", "lint step A new lint"])
+        self.assertEqual(self.forgotten(ci), ["job brand-new", "lint step A new lint", "scrub step Another scrub"])
 
     def test_the_lint_commands_are_the_ci_commands(self):
         steps = dict(self.steps(self.jobs(self.ci)["lint"]))
