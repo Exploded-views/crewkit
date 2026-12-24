@@ -110,6 +110,11 @@
     {"name": "rules: a URL pattern is matched in the caller's locale", "old": "| LC_ALL=C grep -Eq -e \"${rr_url[i]}\"", "new": "| grep -Eq -e \"${rr_url[i]}\""},
     {"name": "rules: a ref pattern is matched in the caller's locale", "old": "| LC_ALL=C grep -Eq -e \"${rr_ref[i]}\"", "new": "| grep -Eq -e \"${rr_ref[i]}\""},
     {"name": "parts: a stop at the join is not said", "old": "[[ -z $rec_stopped ]] || said=\"stopped by a signal\"", "new": ":"},
-    {"name": "parts: a join that can't be written says no record at all", "old": "echo \"record: $said; part $part is recorded, the parts are not joined\" >&2", "new": "echo \"record: $said; no record written\" >&2"}
+    {"name": "parts: a join that can't be written says no record at all", "old": "echo \"record: $said; part $part is recorded, the parts are not joined\" >&2", "new": "echo \"record: $said; no record written\" >&2"},
+    {"name": "rules: a URL pattern is checked in the caller's locale", "old": "LC_ALL=C grep -Eq -e \"$u\"", "new": "grep -Eq -e \"$u\""},
+    {"name": "rules: a ref pattern is checked in the caller's locale", "old": "LC_ALL=C grep -Eq -e \"$r\"", "new": "grep -Eq -e \"$r\""},
+    {"name": "hook: a list of refs cut short in the records step is not seen", "old": "|| fatal \"the list of refs was cut short\"", "new": "|| true"},
+    {"name": "hook: a tag of a tree is only said to be missing", "old": "fatal \"the pushed commit isn't in this repository, or is no commit\"", "new": "fatal \"the pushed commit isn't in this repository\""},
+    {"name": "record-check: a tag of a tree is only said to be missing", "old": "the commit isn't in this repository, or is no commit", "new": "the commit isn't in this repository"}
   ]
 }

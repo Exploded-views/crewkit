@@ -240,7 +240,8 @@ github\.com[:/]([0-9]+/)?owner/repo(\.git)?/?$ ^refs/             full
 
 A push URL no rule matches is asked for nothing, so cover every form you push to. The pattern above
 takes ssh with or without a port, https with or without a user name, and an ending `.git` or `/`. Letters
-have to match in case. Patterns are matched byte by byte.
+have to match in case. Patterns are matched byte by byte. The part for a port also takes a folder
+whose name is a number, as in `git@example.com:22/owner/repo`: such a push is asked for a record too.
 
 `full` takes a record of any command, so a run of `record full -- true` satisfies it. `full:<sum>`
 takes only a record whose `command` line holds that sum, 64 lowercase hex: the sha256 of the

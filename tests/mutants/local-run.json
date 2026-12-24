@@ -64,7 +64,13 @@
     {"name": "the report does not name the part it ran", "old": "f\"plan {plan} {k}/{n}\"", "new": "f\"plan {plan} 1/1\""},
     {"name": "the scrub's self-test is not run", "old": "(\"tools/scrub.sh\", \"--self-test\")", "new": "(\"tools/scrub.sh\", \"--secrets-only\")"},
     {"name": "a failed test is not named", "old": "RED.findall(text) if judge else []", "new": "[]"},
-    {"name": "a failed test of a module is not named", "old": "|(?:FAIL|ERROR): .*)\", re.M)", "new": ")\", re.M)"},
-    {"name": "where a failed bats test stands is not said", "old": "(?:\\n#.*){0,3}", "new": ""}
+    {"name": "a failed test of a module is not named", "old": "|(?:FAIL|ERROR|UNEXPECTED SUCCESS): .*)\", re.M)", "new": ")\", re.M)"},
+    {"name": "where a failed bats test stands is not said", "old": "(?:\\n#.*){0,3}", "new": ""},
+    {"name": "all of a failed bats test's output is shown behind its name", "old": "(?:\\n#.*){0,3}", "new": "(?:\\n#.*)*"},
+    {"name": "a test that passed against its mark is not named", "old": "|UNEXPECTED SUCCESS): .*)", "new": "): .*)"},
+    {"name": "a lint's own error lines are named as tests", "old": "RED.findall(text) if judge else []", "new": "RED.findall(text)"},
+    {"name": "the caller's FORCE_COLOR reaches the steps", "old": "self.env.pop(\"FORCE_COLOR\", None)", "new": "pass"},
+    {"name": "the caller's PYTHON_COLORS reaches the steps", "old": "self.env.pop(\"PYTHON_COLORS\", None)", "new": "pass"},
+    {"name": "the steps are not told to leave colour out", "old": "self.env[\"NO_COLOR\"] = \"1\"", "new": "pass"}
   ]
 }

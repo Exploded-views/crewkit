@@ -184,7 +184,7 @@ record_require() {
     [[ $lsha =~ ^0+$ ]] && continue   # a delete
     record_asked "$url" "$rref" || fatal "grep failed on a record rule"
     [[ $asked != none ]] || continue
-    tree=$(g rev-parse --verify -q "$lsha^{commit}^{tree}") || fatal "the pushed commit isn't in this repository"
+    tree=$(g rev-parse --verify -q "$lsha^{commit}^{tree}") || fatal "the pushed commit isn't in this repository, or is no commit"
     record_answers "$tree" "$asked" && continue
     [[ $said == *" $tree "* ]] || { say "$rec_why"; said+="$tree "; }
     missing=1
@@ -214,7 +214,7 @@ cmd_record_check() {
   [[ $sha =~ ^0+$ ]] && exit 0   # a delete
   record_asked "$url" "$ref" || { echo "push-gate: grep failed on a record rule" >&2; exit 1; }
   [[ $asked != none ]] || exit 0
-  tree=$(g rev-parse --verify -q "$sha^{commit}^{tree}") || { echo "push-gate: the commit isn't in this repository" >&2; exit 1; }
+  tree=$(g rev-parse --verify -q "$sha^{commit}^{tree}") || { echo "push-gate: the commit isn't in this repository, or is no commit" >&2; exit 1; }
   record_answers "$tree" "$asked" || { echo "push-gate: $rec_why" >&2; exit 1; }
   exit 0
 }

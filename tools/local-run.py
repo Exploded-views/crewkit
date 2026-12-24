@@ -45,7 +45,7 @@ TIMES = "tests/local-run-times.json"
 MARKDOWNLINT = "markdownlint-cli2@0.18.1"
 TAIL = 30
 # a failed test in what a runner writes: bats' line with up to 3 lines that say where, or unittest's heading
-RED = re.compile(r"^(?:not ok\b.*(?:\n#.*){0,3}|(?:FAIL|ERROR): .*)", re.M)
+RED = re.compile(r"^(?:not ok\b.*(?:\n#.*){0,3}|(?:FAIL|ERROR|UNEXPECTED SUCCESS): .*)", re.M)
 GRACE = 2  # seconds from TERM to KILL; well under the 5 that `push-gate.sh record` gives this script itself
 
 
@@ -276,6 +276,10 @@ class Run:
         self.env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         self.env.pop("CREWKIT_RECORD_OUT", None)
         self.env.pop("CREWKIT_RECORD_PART", None)
+        # no colour: Python 3.14 colours unittest's last line when told to, and then it is no plain OK
+        self.env["NO_COLOR"] = "1"
+        self.env.pop("FORCE_COLOR", None)
+        self.env.pop("PYTHON_COLORS", None)
 
     def stop(self, signum, _frame):
         self.stopped = self.stopped or signum

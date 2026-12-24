@@ -152,6 +152,7 @@ md_commit() { # md_commit FILE...: stage the files (Markdown or not) and commit 
   IFS=: read -ra dirs <<<"$PATH"
   for d in "${dirs[@]}"; do
     if [[ -x $d/npx ]]; then
+      [[ -r $d ]] || continue   # can't be listed, so not linked: left out
       n=$((n + 1))
       mkdir "$BATS_TEST_TMPDIR/no-npx-$n"
       ln -s "$d"/* "$BATS_TEST_TMPDIR/no-npx-$n/"
