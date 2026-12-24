@@ -981,18 +981,23 @@ brew_untouched() {
 # said LINE: LINE is one whole line of the output.
 said() { grep -qxF -- "$1" <<<"$output" || { echo "missing line: $1"; echo "$output"; return 1; }; }
 
-brew_line() { printf '  another herdr found: %s (version 0.9.1, read from its Homebrew link; not run)' "$1"; }
+brew_line() { printf '  another herdr found: %s (version 0.9.1, read from its Homebrew link)' "$1"; }
 
 # shellcheck disable=SC2016  # the backticks are printed as they are
-plain_line() { printf '  another herdr found: %s (version not read, it was not run; `%s --version` prints it)' "$1" "$1"; }
+plain_line() { printf '  another herdr found: %s (version not read; `%s --version` prints it)' "$1" "$1"; }
 
 runs_line() { printf '  note: with this PATH the command herdr runs %s' "$1"; }
 
-# shellcheck disable=SC2016  # the backticks are printed as they are
-server_line() { printf '  note: a herdr server already running may be another build than %s: stop it with `herdr server stop` when what runs in its panes may end, then start herdr again' "$HOME/.local/bin/herdr"; }
+will_line() { printf '  note: with this PATH, once installed, the command herdr will run %s' "$1"; }
 
 # shellcheck disable=SC2016  # the backticks are printed as they are
-keep_one_line() { printf '%s' '  note: to keep one copy, `brew uninstall herdr` removes the Homebrew one (`brew unlink herdr` only takes it off the PATH); the installer removes nothing'; }
+server_line() { printf '%s' '  note: a herdr server already running keeps its build until it is restarted. Stopping it ends every session in its panes: when you can lose them, after this install, run `herdr server stop`, then start herdr again'; }
+
+# path_line DIR: the remedy when another herdr, in DIR, wins.
+path_line() { printf '  note: to have the command herdr run %s, put ~/.local/bin before %s on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes' "$HOME/.local/bin/herdr" "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+keep_one_line() { printf '%s' '  note: to remove the Homebrew copy, if nothing else needs it: `brew uninstall herdr` (`brew unlink herdr` only takes it off the PATH); the installer removes nothing'; }
 
 @test "herdr elsewhere: a dry run names a Homebrew copy with the version from its link, and changes nothing" {
   herdr_release v0.9.5
@@ -1003,8 +1008,9 @@ keep_one_line() { printf '%s' '  note: to keep one copy, `brew uninstall herdr` 
   [ "$status" -eq 0 ]
   said "$(brew_line "$root/bin/herdr")"
   said "$(runs_line "$root/bin/herdr")"
-  said "$(server_line)"
-  said "$(keep_one_line)"
+  said "$(path_line "$root/bin")"
+  [[ $output != *"server stop"* ]]
+  [[ $output != *"brew uninstall"* ]]
   brew_untouched "$root"
   [ ! -e "$HOME/.local/bin/herdr" ]
   [ ! -L "$HOME/.local/bin/herdr" ]
@@ -1019,8 +1025,9 @@ keep_one_line() { printf '%s' '  note: to keep one copy, `brew uninstall herdr` 
   [ "$status" -eq 0 ]
   said "$(brew_line "$root/bin/herdr")"
   said "$(runs_line "$root/bin/herdr")"
-  said "$(server_line)"
-  said "$(keep_one_line)"
+  said "$(path_line "$root/bin")"
+  # Ours is not there yet when the lines are printed, so nothing is offered for removal.
+  [[ $output != *"brew uninstall"* ]]
   brew_untouched "$root"
   [ -x "$HOME/.local/bin/herdr" ]
   cmp "$BATS_TEST_TMPDIR/stage-herdr/herdr" "$HOME/.local/bin/herdr"
@@ -1035,7 +1042,9 @@ keep_one_line() { printf '%s' '  note: to keep one copy, `brew uninstall herdr` 
   run_install --only herdr
   [ "$status" -eq 0 ]
   said "$(plain_line "$other")"
-  said "$(runs_line "$HOME/.local/bin/herdr")"
+  said "$(will_line "$HOME/.local/bin/herdr")"
+  [[ $output != *"the command herdr runs"* ]]
+  [[ $output != *"before "*" on your PATH"* ]]
   said "$(server_line)"
   [[ $output != *"brew uninstall"* ]]
   [[ $output != *"brew unlink"* ]]
@@ -1085,17 +1094,73 @@ keep_one_line() { printf '%s' '  note: to keep one copy, `brew uninstall herdr` 
   herdr_release v0.9.5
   local root="$BATS_TEST_TMPDIR/homebrew"
   brew_herdr "$root"
-  only_path "$root/bin" "$HOME/.local/bin"
+  only_path "$HOME/.local/bin" "$root/bin"
   run_install --yes --only herdr
   [ "$status" -eq 0 ]
   run_install --yes --only herdr
   [ "$status" -eq 0 ]
   said "  herdr v0.9.5 is installed already: nothing to download"
   said "$(brew_line "$root/bin/herdr")"
-  said "$(runs_line "$root/bin/herdr")"
+  said "$(runs_line "$HOME/.local/bin/herdr")"
   said "$(server_line)"
   said "$(keep_one_line)"
+  [[ $output != *"once installed"* ]]
   brew_untouched "$root"
+}
+
+@test "herdr elsewhere: with the Homebrew copy first and ours installed, the PATH remedy and the removal are both named" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(path_line "$root/bin")"
+  said "$(keep_one_line)"
+  [[ $output != *"server stop"* ]]
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: with ~/.local/bin not on PATH, no removal of the Homebrew copy is offered" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(path_line "$root/bin")"
+  [[ $output != *"brew uninstall"* ]]
+}
+
+@test "herdr elsewhere: one copy reached through two folder names is named once" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  ln -s "$root/bin" "$BATS_TEST_TMPDIR/alias"
+  only_path "$root/bin" "$BATS_TEST_TMPDIR/alias"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'another herdr found' <<<"$output")" -eq 1 ]
+}
+
+@test "herdr elsewhere: a path with spaces, shell characters or a control character is printed quoted" {
+  herdr_release v0.9.5
+  local spaced="$BATS_TEST_TMPDIR/My Tools" evil="$BATS_TEST_TMPDIR/a;touch INJECTED;b" esc="$BATS_TEST_TMPDIR/x"$'\e'"y" d q
+  for d in "$spaced" "$evil" "$esc"; do
+    other_herdr "$d/herdr"
+    only_path "$d"
+    run_install --only herdr
+    [ "$status" -eq 0 ]
+    printf -v q %q "$d/herdr"
+    said "$(plain_line "$q")"
+    said "$(runs_line "$q")"
+    [[ $output != *$'\e'* ]]
+  done
 }
 
 @test "herdr elsewhere: a directory listed twice on PATH names its copy once" {

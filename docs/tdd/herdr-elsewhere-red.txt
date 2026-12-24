@@ -20,3 +20,7 @@ Test 4 passes without the change: it only says that the new lines are absent.
 Added after the first code, and failing against it:
 not ok 5 herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named
 The code took any copy that is the same file as ~/.local/bin/herdr for ours, also when ours is only a link to it.
+
+After review, the wording and the conditions of the advice, quoting, and one file under two folder names.
+Against the code of the first version, 10 of the 11 "herdr elsewhere" tests fail (all but the one that says
+the new lines are absent).
