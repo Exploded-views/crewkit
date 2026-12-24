@@ -2138,6 +2138,30 @@ pin_rec_of() {
   [ "$(last_line)" = "done: 1 steps run (1 already current: herdr), exit 0" ]
 }
 
+@test "already current: a binary that gives no version is not current, whatever its record says" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    chmod 0644 "$DG_BIN"
+    dg_run --yes --allow-downgrade
+    [ "$status" -eq 0 ] || { echo "$t: $output"; return 1; }
+    [ "$(last_line)" = "done: 1 steps run (1 installed: $t), exit 0" ] || { echo "$t: $output"; return 1; }
+    grep -q "^curl .*/$DG_ASSET\$" "$CALLS"
+    dg_installed
+  done
+}
+
+# The record names the build that is there, so its build number is not in doubt.
+@test "already current: herdr gives no build-number line for the build its record names" {
+  fork_pin
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [[ $output == *"installed already"* ]]
+  [ "$(build_notes)" -eq 0 ]
+}
+
 @test "already current: memsync is not skipped, so a re-run downloads and bootstraps again" {
   put_in memsync
   dg_run --yes
@@ -2467,8 +2491,11 @@ build_notes() { grep -c 'build number cannot be compared' <<<"$output" || true; 
   fork_pin
   run_install --yes --only herdr
   [ "$status" -eq 0 ]
+  # Without the record the step installs again, and compares the download with the file there.
+  mv "$HOME/.local/share/crewkit/herdr.sha256" "$BATS_TEST_TMPDIR/herdr.record.gone"
   run_install --yes --only herdr
   [ "$status" -eq 0 ]
+  [[ $output == *"installed herdr"* ]]
   [ "$(build_notes)" -eq 0 ]
 }
 

@@ -85,7 +85,9 @@ installed one its version. They ask the binary at the path they would replace, n
 | rtk | `.local/bin/rtk` | `--version` |
 
 - Nothing there, or a version older than or equal to the pin (by semver precedence): the step
-  installs as usual, so a stale record is put right.
+  installs as usual, so a stale record is put right. The exception is an equal version whose
+  records match, which is not downloaded again (see
+  [A release that is installed already](#a-release-that-is-installed-already)).
 - A version newer than the pin: the step fails (exit 1), naming both versions, and changes
   nothing.
 - Something there that gives no version (a dangling link, a file that isn't executable, a failing
@@ -116,6 +118,8 @@ without its pre-release part.
 - A bare version that equals the base, under a tag with a pre-release part: the build is unknown.
   The step installs, and when the file differs from the download it says that the build number
   cannot be compared, so it might go back a build. A dry run has no download, so it always says so.
+  Neither happens when `herdr.sha256` names that file and the pinned archive: the build is then
+  known, and the step says it is installed already.
 - A bare version that differs from the base is compared with the base: a newer one is refused.
 - Under a tag without a pre-release part, a version equal to the tag is simply equal.
 
