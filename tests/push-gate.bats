@@ -3147,12 +3147,12 @@ vec_repo() { vec_files "$@"; vec_commit; }
   run "$GATE" doctor-watch
   [ "$status" -eq 0 ]
   [ ! -e "$NOTES" ]
-  [ "$(wc -l < "$st")" -eq 3 ]
+  [ "$(wc -l < "$st")" -eq 4 ]
   head -2 "$st" > "$st.new"; mv "$st.new" "$st"   # a state file from before the vendored line
   run "$GATE" doctor-watch
   [ "$status" -eq 0 ]
   [ ! -e "$NOTES" ]
-  [ "$(wc -l < "$st")" -eq 3 ]
+  [ "$(wc -l < "$st")" -eq 4 ]
   printf 'vec/b/ %s %s\n' "$p" "$u" >> "$HOME/.config/crewkit/push-gate-vendored"
   run "$GATE" doctor-watch
   [ "$status" -eq 0 ]
