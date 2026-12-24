@@ -294,8 +294,9 @@ has no copy, or `BASE` is empty or not a full SHA, or `git show` fails, the job 
 `install` itself and says why; on a push it writes them without running any script. The base copy
 writes to a temp file, and the step takes that file only when the copy exits 0 and the file holds
 exactly one `scope` line (`draft` or `full`) and one `install` line (`true` or `false`); a broken
-copy (it crashes, exits non-zero, writes nothing or nonsense) gets the same `full` fallback and
-the step still passes, so the pull request that fixes the script is never locked out. Nothing is
+copy (it crashes, exits non-zero, writes nothing or nonsense, or runs past its time limit of
+60 s, `CI_SCOPE_TIMEOUT`) gets the same `full` fallback and the step still passes, so the pull
+request that fixes the script is never locked out. Nothing is
 filtered at the workflow level:
 `ci-ok` is required and must report on every pull request and push, so `tools/check-workflows.py`
 fails a `pull_request` trigger with `paths`, `paths-ignore` or `branches-ignore`, or whose `types`
