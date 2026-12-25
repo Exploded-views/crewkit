@@ -673,8 +673,15 @@ class ThisRepository(unittest.TestCase):
     SETUP = ("actions/checkout", "actions/setup-python")
 
     def test_every_tracked_test_file_is_a_unit_or_named_as_left_out(self):
-        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True, check=True)
-        tests = [p for p in listed.stdout.split("\0") if not p.startswith("tests/fixtures/")
+        if os.path.lexists(ROOT / ".git"):
+            files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True,
+                                   check=True).stdout.split("\0")
+        else:  # the copy tools/mutate.py runs its mutants in has the files but no .git
+            files = []
+            for folder, folders, names in os.walk(ROOT):
+                folders[:] = [f for f in folders if f not in (".cache", "__pycache__")]
+                files += [pathlib.Path(folder, name).relative_to(ROOT).as_posix() for name in names]
+        tests = [p for p in files if not p.startswith("tests/fixtures/")
                  and re.search(r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.bats|[^/]*[-_]test\.sh)$", p)]
         self.assertGreater(len(tests), 100)
         units = self.m.unit_weights(ROOT)
