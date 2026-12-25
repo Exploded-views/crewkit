@@ -478,8 +478,15 @@ class Seams(Tree):
         self.assertNotEqual(one, heavier)
         self.write("tests/delta.bats", '@test "x" { :; }\n')   # git does not know it, the split does
         self.assertNotEqual(heavier, self.plan("--part", "1/2"))
-        self.write("tests/local-run-times.json", json.dumps({"check lint-kill": 90}))
-        self.assertNotEqual(heavier, self.plan("--part", "1/2"))
+        # only a quick check's seconds change: every unit has its own in the table, so none takes the median
+        times = {**{f"tests/{name}": 10 for name in MODULES}, "tools/board/ob": 10}
+        units, plans = [], []
+        for seconds in (10, 90):
+            self.write("tests/local-run-times.json", json.dumps({**times, "check lint-kill": seconds}))
+            units.append(self.module().unit_weights(self.root))
+            plans.append(self.plan("--part", "1/2"))
+        self.assertEqual(*units)
+        self.assertNotEqual(*plans)
 
     def test_the_report_names_the_part_and_the_commit(self):
         out = self.base / "report"
