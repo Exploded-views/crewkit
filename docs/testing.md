@@ -444,14 +444,17 @@ behavior hang some test, and bats's watchdog then kills it in seconds instead of
 file's own default or the gate's 300. A test too slow for the limit fails the baseline, which
 stops the run; it never counts as a kill.
 Both `tools/mutate.py` and `tools/mutate-check-workflows.py` also run every suite with
-`PYTHONDONTWRITEBYTECODE=1` and a new, empty `PYTHONPYCACHEPREFIX` directory per run (removed
-when the check ends, or after the run in `mutate-check-workflows.py`): cached bytecode is keyed
-by the source's mtime in whole seconds and its size, so two same-size mutants of an imported
-module written in the same second would otherwise share it, and a survivor could be reported
-killed. `tools/mutate.py` also deletes the target's own `.pyc` in its temp tree before each run,
+a new, empty `PYTHONPYCACHEPREFIX` directory outside the tree, removed when that run ends: cached
+bytecode is keyed by the source's mtime in whole seconds and its size, so two same-size mutants of
+an imported module written in the same second would otherwise share it, and a survivor could be
+reported killed. The directory may be written (a caller's `PYTHONDONTWRITEBYTECODE` is dropped), so
+a suite that starts Python many times compiles each module once a run, not at every start.
+`tools/mutate.py` also deletes the target's own `.pyc` in its temp tree before each run,
 for a suite child that ignores the environment (`python3 -I`/`-E`, a reset environment). Not
-covered: a suite child that sets its own cache prefix, or one that ignores the environment and
-imports the target through a link in another directory.
+covered: a suite child that sets its own cache prefix; one that drops the prefix or ignores the
+environment and imports the target through a link in another directory; and a suite that rewrites a
+Python module and imports it again within the same second at the same size (give it a new mtime or
+another name). A program that outlives its run may make its directory again; no later run uses it.
 
 In CI each spec runs as its own job (the `mutants` matrix in `.github/workflows/ci.yml`), so a
 slow suite can't time out the others. The job has 90 minutes (`timeout-minutes`), and mutate.py runs

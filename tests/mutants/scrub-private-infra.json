@@ -60,7 +60,7 @@
     {
       "name": "the push URLs are not checked",
       "old": "    push_urls=$(git remote get-url --push --all -- \"$r\") || refuse_infra\n",
-      "new": "    push_urls=\"\"\n"
+      "new": "    push_urls=$fetch_urls\n"
     },
     {
       "name": "the tag separator may be empty",

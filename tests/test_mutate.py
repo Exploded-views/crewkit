@@ -214,76 +214,104 @@ sys.exit(subprocess.run([sys.executable, "-I", "child.py"]).returncode)
         self.assertRegex(r.stdout, r"(?m)^  SURVIVED {5}accepted value$")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
-    def test_every_suite_run_gets_bytecode_writing_off_and_its_own_cache_prefix(self):
-        # The suite records the two bytecode settings it sees, one line per run, in a file outside
-        # the tree. The baseline and each mutant must all run with writing off and a cache prefix
-        # of their own: the settings are what keep a suite that imports the target through a link
-        # in another directory from reading another run's cached bytecode.
+    CACHE_SUITE = """import json
+import os
+import pathlib
+import subprocess
+import sys
+
+record = pathlib.Path(sys.argv[1])
+earlier = [json.loads(l)["prefix"] for l in record.read_text().splitlines()] if record.exists() else []
+prefix = os.environ.get("PYTHONPYCACHEPREFIX")
+seen = {"prefix": prefix, "flag": os.environ.get("PYTHONDONTWRITEBYTECODE"),
+        # not the whole folder: this program has compiled its own imports into it by now
+        "start": len(list(pathlib.Path(prefix).rglob("m.*.pyc"))) if prefix else None,
+        "in_tree": bool(prefix) and pathlib.Path(prefix).resolve().is_relative_to(pathlib.Path.cwd().resolve()),
+        "earlier_left": [p for p in earlier if p and os.path.exists(p)]}
+# a program that the suite starts, as a bats suite starts the tool under test
+subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'lib'); import m"], check=True)
+seen["compiled"] = len(list(pathlib.Path(prefix).rglob("m.*.pyc"))) if prefix else None
+with record.open("a") as fh:
+    fh.write(json.dumps(seen) + "\\n")
+"""
+
+    def test_no_compiled_file_goes_from_one_suite_run_into_the_next(self):
+        # Each run (the baseline and every mutant) gets a cache folder of its own: outside the tree,
+        # with nothing of the target in it when the run starts, gone before the next one starts.
+        # Nothing compiled in one run can then stand in for a mutant of another. The folder may be
+        # written: a suite that starts many Python programs compiles each module once a run, not
+        # again at every start.
         d = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, True)
         tree = d / "tree"
         tree.mkdir()
-        record = d / "record.txt"
+        record = d / "record.txt"  # outside the tree
         (tree / "lib").mkdir()
         (tree / "lib" / "m.py").write_text("def f():\n    return 1\n")
-        (tree / "suite.py").write_text(
-            "import os\n"
-            f"with open({str(record)!r}, 'a') as fh:\n"
-            "    fh.write(repr(os.environ.get('PYTHONDONTWRITEBYTECODE')) + '\\t'\n"
-            "             + repr(os.environ.get('PYTHONPYCACHEPREFIX')) + '\\n')\n")
+        (tree / "suite.py").write_text(self.CACHE_SUITE)
         subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
         subprocess.run(["git", "add", "."], cwd=tree, check=True)
         spec = tree / "m.json"
         spec.write_text(json.dumps({
-            "target": "lib/m.py", "suite": [sys.executable, "suite.py"],
+            "target": "lib/m.py", "suite": [sys.executable, "suite.py", str(record)],
             "mutants": [{"name": "first value", "old": "return 1", "new": "return 20"},
                         {"name": "second value", "old": "return 1", "new": "return 30"}]}))
-        # A caller's own bytecode settings must not leak in and stand for the runner's.
-        clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
-        with mock.patch.dict(os.environ, clean, clear=True):
+        # The caller's own settings must not reach the suite: writing off, and a folder shared by all runs.
+        shared = d / "callers-cache"
+        shared.mkdir()
+        with mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(shared)}):
             r = self.run_tool(tree, spec)
-        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
-        lines = record.read_text().splitlines()
-        self.assertEqual(len(lines), 3, lines)  # the baseline and two mutants
-        seen = [line.split("\t") for line in lines]
-        for flag, prefix in seen:
-            self.assertEqual(flag, repr("1"), lines)
-            self.assertNotIn(prefix, (repr(None), repr("")), lines)
-        self.assertEqual(len({prefix for _, prefix in seen}), 3, lines)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)  # the suite accepts both mutants
+        self.assertEqual(r.stdout.count("SURVIVED"), 2, r.stdout + r.stderr)
+        runs = [json.loads(line) for line in record.read_text().splitlines()]
+        self.assertEqual(len(runs), 3, runs)  # the baseline and two mutants
+        for run in runs:
+            self.assertIsNone(run["flag"], runs)
+            self.assertTrue(run["prefix"], runs)
+            self.assertNotEqual(run["prefix"], str(shared), runs)
+            self.assertFalse(run["in_tree"], runs)
+            self.assertEqual(run["start"], 0, runs)
+            self.assertEqual(run["compiled"], 1, runs)
+            self.assertEqual(run["earlier_left"], [], runs)
+        self.assertEqual(len({run["prefix"] for run in runs}), 3, runs)
+        self.assertFalse(os.path.exists(runs[-1]["prefix"]), "the last run's cache folder is left behind")
 
-    def test_the_check_workflows_runner_gives_each_suite_run_fresh_uncached_bytecode(self):
+    def test_the_check_workflows_runner_gives_each_suite_run_a_new_empty_cache_folder(self):
         # tools/mutate-check-workflows.py has a fixed target, mutants and suite, and its tree is its
         # own temp copy, so a same-size reuse cannot be arranged from outside. What can be checked
-        # without running the real suites is the environment each suite process gets: bytecode
-        # writing off, and a cache prefix that is set and is not shared with the previous run.
+        # without running the real suites is what each suite process gets: a cache folder of its own
+        # that is empty, may be written, and is gone before the next run.
         path = SCRIPT.parent / "mutate-check-workflows.py"
         loaded = importlib.util.spec_from_file_location("mutate_check_workflows_under_test", path)
         runner = importlib.util.module_from_spec(loaded)
         loaded.loader.exec_module(runner)
         import heavy_lock
-        calls = []
+        seen = []
 
         def fake_run(argv, **kw):
-            calls.append(kw)
-            # the unmutated baseline passes, every mutant "fails the suite" (is killed)
-            return mock.Mock(returncode=0 if len(calls) == 1 else 1)
-
-        with mock.patch.object(heavy_lock, "proof", return_value=True), \
-                mock.patch.object(runner.subprocess, "run", side_effect=fake_run), \
-                mock.patch.dict(os.environ, {}, clear=False), \
-                contextlib.redirect_stdout(io.StringIO()):
-            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
-            os.environ.pop("PYTHONPYCACHEPREFIX", None)
-            runner.main()
-        self.assertGreaterEqual(len(calls), 3)
-        prefixes = []
-        for kw in calls:
             env = kw.get("env")
             self.assertIsNotNone(env, "the suite runs with the caller's environment unchanged")
-            self.assertEqual(env.get("PYTHONDONTWRITEBYTECODE"), "1")
-            self.assertTrue(env.get("PYTHONPYCACHEPREFIX"))
-            prefixes.append(env["PYTHONPYCACHEPREFIX"])
-        self.assertEqual(len(set(prefixes)), len(prefixes), "a cache prefix is reused between suite runs")
+            prefix = env.get("PYTHONPYCACHEPREFIX")
+            self.assertTrue(prefix)
+            # not assertNotIn: on a failure it would print the whole environment into the log
+            self.assertFalse("PYTHONDONTWRITEBYTECODE" in env, "the caller's PYTHONDONTWRITEBYTECODE reaches the suite")
+            self.assertEqual(os.listdir(prefix), [], "the cache folder isn't empty when the run starts")
+            self.assertEqual([p for p in seen if os.path.exists(p)], [], "an earlier run's cache folder is still there")
+            pathlib.Path(prefix, "compiled.pyc").write_bytes(b"from this run")
+            seen.append(prefix)
+            # the unmutated baseline passes, every mutant "fails the suite" (is killed)
+            return mock.Mock(returncode=0 if len(seen) == 1 else 1)
+
+        with tempfile.TemporaryDirectory() as shared, \
+                mock.patch.object(heavy_lock, "proof", return_value=True), \
+                mock.patch.object(runner.subprocess, "run", side_effect=fake_run), \
+                mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": shared}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            runner.main()
+            self.assertNotIn(shared, seen)
+        self.assertGreaterEqual(len(seen), 3)
+        self.assertEqual(len(set(seen)), len(seen), "a cache folder is reused between suite runs")
+        self.assertFalse(os.path.exists(seen[-1]), "the last run's cache folder is left behind")
 
     # Containment: a suite started by mutate.py cannot signal anything outside itself.
     def scope_repo(self):
@@ -1467,11 +1495,39 @@ exit $a
         self.assertEqual(out.getvalue().splitlines()[-1], "  timing: baseline 5.0 s; 2 mutants in 5.0 s, "
                                                           "2.5 s a mutant (max 3.0 s); cut short by signal 15")
 
+    def test_a_signal_while_a_runs_cache_folder_is_removed_ends_the_check_and_leaves_nothing(self):
+        real, own, left = shutil.rmtree, [], []
+
+        def rmtree(path, **kw):
+            if pathlib.Path(path).parent.name.startswith("mutate-pyc-"):  # a suite run's own cache folder
+                own.append(pathlib.Path(path))
+                if len(own) == 2:  # the first mutant's
+                    raise SystemExit(143)
+            else:
+                left.append(pathlib.Path(path))
+            return real(path, **kw)
+
+        with mock.patch("mutate.shutil.rmtree", side_effect=rmtree):
+            code, out, d = self.timed_cut(self.three(), [0.0, 5.0, 5.0, 7.0, 7.0, 9.0, 9.0, 11.0], [self.OK] + [self.KILL] * 3)
+        self.assertEqual(code, 143)
+        self.assertNotIn("killed", out)
+        self.assertEqual(out.splitlines()[-1], "  timing: baseline 5.0 s; no mutants run; cut short by signal 15")
+        self.assertIn(own[1].parent, left)  # the check's cache root, with that run's folder in it
+        self.assertEqual(len(left), 2, left)  # the tree and the cache root
+        self.assertEqual([p for p in own + left if p.exists()], [])
+
     def test_a_signal_after_the_timing_line_prints_nothing_more(self):
+        real = shutil.rmtree
+
+        def rmtree(path, **kw):
+            if pathlib.Path(path).parent.name.startswith("mutate-pyc-"):  # a suite run's own cache folder
+                return real(path, **kw)
+            raise SystemExit(143)  # the signal comes in the clean-up at the end
+
         d, spec = self.repo(self.three()[:1])
         out = io.StringIO()
         with mock.patch("mutate.time.monotonic", side_effect=[0.0, 5.0, 5.0, 7.0]), \
-                mock.patch("mutate.shutil.rmtree", side_effect=SystemExit(143)), \
+                mock.patch("mutate.shutil.rmtree", side_effect=rmtree), \
                 mock.patch("mutate.run_suite", side_effect=[self.OK, self.KILL]), contextlib.redirect_stdout(out):
             with self.assertRaises(SystemExit):
                 mutate.run_spec(d, spec, "45")

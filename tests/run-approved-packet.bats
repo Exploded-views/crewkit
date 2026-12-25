@@ -1063,6 +1063,8 @@ cfg_bad() {
   mv "$T/config/run-approved-packet-ledger" "$T/good"
   ln -s "$T/good" "$T/config/run-approved-packet-ledger"
   cfg_bad
+  # its own reason: on Linux a link's mode (777) would get it refused as writable too
+  [[ $output == *"is a symlink, so it does not count"* ]]
 }
 
 @test "config: a group-writable file is refused" {
