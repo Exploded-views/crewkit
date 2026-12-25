@@ -1504,11 +1504,11 @@ exit $a
     def test_a_signal_after_the_timing_line_prints_nothing_more(self):
         d, spec = self.repo(self.three()[:1])
         out = io.StringIO()
-        real = mutate.remove_tree
+        real, stopped = mutate.remove_tree, []
 
         def stopped_at_the_copy(path):
-            if os.path.basename(path).startswith("crewkit-mutate-"):
-                self.addCleanup(shutil.rmtree, path, True)
+            if os.path.basename(path).startswith("crewkit-mutate-") and not stopped:
+                stopped.append(path)
                 raise SystemExit(143)
             return real(path)
 
@@ -2048,7 +2048,7 @@ os.chmod(read_only, 0o500)
     def test_a_signal_in_the_middle_of_the_last_cleanup_still_removes_everything(self):
         _, tmp, _, line = self.probe()
         d, spec = self.piling_repo(line)
-        real, stopped = mutate._remove_pass, []
+        real, stopped = mutate._delete_tree, []
 
         def stopped_once(top):
             if os.path.basename(top).startswith("crewkit-mutate-") and not stopped:
@@ -2057,7 +2057,7 @@ os.chmod(read_only, 0o500)
             real(top)
 
         with mock.patch.object(tempfile, "tempdir", str(tmp)), \
-                mock.patch("mutate._remove_pass", side_effect=stopped_once), \
+                mock.patch("mutate._delete_tree", side_effect=stopped_once), \
                 mock.patch("mutate.run_suite", side_effect=[Mutate.OK, Mutate.KILL, Mutate.KILL]), \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit) as end:
@@ -2068,18 +2068,18 @@ os.chmod(read_only, 0o500)
 
     def test_a_removal_tries_a_second_time_and_then_gives_up(self):
         _, tmp, _, _ = self.probe()
-        real, tops = mutate._remove_pass, []
+        real, tops = mutate._delete_tree, []
 
         def fails_first(top):
             tops.append(top)
             if len(tops) == 2:
                 real(top)
 
-        with mock.patch("mutate._remove_pass", side_effect=fails_first):
+        with mock.patch("mutate._delete_tree", side_effect=fails_first):
             self.assertTrue(mutate.remove_tree(str(tmp)))
         self.assertFalse(tmp.exists())
         tmp.mkdir()
-        with mock.patch("mutate._remove_pass") as never_removes:
+        with mock.patch("mutate._delete_tree") as never_removes:
             self.assertFalse(mutate.remove_tree(str(tmp)))
         self.assertEqual(never_removes.call_count, 2)
 

@@ -89,8 +89,8 @@
     },
     {
       "name": "one bytecode cache directory (the root) shared by every run, bytecode writing left on (killed by the same-size mutants test)",
-      "old": "            fresh = tempfile.mkdtemp(dir=work)\n            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONDONTWRITEBYTECODE\"] = \"1\"\n            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
-      "new": "            fresh = tempfile.mkdtemp(dir=work)\n            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONPYCACHEPREFIX\"] = work\n"
+      "old": "            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONDONTWRITEBYTECODE\"] = \"1\"\n            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
+      "new": "            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONPYCACHEPREFIX\"] = work\n"
     },
     {
       "name": "the target's own cached bytecode not deleted before each run (killed by the suite child that ignores the environment test)",
@@ -454,13 +454,28 @@
     },
     {
       "name": "no rights given back to a closed folder (killed by the folders without rights test, not as root)",
-      "old": "os.chmod(path, stat.S_IMODE(mode) | stat.S_IRWXU)",
+      "old": "os.chmod(f\"/proc/self/fd/{fd}\", stat.S_IMODE(mode) | stat.S_IRWXU)",
       "new": "pass"
     },
     {
-      "name": "a link is followed when rights are given back (killed by the link test)",
-      "old": "mode = os.lstat(path).st_mode",
-      "new": "mode = os.stat(path).st_mode"
+      "name": "a folder is opened for its rights without O_NOFOLLOW: a link is followed (killed by the swap test for rights and the link test)",
+      "old": "os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY",
+      "new": "os.O_PATH | os.O_DIRECTORY"
+    },
+    {
+      "name": "the run's name has no fixed width (killed by the same length in every run test)",
+      "old": "f\"{next(runs):04d}\"",
+      "new": "str(next(runs))"
+    },
+    {
+      "name": "what stays isn't noted when a signal comes (killed by the signal names everything test)",
+      "old": "            gone = remove_tree(top)  # once more: the next signals are ignored by now\n            raise\n",
+      "new": "            remove_tree(top)  # once more: the next signals are ignored by now\n            gone = True\n            raise\n"
+    },
+    {
+      "name": "a run's folders that can't be made raise as they are (killed by the folders cannot be made test, not as root)",
+      "old": "                raise LaunchError(str(e)) from e  # no folders",
+      "new": "                raise  # no folders"
     },
     {
       "name": "a folder that stays counts as removed (killed by the cannot be removed test)",
@@ -469,18 +484,18 @@
     },
     {
       "name": "the folder that stays isn't named (killed by the cannot be removed test)",
-      "old": "            if stays:\n",
-      "new": "            if False:\n"
+      "old": "                if stays:\n",
+      "new": "                if False:\n"
     },
     {
       "name": "the spec's one folder is not removed at the end (killed by the folders do not pile up test)",
-      "old": "            if work is not None and not remove_at_the_end(work):",
-      "new": "            if False:"
+      "old": "                    remove_at_the_end(work, stays)\n",
+      "new": "                    pass\n"
     },
     {
       "name": "a signal in the middle of the last cleanup leaves the folder (killed by the middle of the last cleanup test)",
-      "old": "        remove_tree(top)\n        raise\n",
-      "new": "        raise\n"
+      "old": "            gone = remove_tree(top)  # once more: the next signals are ignored by now\n            raise\n",
+      "new": "            raise\n"
     },
     {
       "name": "a removal is not tried a second time (killed by the second time test)",

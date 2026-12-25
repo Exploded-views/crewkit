@@ -35,10 +35,13 @@ ignores the environment (python3 -I/-E, a reset environment).
 Both directories are in one `mut-` folder per spec, in the runner's temp folder. They are removed
 right after their run, so their space does not add up over the mutants. The temp tree and the `mut-`
 folder are removed when the spec ends. Removal gives the owner's rights back to folders a suite
-closed. It unlinks a link and never follows one. If something stays, the last line of the spec names
-the folder; the result and the exit code do not change. Not covered: a suite that writes to /tmp by
-name or resets its environment. A program that left the suite's process group may still write, and
-what it writes after a removal stays without being named.
+closed, then deletes. Both work by descriptor and follow no link, so a folder that a program still
+running swaps for a link leads the removal nowhere else. If something stays, the spec ends with a
+line that names it; the result and the exit code do not change. A very deep tree (more levels than
+the process may have open files, or than an older Python can recurse) stays and is named. Not
+covered: a suite that writes to /tmp by name or resets its environment. A program that left the
+suite's process group may still write, and what it writes after a removal stays without being named.
+A run whose folders can't be made ends the run like a suite that could not be started.
 Each mutant's suite also has a per-mutant limit, the optional spec key "mutant_timeout" (whole
 seconds, 1 to 3600, the length of a crew-heavy slot; default max(60, 3 x the unmutated suite's
 wall time, rounded up) + 2 x MUTATE_BATS_TEST_TIMEOUT, room for two bats tests that each wait out
@@ -167,41 +170,60 @@ def say_or_drop(line):
             pass
 
 
-def _remove_pass(top):
-    """Remove what can be removed of TOP, deepest first, with a list in place of recursion."""
-    todo = [(top, False)]  # (path, its entries have been dealt with)
-    while todo:
-        path, emptied = todo.pop()
-        try:
-            if emptied:
-                os.rmdir(path)
-                continue
-            mode = os.lstat(path).st_mode
-            if not stat.S_ISDIR(mode):
-                os.unlink(path)  # a file, or a link: the link itself, never what it points to
-                continue
-            if mode & stat.S_IRWXU != stat.S_IRWXU:  # a real folder, by the lstat above
-                try:
-                    os.chmod(path, stat.S_IMODE(mode) | stat.S_IRWXU)
-                except OSError:
-                    pass
-            todo.append((path, True))
-            # O_NOFOLLOW: a folder that was swapped for a link since the lstat is not listed.
-            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+def _open_up_by_o_path(name, dir_fd):
+    """Give the owner's rights back to the folder NAME in DIR_FD. A link is refused by the open, and
+    the mode that changes is that of exactly the folder that was opened."""
+    fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=dir_fd)
+    try:
+        mode = os.fstat(fd).st_mode
+        if mode & stat.S_IRWXU != stat.S_IRWXU:
+            os.chmod(f"/proc/self/fd/{fd}", stat.S_IMODE(mode) | stat.S_IRWXU)
+    finally:
+        os.close(fd)
+
+
+def _open_up_by_name(name, dir_fd):
+    """The same where there is no O_PATH (macOS): a chmod that does not follow a link."""
+    mode = os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode
+    if stat.S_ISDIR(mode) and mode & stat.S_IRWXU != stat.S_IRWXU:
+        os.chmod(name, stat.S_IMODE(mode) | stat.S_IRWXU, dir_fd=dir_fd, follow_symlinks=False)
+
+
+if hasattr(os, "O_PATH"):
+    _open_up = _open_up_by_o_path
+elif os.chmod in os.supports_dir_fd and os.chmod in os.supports_follow_symlinks:
+    _open_up = _open_up_by_name
+else:
+    _open_up = None  # no safe way: a closed folder stays, and is named
+
+
+def _give_rights(top):
+    """The owner's rights on TOP and every folder below it, parents first, so each can be listed."""
+    if _open_up is None:
+        return
+    _open_up(top, None)
+    for _, folders, _, dir_fd in os.fwalk(top):  # follows no link
+        for name in folders:
             try:
-                names = os.listdir(fd)
-            finally:
-                os.close(fd)
-            todo.extend((os.path.join(path, name), False) for name in names)
-        except OSError:
-            pass  # remove_tree looks at whether TOP is gone
+                _open_up(name, dir_fd)
+            except OSError:
+                pass  # fwalk names links to folders here too; the others still need their rights
+
+
+def _delete_tree(top):
+    """rmtree works by descriptor where it can (shutil.rmtree.avoids_symlink_attacks)."""
+    shutil.rmtree(top, ignore_errors=True)
 
 
 def remove_tree(top):
     """Remove the folder TOP and all in it; True when it is gone. Two passes at most, so it ends even
     while a program goes on writing there. No OSError leaves it; a signal's SystemExit does."""
     for _ in range(2):
-        _remove_pass(os.fspath(top))
+        for step in (_give_rights, _delete_tree):
+            try:
+                step(os.fspath(top))
+            except (OSError, RecursionError):  # older Pythons walk and delete with recursion
+                pass
         try:
             os.lstat(top)
         except FileNotFoundError:
@@ -211,14 +233,19 @@ def remove_tree(top):
     return False  # something stays
 
 
-def remove_at_the_end(top):
-    """remove_tree for the last cleanup. A signal in the middle of it starts it once more (the next
-    signals are ignored by then), so the folder is not left half removed."""
+def remove_at_the_end(top, stays):
+    """remove_tree for the last cleanup; TOP is added to STAYS when it is not gone, also when a signal
+    goes on. A signal in the middle of the removal starts it once more, so it is not left half done."""
+    gone = False
     try:
-        return remove_tree(top)
-    except SystemExit:
-        remove_tree(top)
-        raise
+        try:
+            gone = remove_tree(top)
+        except SystemExit:
+            gone = remove_tree(top)  # once more: the next signals are ignored by now
+            raise
+    finally:
+        if not gone:
+            stays.append(str(top))
 
 
 MAX_MUTANT_TIMEOUT = 3600  # a crew-heavy slot; also the ceiling on the baseline run
@@ -328,7 +355,8 @@ def on_signal(signum, frame):
 
 class LaunchError(Exception):
     """The suite could not be started: its confinement was refused in the child (SubprocessError) or the
-    launch failed (OSError, for instance a suite command that is gone). The original is __cause__."""
+    launch failed (OSError, for instance a suite command that is gone), or the run's folders could not
+    be made (OSError). The original is __cause__."""
 
 
 def run_suite(cmd, cwd, env, timeout=None):
@@ -455,8 +483,12 @@ def copy_tree(root):
                 (dest / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dest / rel)
     except BaseException:
-        if not remove_at_the_end(dest):
-            say_or_drop(stays_line([str(dest)]))
+        stays = []
+        try:
+            remove_at_the_end(dest, stays)
+        finally:
+            if stays:
+                say_or_drop(stays_line(stays))
         raise
     return dest
 
@@ -585,10 +617,14 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
         runs = itertools.count(1)
 
         def suite(timeout=None):
-            own = os.path.join(work, str(next(runs)))  # this run's TMPDIR
-            os.mkdir(own, 0o700)
-            os.chmod(own, 0o700)  # whatever the umask
-            fresh = tempfile.mkdtemp(dir=work)
+            # This run's TMPDIR, of one width in every run: a socket path that fits in one fits in all.
+            own = os.path.join(work, f"{next(runs):04d}")
+            try:
+                os.mkdir(own, 0o700)
+                os.chmod(own, 0o700)  # whatever the umask
+                fresh = tempfile.mkdtemp(dir=work)
+            except OSError as e:
+                raise LaunchError(str(e)) from e  # no folders, no run: not a kill and not a survivor
             env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)
             env["PYTHONDONTWRITEBYTECODE"] = "1"
             env["PYTHONPYCACHEPREFIX"] = fresh
@@ -678,13 +714,14 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
     finally:
         stays = []
         try:
-            if not remove_at_the_end(tree):
-                stays.append(str(tree))
+            remove_at_the_end(tree, stays)
         finally:
-            if work is not None and not remove_at_the_end(work):
-                stays.append(work)
-            if stays:
-                say_or_drop(stays_line(stays))
+            try:
+                if work is not None:
+                    remove_at_the_end(work, stays)
+            finally:
+                if stays:
+                    say_or_drop(stays_line(stays))
 
 
 def main(argv):
