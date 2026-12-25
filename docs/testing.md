@@ -513,8 +513,8 @@ for a suite child that ignores the environment (`python3 -I`/`-E`, a reset envir
 covered: a suite child that sets its own cache prefix, or one that ignores the environment and
 imports the target through a link in another directory.
 
-`tools/mutate.py` also gives each suite run a new, empty `TMPDIR` of its own and removes it right
-after that run; a folder it cannot remove is named on the last line of the spec. A suite that writes
+Both also give each suite run a new, empty `TMPDIR` of its own and remove it right after that run. A
+folder that cannot be removed is named (by `tools/mutate.py` on the last line of the spec). A suite that writes
 to `/tmp` by name or resets its environment is outside of this, and so is what a program that left
 the suite's process group writes after the removal.
 
