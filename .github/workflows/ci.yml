@@ -318,10 +318,11 @@ jobs:
           - local-run.json
           - mutate-check-workflows-lock.json
           - mutate-sh-lock.json
-          - mutate.json@1of4
-          - mutate.json@2of4
-          - mutate.json@3of4
-          - mutate.json@4of4
+          - mutate.json@1of5
+          - mutate.json@2of5
+          - mutate.json@3of5
+          - mutate.json@4of5
+          - mutate.json@5of5
           - signal-scope.json
           - safe-kill.json
           - lint-kill.json

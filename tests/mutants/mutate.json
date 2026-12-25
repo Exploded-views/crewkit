@@ -89,8 +89,8 @@
     },
     {
       "name": "one bytecode cache directory (the root) shared by every run, bytecode writing left on (killed by the same-size mutants test)",
-      "old": "            fresh = tempfile.mkdtemp(dir=cache_root)\n            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONDONTWRITEBYTECODE\"] = \"1\"\n            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
-      "new": "            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONPYCACHEPREFIX\"] = cache_root\n"
+      "old": "            fresh = tempfile.mkdtemp(dir=work)\n            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONDONTWRITEBYTECODE\"] = \"1\"\n            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
+      "new": "            fresh = tempfile.mkdtemp(dir=work)\n            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONPYCACHEPREFIX\"] = work\n"
     },
     {
       "name": "the target's own cached bytecode not deleted before each run (killed by the suite child that ignores the environment test)",
@@ -379,13 +379,13 @@
     },
     {
       "name": "the mutant running at the signal is counted",
-      "old": "say(timing_line(baseline_secs, durations, False)",
-      "new": "say(timing_line(baseline_secs, durations + [limit], False)"
+      "old": "say_or_drop(timing_line(baseline_secs, durations, False)",
+      "new": "say_or_drop(timing_line(baseline_secs, durations + [limit], False)"
     },
     {
       "name": "a failed print of the cut line replaces the signal exit",
-      "old": "                except OSError:\n                    # The bytes",
-      "new": "                except ZeroDivisionError:\n                    # The bytes"
+      "old": "    except OSError:\n        # The bytes",
+      "new": "    except ZeroDivisionError:\n        # The bytes"
     },
     {
       "name": "any exit code counts as a signal",
@@ -436,6 +436,56 @@
       "name": "a failed launch not caught: the run ends in a traceback (killed by the failed second launch test)",
       "old": "    except LaunchError as e:",
       "new": "    except ZeroDivisionError as e:"
+    },
+    {
+      "name": "the suite gets the runner's TMPDIR (killed by the new empty temp folder test)",
+      "old": "            env[\"TMPDIR\"] = own\n",
+      "new": ""
+    },
+    {
+      "name": "a run's folders are removed only at the end of the spec (killed by the new empty temp folder test)",
+      "old": "                remove_tree(own)\n                remove_tree(fresh)\n",
+      "new": "                pass\n"
+    },
+    {
+      "name": "the run's temp folder is not private (killed by the new empty temp folder test)",
+      "old": "os.chmod(own, 0o700)",
+      "new": "os.chmod(own, 0o755)"
+    },
+    {
+      "name": "no rights given back to a closed folder (killed by the folders without rights test, not as root)",
+      "old": "os.chmod(path, stat.S_IMODE(mode) | stat.S_IRWXU)",
+      "new": "pass"
+    },
+    {
+      "name": "a link is followed when rights are given back (killed by the link test)",
+      "old": "mode = os.lstat(path).st_mode",
+      "new": "mode = os.stat(path).st_mode"
+    },
+    {
+      "name": "a folder that stays counts as removed (killed by the cannot be removed test)",
+      "old": "    return False  # something stays\n",
+      "new": "    return True\n"
+    },
+    {
+      "name": "the folder that stays isn't named (killed by the cannot be removed test)",
+      "old": "            if stays:\n",
+      "new": "            if False:\n"
+    },
+    {
+      "name": "the spec's one folder is not removed at the end (killed by the folders do not pile up test)",
+      "old": "            if work is not None and not remove_at_the_end(work):",
+      "new": "            if False:"
+    },
+    {
+      "name": "a signal in the middle of the last cleanup leaves the folder (killed by the middle of the last cleanup test)",
+      "old": "        remove_tree(top)\n        raise\n",
+      "new": "        raise\n"
+    },
+    {
+      "name": "a removal is not tried a second time (killed by the second time test)",
+      "old": "    for _ in range(2):\n",
+      "new": "    for _ in range(1):\n"
     },
     {
       "name": "the TERM sent to the group without the guard (killed by the refused group test)",

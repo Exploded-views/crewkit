@@ -27,11 +27,18 @@ default 45, 3x the slowest test measured) in place of the caller's: a mutant tha
 is killed by bats's watchdog then, not after a bats file's own default (120 s) or the Linux
 gate's (300 s). A test that is slow for that limit fails the baseline, so it stops the run
 rather than count as a kill.
-Every suite run also gets PYTHONDONTWRITEBYTECODE=1 and its own new, empty PYTHONPYCACHEPREFIX
-directory (all removed with the temp tree): cached bytecode is keyed by the source's mtime in
+Every suite run also gets a new, empty TMPDIR of its own (mode 0700), PYTHONDONTWRITEBYTECODE=1 and
+its own new, empty PYTHONPYCACHEPREFIX directory: cached bytecode is keyed by the source's mtime in
 whole seconds and its size, so two same-size mutants written in the same second would share it.
 The target's own .pyc in the temp tree is also deleted before each run, for a suite child that
 ignores the environment (python3 -I/-E, a reset environment).
+Both directories are in one `mut-` folder per spec, in the runner's temp folder. They are removed
+right after their run, so their space does not add up over the mutants. The temp tree and the `mut-`
+folder are removed when the spec ends. Removal gives the owner's rights back to folders a suite
+closed. It unlinks a link and never follows one. If something stays, the last line of the spec names
+the folder; the result and the exit code do not change. Not covered: a suite that writes to /tmp by
+name or resets its environment. A program that left the suite's process group may still write, and
+what it writes after a removal stays without being named.
 Each mutant's suite also has a per-mutant limit, the optional spec key "mutant_timeout" (whole
 seconds, 1 to 3600, the length of a crew-heavy slot; default max(60, 3 x the unmutated suite's
 wall time, rounded up) + 2 x MUTATE_BATS_TEST_TIMEOUT, room for two bats tests that each wait out
@@ -115,6 +122,7 @@ is bad, or the baseline failed or timed out, or the heavy lock isn't held, or th
 confined or started, 2 = usage (a bad option, --slice or --first, or a
 bad MUTATE_BATS_TEST_TIMEOUT).
 """
+import itertools
 import json
 import math
 import os
@@ -123,6 +131,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -139,6 +148,77 @@ def say(*args):
     """Print one line and flush it: stdout to a file is block-buffered, and a run stopped from
     outside (the outer timeout) must still leave the lines it got through."""
     print(*args, flush=True)
+
+
+def say_or_drop(line):
+    """say(LINE) where a failed print (a closed pipe) must not change how the run ends."""
+    try:
+        say(line)
+    except OSError:
+        # The bytes that failed to go out stay in stdout's buffer and the flush at shutdown
+        # fails again (exit 120): send fd 1 to /dev/null so the exit stays what it was.
+        try:
+            null = os.open(os.devnull, os.O_WRONLY)
+            try:
+                os.dup2(null, sys.stdout.fileno())
+            finally:
+                os.close(null)
+        except (OSError, ValueError):
+            pass
+
+
+def _remove_pass(top):
+    """Remove what can be removed of TOP, deepest first, with a list in place of recursion."""
+    todo = [(top, False)]  # (path, its entries have been dealt with)
+    while todo:
+        path, emptied = todo.pop()
+        try:
+            if emptied:
+                os.rmdir(path)
+                continue
+            mode = os.lstat(path).st_mode
+            if not stat.S_ISDIR(mode):
+                os.unlink(path)  # a file, or a link: the link itself, never what it points to
+                continue
+            if mode & stat.S_IRWXU != stat.S_IRWXU:  # a real folder, by the lstat above
+                try:
+                    os.chmod(path, stat.S_IMODE(mode) | stat.S_IRWXU)
+                except OSError:
+                    pass
+            todo.append((path, True))
+            # O_NOFOLLOW: a folder that was swapped for a link since the lstat is not listed.
+            fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                names = os.listdir(fd)
+            finally:
+                os.close(fd)
+            todo.extend((os.path.join(path, name), False) for name in names)
+        except OSError:
+            pass  # remove_tree looks at whether TOP is gone
+
+
+def remove_tree(top):
+    """Remove the folder TOP and all in it; True when it is gone. Two passes at most, so it ends even
+    while a program goes on writing there. No OSError leaves it; a signal's SystemExit does."""
+    for _ in range(2):
+        _remove_pass(os.fspath(top))
+        try:
+            os.lstat(top)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            pass
+    return False  # something stays
+
+
+def remove_at_the_end(top):
+    """remove_tree for the last cleanup. A signal in the middle of it starts it once more (the next
+    signals are ignored by then), so the folder is not left half removed."""
+    try:
+        return remove_tree(top)
+    except SystemExit:
+        remove_tree(top)
+        raise
 
 
 MAX_MUTANT_TIMEOUT = 3600  # a crew-heavy slot; also the ceiling on the baseline run
@@ -321,6 +401,11 @@ def failure_report(suite, rc, output):
     return report + [f"  | {shown_line(line)}" for line in tail]
 
 
+def stays_line(paths):
+    """The line that names the folders that could not be removed."""
+    return "  could not be removed, stays: " + ", ".join(shown_line(p) for p in paths)
+
+
 def parses(path, text):
     if path.suffix == ".py" or text.startswith("#!/usr/bin/env python"):
         try:
@@ -370,7 +455,8 @@ def copy_tree(root):
                 (dest / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dest / rel)
     except BaseException:
-        shutil.rmtree(dest, ignore_errors=True)
+        if not remove_at_the_end(dest):
+            say_or_drop(stays_line([str(dest)]))
         raise
     return dest
 
@@ -485,32 +571,46 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
     except UnsafeLink as e:
         say(f"{spec['target']}:\n  can't copy the tree: {e}")
         return 1
-    cache_root = None
+    work = None
     try:
-        cache_root = tempfile.mkdtemp(prefix="mutate-pyc-")  # outside the tree, which is the suite's cwd
+        # Outside the tree, which is the suite's cwd. A short name: suites make Unix sockets below it.
+        work = os.path.abspath(tempfile.mkdtemp(prefix="mut-"))
         target = tree / spec["target"]
         original = target.read_text()
         cmd = suite_cmd(root, spec["suite"])
 
         said = []  # the last run's output, for the report of a failing baseline
 
+        clocked = [0.0]  # the last run's seconds: the suite alone, not the removal after it
+        runs = itertools.count(1)
+
         def suite(timeout=None):
-            fresh = tempfile.mkdtemp(dir=cache_root)
+            own = os.path.join(work, str(next(runs)))  # this run's TMPDIR
+            os.mkdir(own, 0o700)
+            os.chmod(own, 0o700)  # whatever the umask
+            fresh = tempfile.mkdtemp(dir=work)
             env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)
             env["PYTHONDONTWRITEBYTECODE"] = "1"
             env["PYTHONPYCACHEPREFIX"] = fresh
+            env["TMPDIR"] = own
             # A suite child that ignores the environment (python3 -I/-E, a reset env) ignores both
             # variables and uses the in-tree cache, so drop the target's own bytecode before each run.
             for stale in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
                 stale.unlink(missing_ok=True)
-            result = run_suite(cmd, tree, env, timeout)
+            try:
+                began = time.monotonic()
+                result = run_suite(cmd, tree, env, timeout)
+                clocked[0] = time.monotonic() - began
+            finally:
+                # At once, so the space in use never adds up over the mutants.
+                remove_tree(own)
+                remove_tree(fresh)
             said[:] = [result[1]]
             return result
 
         say(f"{spec['target']}:")
-        started = time.monotonic()
         rc, _, timed_out = suite(MAX_MUTANT_TIMEOUT)
-        baseline_secs = time.monotonic() - started
+        baseline_secs = clocked[0]
         if timed_out:
             say(f"  the unmutated suite timed out after {MAX_MUTANT_TIMEOUT} s; fix it first")
             return 1
@@ -542,10 +642,8 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
                 if baseline_only:
                     continue
                 target.write_text(mutated)
-                began = time.monotonic()
                 rc, output, timed_out = suite(limit)
-                took = time.monotonic() - began
-                durations.append(limit if timed_out else took)
+                durations.append(limit if timed_out else clocked[0])
                 target.write_text(original)
                 if timed_out:
                     timeouts += 1
@@ -572,29 +670,21 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
             # A handled signal (on_signal, run_suite) ends the run with 128 + N, here or anywhere after the
             # baseline up to the timing line: keep the measurement of the mutants that finished (the one
             # running is not counted). The exit status is unchanged, so a failed print (a closed pipe) is
-            # ignored and its output sent to /dev/null.
+            # ignored and its output sent to /dev/null (say_or_drop).
             if not baseline_only and isinstance(e.code, int) and e.code > 128:
-                try:
-                    say(timing_line(baseline_secs, durations, False) + f"; cut short by signal {e.code - 128}")
-                except OSError:
-                    # The bytes that failed to go out stay in stdout's buffer and the flush at shutdown
-                    # fails again (exit 120): send fd 1 to /dev/null so the exit stays 128 + N.
-                    try:
-                        null = os.open(os.devnull, os.O_WRONLY)
-                        try:
-                            os.dup2(null, sys.stdout.fileno())
-                        finally:
-                            os.close(null)
-                    except (OSError, ValueError):
-                        pass
+                say_or_drop(timing_line(baseline_secs, durations, False) + f"; cut short by signal {e.code - 128}")
             raise
         return bad
     finally:
+        stays = []
         try:
-            shutil.rmtree(tree, ignore_errors=True)
+            if not remove_at_the_end(tree):
+                stays.append(str(tree))
         finally:
-            if cache_root is not None:
-                shutil.rmtree(cache_root, ignore_errors=True)
+            if work is not None and not remove_at_the_end(work):
+                stays.append(work)
+            if stays:
+                say_or_drop(stays_line(stays))
 
 
 def main(argv):
