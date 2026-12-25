@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import subprocess
@@ -1612,6 +1613,255 @@ exit $a
         self.assertIn("--first", r.stdout)
         self.assertIn("timing:", r.stdout)
         self.assertIn("[--slice K/N] [--first K] SPEC.json... | --baseline SPEC.json...", r.stdout)
+
+
+# Run at the start of each suite run: argv is RECORD, a file outside the tree and outside the runner's
+# temp folder. It notes the temp folder it was given, as found, then makes a folder with a file in it
+# there and leaves it, as many test files do.
+PROBE = """import json, os, stat, sys, tempfile
+record = sys.argv[1]
+before = []
+if os.path.exists(record):
+    with open(record) as fh:
+        before = [json.loads(line) for line in fh]
+tmp = os.environ['TMPDIR']
+seen = {'tmp': tmp, 'prefix': os.environ.get('PYTHONPYCACHEPREFIX'),
+        'held': sorted(os.listdir(tmp)), 'mode': stat.S_IMODE(os.stat(tmp).st_mode),
+        'left': [p for r in before for p in (r['made'], r['tmp'], r['prefix']) if os.path.lexists(p)]}
+made = seen['made'] = tempfile.mkdtemp()
+with open(os.path.join(made, 'file'), 'w') as fh:
+    fh.write('x')
+"""
+PROBE_END = """with open(record, 'a') as fh:
+    fh.write(json.dumps(seen) + '\\n')
+"""
+
+# Run mutate.py where one folder name cannot be removed, as on a file system that refuses: argv is
+# SCRIPT ARGS... (shutil is imported first: it looks at os.rmdir when it is loaded.)
+REFUSE_RMDIR = """
+import errno, os, runpy, shutil, sys, tempfile
+real = os.rmdir
+def rmdir(path, *a, **k):
+    if os.path.basename(os.fsdecode(path)) == "stuck-folder":
+        raise OSError(errno.EBUSY, "made busy by the test", path)
+    return real(path, *a, **k)
+os.rmdir = rmdir
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+NOTICED = {"name": "bound removed", "old": "[[ $1 -gt 10 ]] || return 1", "new": "true"}
+UNNOTICED = {"name": "harmless", "old": "echo ok", "new": "echo fine"}
+
+
+class MutateTempFolders(unittest.TestCase):
+    """Each suite run gets a temp folder of its own, and nothing a suite leaves there stays."""
+
+    # Mutate's helpers, without running Mutate's tests a second time.
+    repo = Mutate.repo
+    env = Mutate.env
+    run_held = Mutate.run_held
+    HANG = Mutate.HANG
+    hanging_repo = Mutate.hanging_repo
+    reap = Mutate.reap
+    start_tool = Mutate.start_tool
+    wait_for = Mutate.wait_for
+    alive = Mutate.alive
+
+    @staticmethod
+    def drop(path):
+        """Remove a test's own folder, whatever rights a suite or the test took from folders in it."""
+        for folder, names, _ in os.walk(path):
+            for name in names:
+                sub = os.path.join(folder, name)
+                if not os.path.islink(sub):
+                    os.chmod(sub, 0o700)
+        shutil.rmtree(path, ignore_errors=True)
+
+    def probe(self, body=""):
+        """(base, tmp, record, line): a folder of the test, the runner's empty temp folder in it, the
+        record of the suite runs, and the suite line that runs PROBE with BODY."""
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(self.drop, base)
+        tmp = base / "tmp"
+        tmp.mkdir()
+        script, record = base / "probe.py", base / "record.jsonl"
+        script.write_text(PROBE + body + PROBE_END)
+        line = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} {shlex.quote(str(record))} || exit 9\n"
+        return base, tmp, record, line
+
+    def piling_repo(self, line, mutants=(NOTICED, UNNOTICED), tail=SUITE, **spec_extra):
+        d, spec = self.repo(list(mutants), suite=line + tail, **spec_extra)
+        self.addCleanup(self.drop, d)
+        return d, spec
+
+    def run_piled(self, d, spec, tmp, *python):
+        """mutate.py with TMP as its temp folder, under run_held's time limit."""
+        return self.run_held(d, [sys.executable, *python, str(SCRIPT), str(spec)], TMPDIR=str(tmp))
+
+    def runs(self, record, count, r=None):
+        said = "" if r is None else r.stdout + r.stderr
+        seen = [json.loads(line) for line in record.read_text().splitlines()]
+        self.assertEqual(len(seen), count, said)
+        return seen
+
+    def test_the_folders_a_suite_leaves_do_not_pile_up_in_the_runners_temp_folder(self):
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line)
+        self.assertEqual(os.listdir(tmp), [])
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("killed       bound removed", r.stdout)
+        self.assertIn("SURVIVED     harmless", r.stdout)
+        seen = self.runs(record, 3, r)  # the baseline and two mutants
+        self.assertEqual(len({s["made"] for s in seen}), 3, seen)
+        for s in seen:
+            self.assertEqual(os.path.dirname(s["made"]), s["tmp"], seen)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_each_suite_run_gets_a_new_empty_private_temp_folder_and_the_one_before_is_gone(self):
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        seen = self.runs(record, 3, r)
+        for number, s in enumerate(seen):
+            with self.subTest(run=number):
+                self.assertEqual(s["held"], [], "the temp folder was not empty at the start of the run")
+                self.assertEqual(s["mode"], 0o700)
+                self.assertTrue(s["tmp"].startswith(str(tmp) + os.sep), s["tmp"])
+                self.assertEqual(s["left"], [], "something of an earlier run was still there")
+        self.assertEqual(len({s["tmp"] for s in seen}), 3, seen)
+
+    def test_nothing_stays_when_the_unmutated_suite_fails(self):
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line, tail="exit 1\n")
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("the unmutated suite fails", r.stdout)
+        self.runs(record, 1, r)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_nothing_stays_of_a_mutant_that_timed_out_and_it_is_gone_before_the_next_run(self):
+        base, tmp, record, line = self.probe()
+        pidfile = base / "pid"
+        hangs = {"name": "hangs", "old": "echo ok;", "new": self.HANG.format(pidfile=pidfile)}
+        d, spec = self.piling_repo(line, mutants=(hangs, NOTICED), mutant_timeout=5)
+        try:
+            r = self.run_piled(d, spec, tmp)
+        finally:
+            left = self.reap(pidfile)
+        self.assertFalse(left, "the hung suite was left running")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("TIMEOUT      hangs (5 s)", r.stdout)
+        self.assertIn("killed       bound removed", r.stdout)
+        seen = self.runs(record, 3, r)
+        self.assertEqual(seen[2]["left"], [], "something of an earlier run was still there")
+        self.assertEqual(os.listdir(tmp), [])
+
+    # Folders without rights, one inside another, and a read-only one, each holding a file.
+    SHUT = """outer = os.path.join(made, 'shut')
+inner = os.path.join(outer, 'shut-too')
+read_only = os.path.join(made, 'read-only')
+os.makedirs(inner)
+os.mkdir(read_only)
+for folder in (outer, inner, read_only):
+    with open(os.path.join(folder, 'file'), 'w') as fh:
+        fh.write('x')
+os.chmod(inner, 0)
+os.chmod(outer, 0)
+os.chmod(read_only, 0o500)
+"""
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode: the test would prove nothing")
+    def test_folders_a_suite_left_without_rights_are_removed_too(self):
+        _, tmp, record, line = self.probe(self.SHUT)
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("SURVIVED     harmless", r.stdout)
+        self.runs(record, 3, r)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_link_a_suite_left_is_removed_and_never_followed(self):
+        base, tmp, record, line = self.probe()
+        kept, lone = base / "kept", base / "lone"
+        kept.mkdir()
+        (kept / "inner").write_text("inner")
+        lone.write_text("lone")
+        # Modes a removal that gave "the rights back" through a link would change.
+        os.chmod(kept / "inner", 0o400)
+        os.chmod(kept, 0o500)
+        os.chmod(lone, 0o400)
+        body = ("read_only = os.path.join(made, 'read-only')\n"
+                "os.mkdir(read_only)\n"
+                "for folder in (tmp, made, read_only):\n"
+                "    name = os.path.join(folder, os.path.basename(made))\n"  # new in every run
+                f"    os.symlink({str(kept)!r}, name + '-to-folder')\n"
+                f"    os.symlink({str(lone)!r}, name + '-to-file')\n"
+                "os.chmod(read_only, 0o500)\n")
+        (base / "probe.py").write_text(PROBE + body + PROBE_END)  # the same suite line, with the links
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.runs(record, 3, r)
+        self.assertEqual(sorted(os.listdir(kept)), ["inner"])
+        self.assertEqual((kept / "inner").read_text(), "inner")
+        self.assertEqual(lone.read_text(), "lone")
+        for path, mode in ((kept, 0o500), (kept / "inner", 0o400), (lone, 0o400)):
+            self.assertEqual(os.stat(path).st_mode & 0o7777, mode, str(path))
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_signal_during_a_hung_mutant_leaves_nothing_in_the_runners_temp_folder(self):
+        _, tmp, record, line = self.probe()
+        d, spec, pidfile = self.hanging_repo(suite=line + SUITE, mutant_timeout=60)
+        self.addCleanup(self.drop, d)
+        self.addCleanup(self.drop, pidfile.parent)
+        p = self.start_tool(d, spec, tmp)
+        try:
+            self.wait_for(pidfile)
+            p.send_signal(signal.SIGTERM)
+            p.wait(timeout=15)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        self.assertFalse(self.alive(pidfile), "the hung suite outlived mutate.py")
+        self.assertEqual(p.returncode, 128 + signal.SIGTERM)
+        self.runs(record, 2)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_the_temp_folder_a_suite_sees_is_at_most_20_characters_longer_than_the_runners(self):
+        # Some suites make Unix sockets, whose path may have only about 100 characters.
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        for s in self.runs(record, 3, r):
+            self.assertLessEqual(len(s["tmp"]) - len(str(tmp)), 20, s["tmp"])
+
+    def test_a_folder_that_cannot_be_removed_is_named_and_changes_no_result(self):
+        base, tmp, record, line = self.probe("os.mkdir(os.path.join(made, 'stuck-folder'))\n")
+        d, spec = self.piling_repo(line)
+        control = base / "control"
+        control.mkdir()
+        plain = self.run_piled(d, spec, control)
+        refused = self.run_piled(d, spec, tmp, "-c", REFUSE_RMDIR)
+        self.runs(record, 6, refused)
+        left = os.listdir(tmp)
+        self.assertNotEqual(left, [], "the refusal took no effect")
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertEqual(refused.returncode, plain.returncode, refused.stdout + refused.stderr)
+
+        def results(out):
+            return [x for x in out.splitlines() if not x.startswith("  timing:") and str(base) not in x]
+
+        self.assertEqual(results(refused.stdout), results(plain.stdout))
+        lines = refused.stdout.splitlines()
+        named = [x for x in lines if str(tmp) in x]
+        self.assertEqual(len(named), 1, refused.stdout + refused.stderr)
+        self.assertEqual(lines[-1], named[0], "the line comes at the end of the spec")
+        self.assertEqual(len(left), 1, left)
+        self.assertIn(os.path.join(str(tmp), left[0]), named[0])
 
 
 if __name__ == "__main__":
