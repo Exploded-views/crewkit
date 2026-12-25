@@ -33,3 +33,20 @@ First list contains 38 additional elements.
 
 Ran 1 test in 0.130s
 FAILED (failures=1)
+
+# After the first review: five tests more. The folder's name grew with the number of the run; a folder swapped for a link
+# during the removal led it outside, to delete and to change a mode; after a signal in the last removal nothing named what
+# stayed; and a suite that closed the folder above its own ended the run in a traceback
+FAIL: test_the_temp_folder_is_as_long_in_every_run_as_in_the_first
+AssertionError: Lists differ: [66, 67, 68] != [66]
+FAIL: test_a_folder_swapped_for_a_link_during_the_removal_deletes_nothing_behind_the_link
+AssertionError: False is not true : a file outside the tree was deleted
+FAIL: test_a_folder_swapped_for_a_link_gets_no_rights_given_through_the_link
+AssertionError: Lists differ: [448] != [320]
+FAIL: test_a_signal_in_the_last_removal_still_names_everything_that_stays
+AssertionError: 0 != 1
+FAIL: test_a_run_whose_folders_cannot_be_made_ends_the_run_as_a_failed_launch
+AssertionError: 'Traceback' unexpectedly found
+
+Ran 5 tests in 0.494s
+FAILED (failures=5)

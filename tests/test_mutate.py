@@ -1,4 +1,5 @@
 """Tests for tools/mutate.py, the generic mutation runner."""
+import errno
 import fcntl
 import contextlib
 import importlib.util
@@ -1902,6 +1903,147 @@ os.chmod(read_only, 0o500)
         self.assertEqual(lines[-1], named[0], "the line comes at the end of the spec")
         self.assertEqual(len(left), 1, left)
         self.assertIn(os.path.join(str(tmp), left[0]), named[0])
+
+    def stubbed(self, mutants):
+        """(d, spec, tmp) for a run_spec in this process: TMP is to be the runner's temp folder."""
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(self.drop, base)
+        tmp = base / "tmp"
+        tmp.mkdir()
+        d, spec = self.repo(list(mutants))
+        self.addCleanup(self.drop, d)
+        return d, spec, tmp
+
+    def run_stubbed(self, d, spec, tmp, run_suite, out):
+        """run_spec with RUN_SUITE in place of mutate.run_suite, printing to OUT."""
+        with mock.patch.object(tempfile, "tempdir", str(tmp)), \
+                mock.patch.object(mutate, "run_suite", run_suite), contextlib.redirect_stdout(out):
+            return mutate.run_spec(d, spec, "45")
+
+    def test_the_temp_folder_is_as_long_in_every_run_as_in_the_first(self):
+        # A socket path that just fits in the unmutated run must fit in every later one, or the
+        # mutant counts as killed for the length alone. 101 runs: past the 10th and the 100th.
+        d, spec, tmp = self.stubbed([{**NOTICED, "name": f"n{i}", "new": f"true; : {i}"} for i in range(100)])
+        given = []
+
+        def run_suite(cmd, cwd, env, timeout=None):
+            given.append(env["TMPDIR"])
+            return 0, "", False
+
+        out = io.StringIO()
+        self.run_stubbed(d, spec, tmp, run_suite, out)
+        self.assertEqual(len(given), 101, out.getvalue())
+        self.assertEqual(len(set(given)), 101, "a temp folder was given to two runs")
+        self.assertEqual(sorted({len(path) for path in given}), [len(given[0])])
+        self.assertLessEqual(len(given[0]) - len(str(tmp)), 20, given[0])
+
+    def swap_trees(self):
+        """(tree, outside): TREE/a/sub/file to be removed, and OUTSIDE/sub/file which must be left."""
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(self.drop, base)
+        tree, outside = base / "tree", base / "outside"
+        for folder in (tree / "a" / "sub", outside / "sub"):
+            folder.mkdir(parents=True)
+            (folder / "file").write_text("x")
+        return tree, outside
+
+    def remove_with_a_swap(self, tree, outside, name):
+        """remove_tree(TREE) while another program moves TREE/a aside and puts a link to OUTSIDE in
+        its place, at the first call of the os module on something called NAME: after that call when
+        it only looks (stat, lstat), before it when it does anything else. Returns whether it did."""
+        swapped = []
+
+        def watch(real, looks):
+            def call(*args, **kwargs):
+                path = args[0] if args else kwargs.get("path", ".")
+                hit = (not swapped and not isinstance(path, int)
+                       and os.path.basename(os.fsdecode(path)) == name)
+
+                def swap():
+                    swapped.append(True)
+                    # Aside within TREE: a folder without rights cannot be moved to another parent.
+                    os.rename(tree / "a", tree / "moved")
+                    os.symlink(outside, tree / "a")
+
+                if hit and not looks:
+                    swap()
+                result = real(*args, **kwargs)
+                if hit and looks:
+                    swap()
+                return result
+            return call
+
+        calls = ("stat", "lstat", "open", "chmod", "scandir", "listdir", "unlink", "rmdir")
+        with mock.patch.multiple(os, **{c: watch(getattr(os, c), c in ("stat", "lstat")) for c in calls}):
+            mutate.remove_tree(tree)
+        return bool(swapped)
+
+    def modes(self, *paths):
+        return [os.lstat(path).st_mode & 0o7777 for path in paths]
+
+    def test_a_folder_swapped_for_a_link_during_the_removal_deletes_nothing_behind_the_link(self):
+        tree, outside = self.swap_trees()
+        kept = (outside, outside / "sub", outside / "sub" / "file")
+        before = self.modes(*kept)
+        # At the first touch of `sub`: `a` has been looked at and listed, its entry is next.
+        self.assertTrue(self.remove_with_a_swap(tree, outside, "sub"), "the swap never took place")
+        self.assertTrue((outside / "sub" / "file").exists(), "a file outside the tree was deleted")
+        self.assertEqual((outside / "sub" / "file").read_text(), "x")
+        self.assertEqual(self.modes(*kept), before)
+
+    def test_a_folder_swapped_for_a_link_gets_no_rights_given_through_the_link(self):
+        tree, outside = self.swap_trees()
+        os.chmod(tree / "a", 0)
+        os.chmod(outside, 0o500)
+        # At the first touch of `a`: looked at as a folder without rights, the rights come next.
+        self.assertTrue(self.remove_with_a_swap(tree, outside, "a"), "the swap never took place")
+        self.assertEqual(self.modes(outside), [0o500], "the folder outside the tree changed its mode")
+        self.assertEqual((outside / "sub" / "file").read_text(), "x")
+
+    def test_a_signal_in_the_last_removal_still_names_everything_that_stays(self):
+        d, spec, tmp = self.stubbed([NOTICED])
+        real = os.rmdir
+        signalled = []
+
+        def rmdir(path, *args, **kwargs):
+            # Neither the copy of the tree nor the spec's one folder can be removed, and the signal
+            # arrives at the first try on the latter, after the copy was found to stay.
+            name = os.path.basename(os.fsdecode(path))
+            if name.startswith("mut-") and not signalled:
+                signalled.append(True)
+                raise SystemExit(143)
+            if name.startswith(("mut-", "crewkit-mutate-")):
+                raise OSError(errno.EBUSY, "made busy by the test", path)
+            return real(path, *args, **kwargs)
+
+        def run_suite(cmd, cwd, env, timeout=None):
+            return 0, "", False
+
+        out = io.StringIO()
+        with mock.patch.object(os, "rmdir", rmdir), self.assertRaises(SystemExit) as cm:
+            self.run_stubbed(d, spec, tmp, run_suite, out)
+        self.assertEqual(cm.exception.code, 143)
+        self.assertTrue(signalled, "the signal never arrived")
+        left = sorted(os.listdir(tmp))
+        self.assertEqual(len(left), 2, left)  # the copy of the tree and the spec's folder
+        named = [line for line in out.getvalue().splitlines() if str(tmp) in line]
+        self.assertEqual(len(named), 1, out.getvalue())
+        for name in left:
+            self.assertIn(os.path.join(str(tmp), name), named[0])
+
+    @unittest.skipIf(os.geteuid() == 0, "root makes a folder in one without write rights: nothing would fail")
+    def test_a_run_whose_folders_cannot_be_made_ends_the_run_as_a_failed_launch(self):
+        # The unmutated run takes the write right from the folder above its own temp folder.
+        _, tmp, record, line = self.probe("if not before:\n    os.chmod(os.path.dirname(tmp), 0o500)\n")
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("mutate.py: the suite could not be started, the run is stopped: ", r.stderr)
+        self.assertNotIn("killed", r.stdout)
+        self.assertNotIn("SURVIVED", r.stdout)
+        self.runs(record, 1, r)
+        self.assertEqual(os.listdir(tmp), [])
 
     def test_a_signal_in_the_middle_of_the_last_cleanup_still_removes_everything(self):
         _, tmp, _, line = self.probe()
