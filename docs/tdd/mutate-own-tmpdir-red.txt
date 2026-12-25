@@ -24,3 +24,12 @@ test_each_suite_run_gets_a_new_empty_private_temp_folder_and_the_one_before_is_g
 
 Ran 9 tests in 8.873s
 FAILED (failures=11)
+
+# The same for tools/mutate-check-workflows.py, the runner with a fixed list: its suite calls replaced by one that leaves a
+# closed folder each time. 38 runs, 38 folders stay
+FAIL: test_the_check_workflows_runner_gives_each_suite_run_its_own_temp_folder_and_removes_it
+AssertionError: Lists differ: ['tmpdy9p9j9i', 'tmprspiqc54', 'tmp_oxsxos[523 chars]av7'] != []
+First list contains 38 additional elements.
+
+Ran 1 test in 0.130s
+FAILED (failures=1)

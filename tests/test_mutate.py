@@ -286,6 +286,38 @@ sys.exit(subprocess.run([sys.executable, "-I", "child.py"]).returncode)
             prefixes.append(env["PYTHONPYCACHEPREFIX"])
         self.assertEqual(len(set(prefixes)), len(prefixes), "a cache prefix is reused between suite runs")
 
+    def test_the_check_workflows_runner_gives_each_suite_run_its_own_temp_folder_and_removes_it(self):
+        path = SCRIPT.parent / "mutate-check-workflows.py"
+        loaded = importlib.util.spec_from_file_location("mutate_check_workflows_temp_folders", path)
+        runner = importlib.util.module_from_spec(loaded)
+        loaded.loader.exec_module(runner)
+        import heavy_lock
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(MutateTempFolders.drop, base)
+        seen = []
+
+        def fake_run(argv, **kw):
+            # The suite: it leaves a folder with a file in its temp folder, and takes the rights from it.
+            own = kw["env"].get("TMPDIR") or str(base)
+            seen.append((own, sorted(os.listdir(own)), [t for t, _, _ in seen if os.path.lexists(t)]))
+            shut = pathlib.Path(tempfile.mkdtemp(dir=own))
+            (shut / "file").write_text("x")
+            shut.chmod(0)
+            return mock.Mock(returncode=0 if len(seen) == 1 else 1)
+
+        with mock.patch.object(heavy_lock, "proof", return_value=True), \
+                mock.patch.object(runner.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(tempfile, "tempdir", str(base)), \
+                mock.patch.dict(os.environ, {"TMPDIR": str(base)}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.main(), 0)
+        self.assertGreaterEqual(len(seen), 3)
+        self.assertEqual(os.listdir(base), [])
+        self.assertEqual(len({own for own, _, _ in seen}), len(seen), "a temp folder is reused between suite runs")
+        for own, held, earlier in seen:
+            self.assertTrue(own.startswith(str(base) + os.sep), own)
+            self.assertEqual((held, earlier), ([], []), "something of an earlier run was still there")
+
     # Containment: a suite started by mutate.py cannot signal anything outside itself.
     def scope_repo(self):
         d = pathlib.Path(tempfile.mkdtemp())
