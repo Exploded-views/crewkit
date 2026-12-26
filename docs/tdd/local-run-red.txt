@@ -1,0 +1,30 @@
+# RED: tests/test_local_run.py before tools/local-run.py and tests/local-run-times.json exist
+# python3 -m unittest discover -s tests -p test_local_run.py
+# Every test fails: the 26 tree tests in setUp (no script to copy), and the class that reads this repository in
+# setUpClass (no script to load).
+
+Ran 26 tests
+FAILED (errors=27)
+
+FileNotFoundError: tools/local-run.py (27 times)
+
+# After a first reading of the code: two more tests (class Seams), red on the first version of the script
+Ran 2 tests
+FAILED (failures=2)
+
+# After a second reading: seven more tests, one case more for the signals, red on the script as it was
+Ran 41 tests
+FAILED (failures=9, errors=1)
+
+# After the first review: three tests more, the plan line names the part, the scrub job is run, and a step of every job
+# that counts as run has to be named
+FAILED (failures=12, errors=3) of 21 in the three classes that changed
+
+# After the first real run in parts: a test failed far above the last 30 lines, and nothing named it. Two tests more
+Ran 2 tests
+FAILED (failures=1, errors=1)
+
+# Small follow-ups: four tests more. Red: a caller's colour settings, and a test that passed against its mark. The other
+# two (three lines behind a bats failure, a lint's own ERROR lines) hold what was so already; mutants show they can fail
+Ran 4 tests
+FAILED (failures=2)

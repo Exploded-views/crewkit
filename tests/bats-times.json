@@ -56,6 +56,7 @@
   "memory-notices.bats": 31,
   "owner-api-stub.bats": 3,
   "pane-ask.bats": 18,
+  "push-gate-record.bats": 134,
   "push-gate.bats": 332,
   "retry_guard.bats": 23,
   "roles.bats": 2,

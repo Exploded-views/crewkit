@@ -5,7 +5,7 @@
     "-m",
     "unittest",
     "tests.test_heavy_lock",
-    "tests.test_mutate.Mutate.test_the_check_workflows_runner_gives_each_suite_run_fresh_uncached_bytecode"
+    "tests.test_mutate.Mutate.test_the_check_workflows_runner_gives_each_suite_run_a_new_empty_cache_folder"
   ],
   "mutants": [
     {
@@ -14,9 +14,19 @@
       "new": "    if False:"
     },
     {
-      "name": "mutate-check-workflows.py suite runs with the caller's environment, no bytecode settings (killed by the fresh uncached bytecode test)",
+      "name": "mutate-check-workflows.py suite runs with the caller's environment, no cache folder of its own (killed by the new empty cache folder test)",
       "old": "capture_output=True, text=True, env=env).returncode",
       "new": "capture_output=True, text=True).returncode"
+    },
+    {
+      "name": "mutate-check-workflows.py: a caller's PYTHONDONTWRITEBYTECODE reaches the suite (killed by the new empty cache folder test)",
+      "old": "    env.pop(\"PYTHONDONTWRITEBYTECODE\", None)\n",
+      "new": ""
+    },
+    {
+      "name": "mutate-check-workflows.py leaves a run's cache folder behind (killed by the new empty cache folder test)",
+      "old": "        shutil.rmtree(cache, ignore_errors=True)\n",
+      "new": "        pass\n"
     },
     {
       "name": "mutate-check-workflows.py suite runs unconfined (killed by the scope on every suite run test)",
