@@ -156,6 +156,7 @@ sc_fixture() {   # every file the three commands are given, committed on topic; 
   git -C "$SRC" branch -f scbase topic
 }
 SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/crewkit-x push-gate/push-gate.sh
+          push-gate/record.sh
           push-gate/hooks/_dispatch push-gate/shim.sh tests/t.bash lib/settings.sh libexec/ck/x.sh)
 
 @test "the shellcheck step runs CI's three commands over CI's files, with CI's flags and --norc" {
@@ -164,7 +165,7 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
   gate topic "$OUT"
   [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
   [ "$(grep -c '^shellcheck ' "$CALLS")" -eq 3 ]
-  grep -Fx 'shellcheck --norc -x install.sh bin/crewkit tools/scrub.sh tests/run.sh tests/stub-gh evals/e.sh plugins/crew-a/bin/tool libexec/crewkit-x push-gate/push-gate.sh push-gate/hooks/_dispatch' "$CALLS"
+  grep -Fx 'shellcheck --norc -x install.sh bin/crewkit tools/scrub.sh tests/run.sh tests/stub-gh evals/e.sh plugins/crew-a/bin/tool libexec/crewkit-x push-gate/push-gate.sh push-gate/record.sh push-gate/hooks/_dispatch' "$CALLS"
   grep -Fx 'shellcheck --norc -s sh push-gate/shim.sh' "$CALLS"
   grep -Fx 'shellcheck --norc -s bash tests/t.bash lib/settings.sh libexec/ck/x.sh' "$CALLS"
 }
@@ -178,7 +179,7 @@ SC_FILES=(install.sh bin/crewkit tests/run.sh tests/stub-gh evals/e.sh libexec/c
   : > "$CALLS"
   gate topic "$OUT"
   [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
-  grep -Fx 'shellcheck --norc -x install.sh bin/crewkit tools/scrub.sh tests/run.sh tests/stub-gh evals/e.sh plugins/crew-a/bin/tool libexec/crewkit-x push-gate/push-gate.sh push-gate/hooks/_dispatch' "$CALLS"
+  grep -Fx 'shellcheck --norc -x install.sh bin/crewkit tools/scrub.sh tests/run.sh tests/stub-gh evals/e.sh plugins/crew-a/bin/tool libexec/crewkit-x push-gate/push-gate.sh push-gate/record.sh push-gate/hooks/_dispatch' "$CALLS"
   [ "$(grep -c crewkit-py "$CALLS")" -eq 0 ]
   [ "$(grep -c pytool "$CALLS")" -eq 0 ]
 }

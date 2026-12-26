@@ -189,10 +189,19 @@ result() { jq -r .result <<< "$output"; }
 
 @test "the 5 s hard limit holds for the whole writer: a server that never reads ends in error, in time" {
   serve --no-read
-  local big="$BATS_TEST_TMPDIR/big.txt" start=$SECONDS
+  local big="$BATS_TEST_TMPDIR/big.txt" start=$SECONDS small
   head -c 8000000 /dev/zero | tr '\0' a > "$big"
-  run --separate-stderr timeout 8 env CK_SOCKWRITE_LIMIT=1 CK_SOCKWRITE_T=0.4 python3 -I "$WRITER" < "$big"
-  [ "$(result)" = error ]
+  # The writer's socket gets a small send buffer: the default is the machine's, and one that takes the whole message
+  # makes a server that never reads look like one that said nothing (ok).
+  small='import runpy, socket, sys
+class Small(socket.socket):
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 65536)
+socket.socket = Small
+runpy.run_path(sys.argv[1], run_name="__main__")'
+  run --separate-stderr timeout 8 env CK_SOCKWRITE_LIMIT=1 CK_SOCKWRITE_T=0.4 python3 -I -c "$small" "$WRITER" < "$big"
+  [ "$(result)" = error ] || { echo "exit $status, output: $output"; false; }
   [ $((SECONDS - start)) -le 5 ]
 }
 

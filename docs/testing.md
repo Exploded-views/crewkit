@@ -40,6 +40,66 @@ mounted read-only, and covers `install.sh` and the plugins' bash scripts. `docs.
 (a container does not inherit the caller's umask), so a shell with umask 0002 runs the suite fine. Running bats directly (not through `tests/run.sh`) under 0002 makes the
 permission tests fail, because the files they make are group-writable.
 
+## One local run, in parts
+
+`tools/local-run.py` is one command for the whole local run. It can run as N parts, so a slot that
+other jobs share is never held for the whole run.
+
+```bash
+tools/local-run.py                  # everything
+tools/local-run.py --part 2/8       # part 2 of 8 (or set CREWKIT_RECORD_PART=2/8)
+tools/local-run.py --plan 8         # what each of 8 parts runs, and its estimated seconds
+tools/local-run.py --list           # every step, and everything left out with the reason
+```
+
+Part 1 runs the quick checks first: the repo-name tests, the export self-test, the lint job's
+checks that are not mutation runs, `ci.yml`'s shellcheck commands, and its scrub with the secret
+rules. If one fails, the rest of
+them still run and no suite starts. Then each part runs its units: every `tests/test_*.py` module
+by itself, every `tools/board/*/` folder with tests, and its bats files in one `tests/run.sh` call.
+A failing unit does not stop the others, and a part that finds nothing to run fails. Units are dealt out by measured seconds, with the rule of
+`tools/bats-shards.py` (`tests/bats-times.json`, `tests/local-run-times.json`). A unit with no
+entry counts as the median.
+
+The script takes no slot or lock. Put each call through your own queue. It needs shellcheck, jq,
+Node.js (`node` and `npx`) and the tools the suites use. It needs the network for the pinned bats and
+the pinned markdownlint; in a private clone, that is each part.
+
+It goes together with `push-gate.sh record` ([Local run records](push-gate.md#local-run-records)). `record` runs the script in a
+clean private clone. The part reaches the script in `CREWKIT_RECORD_PART`, and the script writes
+its `ran` and `left` lines to `CREWKIT_RECORD_OUT` when the part passes. The command words are the
+same for every part, so the last part to pass joins them into the full record. So don't give `--part` to
+the script there: `record` says which part, and a report of another one is refused. Eight parts, with
+other jobs in between (`heavyq.sh` is your own wrapper that runs one heavy job at a time):
+
+```bash
+heavyq.sh 3600 push-gate/push-gate.sh record full --part 1/8 -- tools/local-run.py
+# other queued jobs run here
+heavyq.sh 3600 push-gate/push-gate.sh record full --part 2/8 -- tools/local-run.py
+# and so on, up to
+heavyq.sh 3600 push-gate/push-gate.sh record full --part 8/8 -- tools/local-run.py
+```
+
+A pass is positive. A bats run needs exit 0, one plan line, as many `ok` lines as the plan says, no
+`not ok` and at least one test. A unittest run needs exit 0, `Ran N tests` with N at least 1 and a
+last line `OK`. A missing tool fails the step and is named. Skipped tests are counted and reported.
+A part in which every test was skipped fails, and so does a part with a bats file that holds no test.
+The run also fails when the repository changes while it goes on. A failed step names each failed test,
+then shows the last 30 lines of its output. Each step writes a log in a temporary folder that the run
+names.
+
+The last line names the plan, a sum of how the units were split, and the commit. The parts of one
+run have the same plan: only then is every unit in exactly one of them. The report for `record`
+starts with the plan, and `record` joins only parts that name the same one. By hand, compare them
+yourself. A report left from an earlier run is removed at the start.
+
+Left out, so a pass does not cover them: the mutation specs and `install.sh`'s mutants (long heavy
+runs), coverage and its floors (Docker), the performance budgets (a busy machine fails them), the
+looped lock race, the bash 3.2 and macOS jobs, the container gate, `tools/holder-image-test.sh`
+(Docker), the private denylist (the push gate reads it, at the push), the scan of every commit (the push
+gate scans what is pushed, not the whole history), the `shell` job's `install.sh`
+dry run and bad usage steps, and the CI scope and `ci-ok` jobs.
+
 ## Writing bats assertions
 
 Use the `none` helper from `tests/helpers.bash` to assert that something did **not** happen

@@ -483,8 +483,8 @@
     },
     {
       "name": "push-gate/push-gate.sh left out of the main shellcheck command",
-      "old": " push-gate/push-gate.sh push-gate/hooks/_dispatch || rc=1",
-      "new": " push-gate/hooks/_dispatch || rc=1"
+      "old": " push-gate/push-gate.sh push-gate/record.sh push-gate/hooks/_dispatch || rc=1",
+      "new": " push-gate/record.sh push-gate/hooks/_dispatch || rc=1"
     },
     {
       "name": "bin/crewkit left out of the main shellcheck command",
