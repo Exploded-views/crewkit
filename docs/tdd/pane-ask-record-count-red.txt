@@ -1,0 +1,7 @@
+RED for the pane-ask mutation record's header, 2026-12-06T17:29:10Z, python3 -B -m unittest tests.test_pane_ask_record on macOS:
+FAIL: test_header_count_matches_spec
+AssertionError: 63 != 73 : pane-ask-mutants.txt header count vs pane-ask.json mutants
+FAIL: test_slice_command_matches_ci
+AssertionError: 6 != 2 : pane-ask-mutants.txt --slice M vs ci.yml N
+Ran 2 tests, FAILED (failures=2)
+Cause: the record's header still describes the 63-mutant spec run as 6 slices. The spec now has 73 mutants and ci.yml runs it as 2 slices.

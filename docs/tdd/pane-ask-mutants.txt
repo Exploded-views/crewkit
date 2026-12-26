@@ -1,11 +1,11 @@
-# pane-ask's mutation checks: the whole tests/mutants/pane-ask.json spec (63 mutants), replacing the
-# earlier record, which listed an older set and the settings specs together.
-# Run: python3 tools/mutate.py --slice K/6 tests/mutants/pane-ask.json, for K = 1 to 6, one slice at
-# a time, against tests/pane-ask.bats. One whole-spec run goes past the 30-minute limit on a
-# shared heavy job, so the spec is run in slices.
-# Source of the result: a prior harness run, not rerun for this record (issue 180). It was run at
-# head 27c6f7bb of the pane_id-resolved change (issue 38) in six slices of 11, 11, 11, 10, 10 and
-# 10 mutants, every slice rc=0. The spec has not changed since that head.
+# pane-ask's mutation checks: the whole tests/mutants/pane-ask.json spec (73 mutants).
+# Run: python3 tools/mutate.py --slice K/2 tests/mutants/pane-ask.json, for K = 1 to 2, one slice at
+# a time, against tests/pane-ask.bats. CI runs the same 2 slices (pane-ask.json@1of2 and @2of2 in
+# ci.yml), each about 35 minutes; one whole-spec job took 68 to 70 minutes, over ci.yml's one-hour
+# target (issue 54).
+# The list below is from an older run of 63 mutants, at head 27c6f7bb of the pane_id-resolved change
+# (issue 38), in six slices, every slice rc=0. It was not rerun for this record (issue 180). The 10
+# mutants added since are not listed here. CI's 2 slices kill all 73.
 # The pane-ask-settings.json and settings.json specs that the earlier record also listed are not
 # part of this record.
 
