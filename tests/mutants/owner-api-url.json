@@ -1,0 +1,18 @@
+{
+  "target": "libexec/ck/owner-api.py",
+  "suite": [
+    "python3",
+    "-B",
+    "-m",
+    "unittest",
+    "-f",
+    "tests.test_owner_api_url"
+  ],
+  "mutants": [
+    {
+      "name": "the default port is not passed",
+      "old": "conn_class(host, port or (443 if scheme == \"https\" else 80), timeout=DEADLINE)",
+      "new": "conn_class(host, port, timeout=DEADLINE)"
+    }
+  ]
+}

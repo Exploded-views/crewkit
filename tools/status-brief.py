@@ -39,7 +39,7 @@ items or projects file that is not the expected JSON, is refused.
 
 The key "api" replaces items and projects: the needs and projects rows come from the crewkit-app owner
 API (docs/clients.md of crewkit-app, "Read clients" and "Mapping for the status brief"). It is a closed
-object: "url" (an http:// or https:// base, no query), "token_file" (an absolute path to the plaintext
+object: "url" (an http:// or https:// base: the scheme exactly lowercase; no user info, query or fragment; a host that is not empty and holds no %, with an optional :port of 1 to 65535; plain http:// only when the lowercased host is exactly 127.0.0.1, [::1] or localhost, https:// to any other host), "token_file" (an absolute path to the plaintext
 bearer token: a regular file, not a symlink, mode exactly 0600; the token never reaches the page, stdout
 or stderr) and optionally "walled" (a list of client codenames the server holds at the counts level: their
 blocked count is shown as "unknown", never 0). "api" together with "items" or "projects" is refused, and
@@ -195,7 +195,7 @@ def load_api(api):
             raise ValueError
         base = oa.read_base(api["url"])
     except Exception:
-        raise Refusal("config key api.url must be an http:// or https:// URL")
+        raise Refusal("config key api.url must be an http:// or https:// URL (lowercase scheme, a host with an optional port 1-65535, no user info, query, fragment or %, and http:// only to 127.0.0.1, [::1] or localhost)")
     walled = api.get("walled", [])
     if not isinstance(walled, list) or not all(isinstance(w, str) and oa.CODENAME.fullmatch(w) for w in walled):
         raise Refusal("config key api.walled must be a list of codenames")

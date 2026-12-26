@@ -92,9 +92,79 @@
       "new": ":"
     },
     {
+      "name": "the owner reader may run 60 s instead of 12",
+      "old": "((SECONDS - owner_t0 < 12))",
+      "new": "((SECONDS - owner_t0 < 60))"
+    },
+    {
+      "name": "a reader still running after the bound is not stopped",
+      "old": "  if kill -0 \"$owner_pid\" 2> /dev/null; then\n    st_kill TERM \"$owner_pid\"\n",
+      "new": "  if kill -0 \"$owner_pid\" 2> /dev/null; then\n    :\n"
+    },
+    {
       "name": "a relative token file path is accepted",
       "old": "[[ $owner_tf == /* ]] || ck_die 78 \"owner_api.token_file must be an absolute path (or start with ~/)\"",
       "new": ":"
+    },
+    {
+      "name": "a url with a query is accepted",
+      "old": "[[ $owner_url != *'?'* ]] || ck_die 78 \"$owner_msg\"",
+      "new": ":"
+    },
+    {
+      "name": "a url with a fragment is accepted",
+      "old": "[[ $owner_url != *'#'* ]] || ck_die 78 \"$owner_msg\"",
+      "new": ":"
+    },
+    {
+      "name": "a url with user info is accepted",
+      "old": "[[ $owner_auth != *@* ]] || ck_die 78 \"$owner_msg\"",
+      "new": ":"
+    },
+    {
+      "name": "http to a host that is not loopback is accepted",
+      "old": "127.0.0.1|'[::1]'|localhost) ;;",
+      "new": "*) ;;"
+    },
+    {
+      "name": "loopback is narrowed to 127.0.0.1",
+      "old": "127.0.0.1|'[::1]'|localhost) ;;",
+      "new": "127.0.0.1) ;;"
+    },
+    {
+      "name": "the host is not lowercased",
+      "old": "owner_host=$(printf '%s' \"$owner_host\" | LC_ALL=C tr '[:upper:]' '[:lower:]')",
+      "new": "owner_host=$owner_host"
+    },
+    {
+      "name": "a port out of range is accepted",
+      "old": "((10#$owner_port >= 1 && 10#$owner_port <= 65535))",
+      "new": "true"
+    },
+    {
+      "name": "an empty host is accepted",
+      "old": "[[ -n $owner_host ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a percent in the host is accepted",
+      "old": "[[ $owner_host != *%* ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "an uppercase scheme is accepted",
+      "old": "re_owner_url='^(http|https)://",
+      "new": "re_owner_url='^([Hh][Tt][Tt][Pp][Ss]?)://"
+    },
+    {
+      "name": "a bracketed host without a colon is accepted",
+      "old": "[[ $owner_host != '['* || $owner_host == *:* ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a url with a non-printable-ASCII byte is accepted",
+      "old": "(LC_ALL=C; [[ $owner_url =~ ^[!-~]+$ ]]) ||",
+      "new": "true ||"
     }
   ]
 }
