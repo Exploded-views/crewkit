@@ -8,8 +8,8 @@
 # To split the run across machines (a slot's time cap): run `tools/coverage-py.sh --shard K/N` for
 # each K in 1..N (1 <= K <= N <= 16), on any machines, then `tools/coverage-py.sh --combine N` with
 # every shard's directory .cache/coverage-py/shard-K/ in place. A shard runs its share of the bats files
-# (tests/*.bats split by measured file time, and by the unit tests' extra seconds in shard 1:
-# tools/bats-shards.py, tests/shard-extra.json) and, in shard 1, the Python unit tests; it
+# (tests/*.bats split by measured file time, tests/bats-times-coverage-py.json, and by the unit tests'
+# extra seconds in shard 1: tools/bats-shards.py, tests/shard-extra.json) and, in shard 1, the Python unit tests; it
 # writes its data and logs under shard-K/ and a `done` marker on success, and no report. --combine
 # refuses (exit 1) a missing, unfinished or stale shard (the marker records N, K, the commit, the bats
 # files and the data files of the run) and writes report.json as the unsharded run does.
@@ -122,8 +122,9 @@ PY
 }
 
 # file_seconds LABEL REPORT: each bats file's seconds in this run, slowest first, from bats' junit
-# report. They are what a split of this lane has to balance (tests/bats-times.json holds plain bats
-# seconds, which coverage does not follow). Information only: no report to read fails nothing.
+# report. They are what a split of this lane has to balance (tests/bats-times-coverage-py.json holds
+# these seconds, taken from CI's per-file lines; tests/bats-times.json holds plain bats seconds, which
+# coverage does not follow). Information only: no report to read fails nothing.
 # The report is the one this run's own bats wrote, so the standard library parser is enough.
 file_seconds() {
   python3 -I - "$1" "$2" <<'PY' || echo "coverage-py: no per-file seconds (bats wrote no report that can be read)"
@@ -165,15 +166,16 @@ if [[ $mode == shard ]]; then
   dir=$out/shard-$shard_k
   rm -rf "$dir"
   mkdir -p "$dir"
-  # This shard's bats files, split by measured file time (tools/bats-shards.py, tests/bats-times.json;
-  # the same on every machine).
+  # This shard's bats files, split by measured file time (tools/bats-shards.py; the same on every machine).
+  # The split uses tests/bats-times-coverage-py.json: seconds under coverage, from CI's per-file lines
+  # above. tests/run.sh (the plain tests job) uses tests/bats-times.json.
   # Shard 1 also runs the Python unit tests under coverage; that time is the coverage-py row of
   # tests/shard-extra.json, and the split counts it.
   bats_files=() extra_args=()
   extra=$(python3 -I "$root/tools/bats-shards.py" --root "$root" extra coverage-py 2>&1) ||
     die "cannot read the shard extra table (tools/bats-shards.py): $extra"
   while IFS= read -r e; do [[ -z $e ]] || extra_args+=(--extra "$e"); done <<<"$extra"
-  planned=$(python3 -I "$root/tools/bats-shards.py" --root "$root" files "$shard_k/$shard_n" ${extra_args[@]+"${extra_args[@]}"}) ||
+  planned=$(python3 -I "$root/tools/bats-shards.py" --root "$root" files "$shard_k/$shard_n" --times tests/bats-times-coverage-py.json ${extra_args[@]+"${extra_args[@]}"}) ||
     die "cannot plan the bats shards (tools/bats-shards.py)"
   while IFS= read -r f; do
     [[ -z $f ]] || bats_files+=("$root/tests/$f")
@@ -195,7 +197,7 @@ if [[ $mode == shard && ${#bats_files[@]} -eq 0 ]]; then
 else
   # bats writes its junit report, with each file's time, only into a directory that exists.
   mkdir -p "$dir/junit"
-  if ! PATH="$venv/bin:$PATH" "$root/tests/run.sh" --report-formatter junit --output "$dir/junit" \
+  if ! PATH="$venv/bin:$PATH" "$root/tests/run.sh" --timing --report-formatter junit --output "$dir/junit" \
     ${bats_files[@]+"${bats_files[@]}"} >"$dir/bats.log" 2>&1; then
     grep -E '^(not ok|# )' "$dir/bats.log" | head -40 || tail -20 "$dir/bats.log"
     echo "coverage-py: the suites failed (full output: ${dir#"$root"/}/bats.log)"
