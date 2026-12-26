@@ -850,6 +850,8 @@ GOLD_STALE='<li>stale sources: client-a/outbox</li>'
 @test "no file is written besides the configured outputs, on success and on failure" {
   api_cfg
   local before after pyc
+  # a caller's Python cache settings (the mutation runner has some) would hide a file written beside the reader
+  unset PYTHONPYCACHEPREFIX PYTHONDONTWRITEBYTECODE
   # the stub's own state (./oa) and bats' stderr captures are not the tool's
   before=$(cd "$BATS_TEST_TMPDIR" && find . -type f ! -path './oa/*' ! -name 'separate-stderr-*' | sort)
   pyc=$(find "$REPO/libexec" "$REPO/tools" -name '__pycache__' | sort)

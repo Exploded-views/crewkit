@@ -162,6 +162,7 @@ jobs:
         # Every tests/mutants/*.json, listed here; tools/lint-skills.py fails on one missing.
         # The one exception is a spec tagged "local_gate_only" (too slow for this job's time limit)
         # and held in tests/mutants/local-gate.txt; the lint fails a tagged spec listed here.
+        # GitHub allows at most 256 entries in a matrix. This list has 243: count again when you add one.
         spec:
           - check-watcher-settings.json
           - checks.json
@@ -243,18 +244,22 @@ jobs:
           - export.json@2of4
           - export.json@3of4
           - export.json@4of4
-          - gh-target-hook.json@1of12
-          - gh-target-hook.json@2of12
-          - gh-target-hook.json@3of12
-          - gh-target-hook.json@4of12
-          - gh-target-hook.json@5of12
-          - gh-target-hook.json@6of12
-          - gh-target-hook.json@7of12
-          - gh-target-hook.json@8of12
-          - gh-target-hook.json@9of12
-          - gh-target-hook.json@10of12
-          - gh-target-hook.json@11of12
-          - gh-target-hook.json@12of12
+          - gh-target-hook.json@1of16
+          - gh-target-hook.json@2of16
+          - gh-target-hook.json@3of16
+          - gh-target-hook.json@4of16
+          - gh-target-hook.json@5of16
+          - gh-target-hook.json@6of16
+          - gh-target-hook.json@7of16
+          - gh-target-hook.json@8of16
+          - gh-target-hook.json@9of16
+          - gh-target-hook.json@10of16
+          - gh-target-hook.json@11of16
+          - gh-target-hook.json@12of16
+          - gh-target-hook.json@13of16
+          - gh-target-hook.json@14of16
+          - gh-target-hook.json@15of16
+          - gh-target-hook.json@16of16
           - gh-write.json
           - heavy-lock.json@1of6
           - heavy-lock.json@2of6
@@ -270,9 +275,11 @@ jobs:
           - install-hooks.json
           - check-staged.json
           - kcov-dockerfile.json
-          - land-ask-check.json@1of3
-          - land-ask-check.json@2of3
-          - land-ask-check.json@3of3
+          - land-ask-check.json@1of5
+          - land-ask-check.json@2of5
+          - land-ask-check.json@3of5
+          - land-ask-check.json@4of5
+          - land-ask-check.json@5of5
           - land-batch-merge.json
           - land-batch.json
           - landing-lib-ci.json
@@ -363,10 +370,12 @@ jobs:
           - push-gate.json@2of3
           - push-gate.json@3of3
           - push-gate-refs.json
-          - run-approved-packet.json@1of4
-          - run-approved-packet.json@2of4
-          - run-approved-packet.json@3of4
-          - run-approved-packet.json@4of4
+          - run-approved-packet.json@1of6
+          - run-approved-packet.json@2of6
+          - run-approved-packet.json@3of6
+          - run-approved-packet.json@4of6
+          - run-approved-packet.json@5of6
+          - run-approved-packet.json@6of6
           - roles-lint.json
           - rm-guard-hook.json@1of2
           - rm-guard-hook.json@2of2
@@ -378,14 +387,17 @@ jobs:
           - scrub-count.json
           - scrub-history.json@1of2
           - scrub-history.json@2of2
-          - scrub-private-infra.json@1of3
-          - scrub-private-infra.json@2of3
-          - scrub-private-infra.json@3of3
+          - scrub-private-infra.json@1of5
+          - scrub-private-infra.json@2of5
+          - scrub-private-infra.json@3of5
+          - scrub-private-infra.json@4of5
+          - scrub-private-infra.json@5of5
           - scrub-rules.json
           - secrets-scan.json
           - settings.json
-          - status-brief.json@1of2
-          - status-brief.json@2of2
+          - status-brief.json@1of3
+          - status-brief.json@2of3
+          - status-brief.json@3of3
           - status-brief-api.json
           - statusline-bridge.json
           - stub-jq-loud.json

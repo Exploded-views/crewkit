@@ -83,14 +83,24 @@
       "new": "            env = dict(os.environ)\n"
     },
     {
-      "name": "both bytecode settings dropped from the suite environment (removing only one is equivalent: the other still keeps runs apart) (killed by the suite environment test)",
-      "old": "            env[\"PYTHONDONTWRITEBYTECODE\"] = \"1\"\n            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
+      "name": "no cache directory of its own for a suite run (killed by the no compiled file goes into the next run test)",
+      "old": "            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
       "new": ""
     },
     {
-      "name": "one bytecode cache directory (the root) shared by every run, bytecode writing left on (killed by the same-size mutants test)",
-      "old": "            fresh = tempfile.mkdtemp(dir=cache_root)\n            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONDONTWRITEBYTECODE\"] = \"1\"\n            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
-      "new": "            env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)\n            env[\"PYTHONPYCACHEPREFIX\"] = cache_root\n"
+      "name": "one bytecode cache directory (the root) shared by every run (killed by the same-size mutants test)",
+      "old": "            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
+      "new": "            env[\"PYTHONPYCACHEPREFIX\"] = cache_root\n"
+    },
+    {
+      "name": "a caller's PYTHONDONTWRITEBYTECODE reaches the suite: every Python start compiles anew (killed by the no compiled file goes into the next run test)",
+      "old": "            env.pop(\"PYTHONDONTWRITEBYTECODE\", None)\n",
+      "new": ""
+    },
+    {
+      "name": "a run's cache directory left until the check ends (killed by the no compiled file goes into the next run test)",
+      "old": "            finally:\n                shutil.rmtree(fresh, ignore_errors=True)\n",
+      "new": "            finally:\n                pass\n"
     },
     {
       "name": "the target's own cached bytecode not deleted before each run (killed by the suite child that ignores the environment test)",
