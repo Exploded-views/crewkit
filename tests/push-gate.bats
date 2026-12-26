@@ -802,6 +802,24 @@ expr_push() {
   [ "$status" -eq 1 ]
 }
 
+# A name without a line of its own: the gate reads it in git's own header of the merge.
+@test "a merge that adds an empty file named as a token blocks" {
+  sandbox; git checkout -q -b side; commit s.txt side; git checkout -q main; commit m.txt main
+  git merge -q --no-commit side >/dev/null; : > "$TOKEN_FAKE"; git add -A; git commit -qm merge
+  gate "$(line_new)"
+  [ "$status" -eq 1 ]
+  [[ $output == *"gitleaks: a secret"* ]]
+}
+
+@test "a merge that adds a submodule named as a token blocks" {
+  sandbox; git checkout -q -b side; commit s.txt side; git checkout -q main; commit m.txt main
+  git merge -q --no-commit side >/dev/null
+  git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),$TOKEN_FAKE"; git commit -qm merge
+  gate "$(line_new)"
+  [ "$status" -eq 1 ]
+  [[ $output == *"gitleaks: a secret"* ]]
+}
+
 # big_file FILE OFFSET: a text file of x lines with no blank line, the fake token starting
 # OFFSET bytes in (each line counted with the "+" a patch puts before it), then more x lines.
 big_file() {
@@ -1330,6 +1348,21 @@ print("z" + b58(bytes([0xed, 0x01]) + seed), "z" + b58(bytes([0x80, 0x26]) + see
   [ "$status" -eq 1 ]
   sandbox; git config i18n.logOutputEncoding CP037; commit b.txt fine "mention $TERM_FAKE"; gate "$(line_new)"
   [ "$status" -eq 1 ]
+}
+
+# EBCDIC garbles so much that the encoding-header step refuses by itself. An encoding that leaves ASCII alone
+# garbles only the term, and nothing else in the gate notices.
+@test "a non-ASCII term in a commit message blocks when the repository's log output encoding is Latin-1" {
+  sandbox; printf '%s\n' "$TERM_FAKE" 'kundé' > "$HOME/.config/crewkit/denylist.txt"
+  git config i18n.logOutputEncoding ISO-8859-1; commit b.txt fine "for kundé only"; gate "$(line_new)"
+  [ "$status" -eq 1 ]
+  grep -q '^push-gate: denylist: commit ' <<<"$output"
+  none -q 'kund' <<<"$output"
+}
+
+@test "a clean commit passes when the repository's log output encoding is EBCDIC" {
+  sandbox; git config i18n.logOutputEncoding CP037; commit b.txt fine "a clean message"; gate "$(line_new)"
+  [ "$status" -eq 0 ]
 }
 
 @test "a non-ASCII term in a path blocks (core.quotePath can't escape it)" {
