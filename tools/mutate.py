@@ -27,9 +27,11 @@ default 45, 3x the slowest test measured) in place of the caller's: a mutant tha
 is killed by bats's watchdog then, not after a bats file's own default (120 s) or the Linux
 gate's (300 s). A test that is slow for that limit fails the baseline, so it stops the run
 rather than count as a kill.
-Every suite run also gets PYTHONDONTWRITEBYTECODE=1 and its own new, empty PYTHONPYCACHEPREFIX
-directory (all removed with the temp tree): cached bytecode is keyed by the source's mtime in
-whole seconds and its size, so two same-size mutants written in the same second would share it.
+Every suite run also gets its own new, empty PYTHONPYCACHEPREFIX directory outside the tree, removed
+when that run ends: cached bytecode is keyed by the source's mtime in whole seconds and its size, so
+two same-size mutants written in the same second would share it. The directory may be written (a
+caller's PYTHONDONTWRITEBYTECODE is dropped): a suite that starts Python many times would otherwise
+compile the whole standard library part it uses at every start.
 The target's own .pyc in the temp tree is also deleted before each run, for a suite child that
 ignores the environment (python3 -I/-E, a reset environment).
 Each mutant's suite also has a per-mutant limit, the optional spec key "mutant_timeout" (whole
@@ -497,13 +499,16 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
         def suite(timeout=None):
             fresh = tempfile.mkdtemp(dir=cache_root)
             env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)
-            env["PYTHONDONTWRITEBYTECODE"] = "1"
             env["PYTHONPYCACHEPREFIX"] = fresh
-            # A suite child that ignores the environment (python3 -I/-E, a reset env) ignores both
-            # variables and uses the in-tree cache, so drop the target's own bytecode before each run.
+            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            # A suite child that ignores the environment (python3 -I/-E, a reset env) ignores the prefix
+            # too and uses the in-tree cache, so drop the target's own bytecode before each run.
             for stale in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
                 stale.unlink(missing_ok=True)
-            result = run_suite(cmd, tree, env, timeout)
+            try:
+                result = run_suite(cmd, tree, env, timeout)
+            finally:
+                shutil.rmtree(fresh, ignore_errors=True)
             said[:] = [result[1]]
             return result
 

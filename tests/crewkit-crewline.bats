@@ -1027,6 +1027,20 @@ rep_line() { printf '%s %s run=%s/%s last=%s:%s/%s' "$1" "$2" "$3" "$4" "$(dstr 
   [ -z "$stderr" ]
 }
 
+@test "scan and share --record of an empty file never ask head for 0 bytes, which BSD's head refuses" {
+  local real
+  real=$(command -v head)
+  printf '#!/bin/sh\nif [ "$1" = -c ] && [ "$2" = 0 ]; then echo "head: illegal byte count -- 0" >&2; exit 1; fi\nexec "%s" "$@"\n' \
+    "$real" > "$BATS_TEST_TMPDIR/bin/head"
+  chmod +x "$BATS_TEST_TMPDIR/bin/head"
+  run -1 head -c 0 "$AL"
+  cl 0 scan alpha
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  cl 0 share alpha --record
+  [ -z "$stderr" ]
+}
+
 @test "scan calls a non-strict line that starts before strict_from tolerated and one at strict_from malformed" {
   local o2 o3 o4 o5 o6
   put "$AL" "$FULL" "$N1" x y "$S2" zz
@@ -2070,6 +2084,22 @@ sr_refuses() {
     [[ $output$stderr != *zzmoved* ]]
     [[ $output$stderr != *"$OB"* ]]
   done
+}
+
+@test "a later outbox that was repointed stops share --record before any outbox is counted" {
+  put "$AL" "$FULL"
+  put "$BE" "$FULL"
+  cl 0 share --record
+  put "$OB/zzmoved.log" "$FULL"
+  user_setting "crewline.outboxes:alpha=$AL beta=$OB/zzmoved.log"
+  put "$AL" "$S2"
+  cp "$CLD/share.tsv" "$BATS_TEST_TMPDIR/share.before"
+  cp "$CLD/cursor.tsv" "$BATS_TEST_TMPDIR/cursor.before"
+  cl 65 share alpha beta --record
+  [ -z "$output" ]
+  [ "$stderr" = "crewkit: beta now points at another file than its share cursor" ]
+  cmp "$CLD/share.tsv" "$BATS_TEST_TMPDIR/share.before"
+  cmp "$CLD/cursor.tsv" "$BATS_TEST_TMPDIR/cursor.before"
 }
 
 @test "a repointed outbox does not stop a name whose cursor still matches, when only that name is shared" {

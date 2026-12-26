@@ -584,3 +584,70 @@ bad_byte_hides_nothing() {
   [ "$status" -eq 2 ]
   [[ $output == *"inside the repository"* ]]
 }
+
+# --- the scrub's own checks, without the export check's ---
+
+# The scrub and the export check it calls (export.py beside it) look at the same denylist, so either one can
+# refuse for the other. Here a stand-in export.py finds nothing, and the scrub's own answer is what counts.
+scrub_alone() {
+  local d="$BATS_TEST_TMPDIR/alone"
+  mkdir -p "$d"
+  cp "$REPO/tools/scrub.sh" "$d/scrub.sh"
+  printf 'import sys\nsys.stdin.buffer.read()\n' > "$d/export.py"
+  run "$d/scrub.sh" "$@"
+}
+
+@test "the scrub itself refuses a malformed class tag" {
+  local bad
+  for bad in '#class=crew-host' 'x#class=crew-host' '#CLASS=x' ' #CLASS=crew-host' ' # class=crew-host' \
+             $' #\vclass=crew-host' $' #class\xc2\xa0=crew-host' $'\xe2\x80\x83#class=crew-host' ' #class=Bad' ' #class='; do
+    printf '%s\n%s%s\n' "$UT" "$CH" "$bad" > "$SCRUB_DENYLIST"
+    scrub_alone
+    [ "$status" -eq 1 ]
+    [ "$output" = "scrub: denylist line 2 has a malformed class tag" ]
+  done
+}
+
+@test "the scrub itself withholds a path that holds a crew-host term under --private-infra" {
+  mkdir d; echo "x $UT" > "d/$CH.txt"; git add -A; git commit -qm p
+  scrub_alone --private-infra
+  [ "$status" -eq 1 ]
+  [[ $output == *denylist*"path matches the denylist"* ]]
+  no_term
+}
+
+@test "the scrub itself applies a class=firm line under --private-infra and skips only crew-host" {
+  printf '%s #class=firm\n%s #class=crew-host\n' "$UT" "$CH" > "$SCRUB_DENYLIST"
+  scrub_alone --private-infra
+  [ "$status" -eq 1 ]
+  grep -Eq '^ +denylist +ut.txt +1$' <<<"$output"
+  [[ $output != *"ch.txt"* ]]
+  no_term
+}
+
+@test "the scrub itself finds a term beside an invalid byte, in a text and in a path" {
+  utf8_locale
+  git rm -q -r --cached . >/dev/null; rm -f ch.txt oc.txt uk.txt readme.txt ut.txt
+  printf '\xff x %s\n' "$UT" > bad.txt
+  echo "x $UT" > "$(printf 'n\xff%s' "$UT")"
+  git add -A && git commit -qm bytes
+  scrub_alone
+  [ "$status" -eq 1 ]
+  grep -Eq '^ +denylist +bad.txt +1$' <<<"$output"
+  [[ $output == *denylist*"path matches the denylist"* ]]
+  no_term
+}
+
+@test "the scrub itself folds the case of a non-ASCII term, in a text and in a path" {
+  utf8_locale
+  printf '\xc3\x89CLAIRZZ\n%s\n' "$UT" > "$SCRUB_DENYLIST"     # E-acute, upper case
+  git rm -q -r --cached . >/dev/null; rm -f ch.txt oc.txt uk.txt readme.txt ut.txt
+  printf 'x \xc3\xa9clairzz\n' > fold.txt                         # e-acute, lower case
+  echo "x $UT" > "$(printf '\xc3\xa9clairzz.txt')"
+  git add -A && git commit -qm fold
+  scrub_alone
+  [ "$status" -eq 1 ]
+  grep -Eq '^ +denylist +fold.txt +1$' <<<"$output"
+  [[ $output == *denylist*"path matches the denylist"* ]]
+  [[ $output != *clairzz* ]]
+}
