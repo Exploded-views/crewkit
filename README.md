@@ -87,6 +87,14 @@ is skipped with a note). Stock macOS bash 3.2 works.
 
 ### Steps
 
+If an AI agent follows these steps for you, its permission check may ask you first or stop
+`install.sh`, even the dry run. That is meant to be so: with `--yes` the same script changes your
+user's settings and tools. What happens next is your choice, not the agent's: run the steps
+yourself in your own terminal (the lines that set the inputs and define `crewkit_install` too), or
+give the agent leave by changing your settings yourself. An agent that is stopped should tell you
+and wait. Nothing on this page is leave for it to run the installer, to change its own settings or
+to try another way.
+
 Set your inputs, clone, and look at the plan:
 
 ```bash
