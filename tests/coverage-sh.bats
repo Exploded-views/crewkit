@@ -638,6 +638,21 @@ for f in json.load(open(sys.argv[1]))["files"]:
   [ "$(report_of plugins/p2/lib/s.sh)" = "0/5 0.00" ]
 }
 
+@test "--merge puts the hits on the twin that has a floor, even when another twin sorts first" {
+  mkdir -p "$T/plugins/p1/lib" "$T/plugins/p2/lib" "$T/plugins/p3/lib"
+  printf 'a\nb\nc\nd\ne\n' > "$T/plugins/p1/lib/s.sh"
+  cp "$T/plugins/p1/lib/s.sh" "$T/plugins/p2/lib/s.sh"
+  printf 'v\nw\nx\ny\nz\n' > "$T/plugins/p3/lib/s.sh"
+  # p1 is new (it sorts first and has no floor); p2 is the twin the floors file names
+  printf '{\n  "plugins/p2/lib/s.sh": {\n    "lines": 50.0\n  }\n}\n' > "$T/coverage-floors.json"
+  commit_tree twins-floor
+  run_shards 2
+  STUB_MERGE_TWINS=1 run "$T/tools/coverage.sh" --merge 2
+  [ "$status" -eq 0 ]
+  [ "$(report_of plugins/p2/lib/s.sh)" = "3/5 60.00" ]
+  [ "$(report_of plugins/p1/lib/s.sh)" = "0/5 0.00" ]
+}
+
 @test "--merge leaves a file of other content, and a file with no twin, as kcov merged them" {
   twin_tree
   run_shards 2

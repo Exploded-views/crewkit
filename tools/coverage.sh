@@ -80,7 +80,9 @@ PY
 # none, but in the merge of several runs each run's first is another file and the hits are spread over them.
 # An unsharded run and a merged one would then give different numbers for the same path, and the floors are per
 # path. So: files of the same content (sha256) form a group; the group's covered lines are the union over its
-# members (kcov's codecov.json has the hits per line); the first path by name holds them, the others none.
+# members (kcov's codecov.json has the hits per line); one path holds them, the others none: the first by name
+# of the members that have a floor in coverage-floors.json, else the first by name (a new plugin's copy of
+# lib/settings.sh that sorts first must not take the hits from the copy whose floor CI checks).
 fold_twins() {
   python3 -I - "$1" "$2" <<'PY'
 import hashlib, json, os, sys
@@ -98,6 +100,12 @@ except (OSError, ValueError, KeyError):
     print("coverage: kcov --merge wrote no codecov.json (the hits per line)")
     sys.exit(1)
 
+try:
+    with open(os.path.join(root, "coverage-floors.json")) as fl:
+        floored = set(json.load(fl))
+except (OSError, ValueError, TypeError):
+    floored = set()
+
 groups = {}
 for f in report["files"]:
     rel = f["file"].split("/src/", 1)[-1]
@@ -112,7 +120,7 @@ for f in report["files"]:
 for members in groups.values():
     if len(members) < 2:
         continue
-    members.sort(key=lambda m: m[0])
+    members.sort(key=lambda m: (m[0] not in floored, m[0]))
     union = set()
     for rel, _ in members:
         union |= {int(n) for n, h in hits.get(rel, {}).items() if h > 0}
@@ -257,11 +265,12 @@ printf 'root:x:0:0:root:/root:/bin/sh\n' > "$root/.cache/passwd"
 if [[ $mode == shard && ${#suites[@]} -eq 0 ]]; then
   # a share made only of the two suites kcov cannot run: nothing to run, still marked done
   echo "no suites to run under kcov in this shard" > "$log"
+# The container gets the runtime's umask, not the caller's, so umask 022 is set here, before kcov and bats.
 elif ! docker run --rm --init --network none --user "$(id -u):$(id -g)" -e HOME=/tmp ${KCOV_NAME:+--name "$KCOV_NAME"} \
   -e CREWKIT_TEST_TIME_SCALE="${CREWKIT_TEST_TIME_SCALE:-4}" \
   ${BATS_TEST_TIMEOUT:+-e "BATS_TEST_TIMEOUT=$BATS_TEST_TIMEOUT"} \
   -v "$root:/src:ro" "${mounts[@]}" -v "$root/.cache/passwd:/etc/passwd:ro" -w /src "$image" \
-  kcov --include-pattern=/src/install.sh,/src/bin/crewkit,/src/libexec/,/src/plugins/crew-,/src/push-gate/ "$out" \
+  bash -c 'umask 022; exec "$@"' umask022 kcov --include-pattern=/src/install.sh,/src/bin/crewkit,/src/libexec/,/src/plugins/crew-,/src/push-gate/ "$out" \
   "/src/${bats#"$root"/}" "${suites[@]}" >"$log" 2>&1; then
   grep -E '^(not ok|# )' "$log" || tail -20 "$log"
   echo "coverage: the suite failed under kcov (full output: ${log#"$root"/})"

@@ -38,7 +38,17 @@
 #   sha256:<64 lowercase hex>  <rule>  <short reason>        (two spaces between the columns)
 # plus # comments and blank lines. Only the rules long-hex and uuid can be listed. A finding is
 # exempt only if the sha256 of the exact text the rule matched is listed FOR THAT RULE; there is
-# no path, prefix or pattern exemption. The
+# no path, prefix or pattern exemption. For the email rule only, a line
+#   literal:<address>  email  <short reason>
+# lists one exact address: the whole string, case-sensitive, matching the email rule's own pattern;
+# no wildcard and no domain-wide entry, and the address is visible in the reviewed diff by design.
+# A listed address is exempt only when its boundaries are real: on the left, not just after one of
+# ! # $ & ' * / = ? ^ ` { | } ~ or a byte at or above 0x80 or a NUL (address characters the email pattern
+# leaves out); on the right, not just before _ - a digit, a byte at or above 0x80, a NUL, or a dot and a
+# word character or such a byte (the pattern stops there). Such a match counts even though listed,
+# so email=addr counts, while "email: addr" and "email = addr" are exempt.
+# A listed address is exempt in every file, .scrub-allow included; an address the current list
+# does not hold counts wherever it is (an old literal line under --history too). The
 # denylist can't be allowlisted. A malformed line fails the scrub (line number only, never the
 # line). --history applies the same file to every version of every file. See docs/testing.md.
 #
@@ -156,6 +166,14 @@ allow_rules_re='long-hex|uuid'
 allow_reason_re='[^[:space:][:cntrl:]][^[:cntrl:]]*'
 allow_line_re="^sha256:($allow_hash_re)  ($allow_rules_re)  ($allow_reason_re)\$"
 allow_shape_re="^sha256:($allow_hash_re)  ([a-z-]+)  ($allow_reason_re)\$"
+# The literal form, for the email rule only: one whole address (the email rule's own pattern, here
+# anchored), listed as itself so the loader can refuse a wildcard or a domain-wide entry, which a
+# hash would hide. The loader checks the shape, then the anchored value. There is no self-exemption
+# for the allow file: a listed address is exempt everywhere by allow_filter, and an unlisted one,
+# such as a literal removed since an old --history version, must still count.
+allow_lit_re='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+allow_lit_value_re="^($allow_lit_re)\$"
+allow_lit_shape_re="^literal:([^[:space:]]+)  ([a-z-]+)  ($allow_reason_re)\$"
 
 # sha256_hex: stdin -> its sha256 as bare lowercase hex. sha256sum (as tools/get-bats.sh uses),
 # else shasum -a 256 (macOS).
@@ -163,11 +181,15 @@ sha256_hex() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1
 }
 
+# lit_value_ok VALUE: the literal value check. The C locale is a safeguard: on hosts with code-point
+# ranges (every host tested) it changes nothing, but it keeps [A-Za-z] ASCII where ranges follow collation.
+lit_value_ok() { local LC_ALL=C; [[ $1 =~ $allow_lit_value_re ]]; }
+
 # load_allow FILE: parse an allowlist into allowed[]. Any bad line exits 1 naming its line number
 # only: the scrub must never echo a line of this file, and a bad file must not silently allow less
 # (or more) than it was reviewed to.
 load_allow() {
-  local f=$1 n=0 line rule hash
+  local f=$1 n=0 line rule hash val lit
   allowed=()
   [[ -f $f ]] || return 0
   if [[ $(tr -d '\0' < "$f" | wc -c) != "$(wc -c < "$f")" ]]; then
@@ -176,16 +198,34 @@ load_allow() {
   while IFS= read -r line || [[ -n $line ]]; do
     n=$((n + 1))
     [[ $line =~ ^([[:space:]]*|#.*)$ ]] && continue
-    if [[ $line =~ $allow_shape_re ]]; then
+    lit=0
+    if [[ $line == literal:* ]]; then
+      lit=1
+      if [[ $line =~ $allow_lit_shape_re ]]; then
+        val=${BASH_REMATCH[1]} rule=${BASH_REMATCH[2]}
+      else
+        echo "scrub: .scrub-allow line $n is malformed (want: sha256:<64 lowercase hex>  <rule>  <reason>, or literal:<address>  email  <reason>)"; return 1
+      fi
+    elif [[ $line =~ $allow_shape_re ]]; then
       hash=${BASH_REMATCH[1]} rule=${BASH_REMATCH[2]}
     else
-      echo "scrub: .scrub-allow line $n is malformed (want: sha256:<64 lowercase hex>  <rule>  <reason>)"; return 1
+      echo "scrub: .scrub-allow line $n is malformed (want: sha256:<64 lowercase hex>  <rule>  <reason>, or literal:<address>  email  <reason>)"; return 1
     fi
     if [[ $rule == denylist ]]; then
       echo "scrub: .scrub-allow line $n names the denylist, which can never be allowlisted"; return 1
     fi
+    if (( lit )); then
+      if [[ $rule != email ]]; then
+        echo "scrub: .scrub-allow line $n: rule-not-allowed (a literal: line takes email only; a sha256: line takes long-hex and uuid)"; return 1
+      fi
+      if ! lit_value_ok "$val"; then
+        echo "scrub: .scrub-allow line $n is malformed (want: literal:<one whole address>  email  <reason>)"; return 1
+      fi
+      allowed["email $(printf %s "$val" | sha256_hex)"]=1
+      continue
+    fi
     if [[ ! $line =~ $allow_line_re ]]; then
-      echo "scrub: .scrub-allow line $n: rule-not-allowed (only long-hex and uuid can be listed)"; return 1
+      echo "scrub: .scrub-allow line $n: rule-not-allowed (a sha256: line takes long-hex and uuid only; addresses go in a literal: line)"; return 1
     fi
     allowed["$rule $hash"]=1
   done < "$f"
@@ -226,7 +266,8 @@ count_rule() { # file rule-name regex [path for exemptions] -> prints count
   # On a line marked scrub:pinned-hash only a sha256-length value (64 hex) is exempt, so the
   # marker can't hide a token of another length.
   local marked='/scrub:pinned-hash/ s/[0-9a-f]{64}//g'
-  { if [[ $r == long-hex && $ctx =~ (^|/)pins/[^/]+\.env$ ]]; then
+  local n
+  n=$({ if [[ $r == long-hex && $ctx =~ (^|/)pins/[^/]+\.env$ ]]; then
       LC_ALL=C tr '\0' '\n' < "$f" | LC_ALL=C sed -E "$marked" | LC_ALL=C grep -aEv "$pin_line"
     elif [[ $r == long-hex && $ctx == tools/scrub-known-versions.txt ]]; then
       # The reviewed scrub.sh versions: a line that is exactly one blob SHA.
@@ -249,7 +290,75 @@ count_rule() { # file rule-name regex [path for exemptions] -> prints count
           ntfy-url) grep -Eiv "$allow_ntfy" ;;
           home-path) grep -Eiv "$allow_home" ;;
           *) cat ;;
-        esac; } | allow_filter "$r" | wc -l || true
+        esac; } | allow_filter "$r" | wc -l || true)
+  n=$((n))
+  # A listed address is exempt only when its real boundaries are the match boundaries. The email
+  # pattern leaves out some address characters (left) and stops at others (right), so grep -o can
+  # cut a longer address down to a listed one (o'brien@corp.test -> brien@corp.test). Those cut
+  # matches are counted here, listed or not; the count above is unchanged, so no unlisted address
+  # is lost. A match bad on both sides may count once per side (two greps): any count above 0 fails.
+  # A byte at or above 0x80 is a bad boundary on either side too: it is an address character (an
+  # internationalized local part or domain) the ASCII pattern can't hold, so it cut the match short.
+  if [[ $r == email ]] && (( ${#allowed[@]} )); then
+    local k have=0
+    for k in "${!allowed[@]}"; do if [[ $k == "email "* ]]; then have=1; break; fi; done
+    if (( have )); then n=$((n + $(email_edge_hits "$f" "$re"))); fi
+  fi
+  echo "$n"
+}
+
+# email_edge_hits FILE RE: prints how many matches of RE in FILE are a listed address cut short by a
+# bad boundary (see count_rule). The bash tests and strips run in the local C locale, so ${v:1} /
+# ${v%??} strip bytes, never locale characters; the grep gets its own LC_ALL=C prefix because a
+# local LC_ALL is not exported to children. "A byte at or above 0x80" is written as the negated
+# ASCII bracket [^\x01-\x7f]: a high-byte range does not match on every host, a negated ASCII
+# bracket does. The left set holds one byte and one byte is stripped; on the right one byte is
+# stripped for a bare bad byte and two for a dot plus a bad byte, exactly what the grep added. No
+# raw high byte in this source: the brackets are built with $'\x..' escapes. The greps read the file
+# with every NUL mapped to 0x80, so a NUL on either side of a listed address is a bad boundary and
+# the capture never holds a NUL; a tr failure is a grep error (fail closed).
+email_edge_hits() {
+  local LC_ALL=C f=$1 re=$2 lb rb1 rb2 v h out rc=0 n=0
+  lb=$'([!#$&\'*/=?^`{|}~]|[^\x01-\x7f])'
+  rb1=$'([_0-9-]|[^\x01-\x7f])'
+  rb2=$'\\.([A-Za-z0-9_-]|[^\x01-\x7f])'
+  local rc2=0 out2 vals=
+  # The two sides are two greps, not one alternation: grep -o matches never overlap, so a right-hand
+  # byte taken by one match could not be the left-hand byte of the next address. Run apart, one byte
+  # can count as the right context of one address and the left context of the next. A match bad on
+  # both sides may be counted once by each grep; any count above 0 fails, so that is harmless.
+  # Status 1 is "no match", normal. Status 2 or more is a grep error: counting it as no hits would
+  # let a cut-short address through unseen (fail-open), so report it and count one hit (fail closed).
+  out=$(LC_ALL=C tr '\000' '\200' 2>/dev/null < "$f" | LC_ALL=C grep -aEio -e "$lb$re" 2>/dev/null; s=("${PIPESTATUS[@]}"); if (( s[0] != 0 )); then exit 2; fi; exit "${s[1]}") || rc=$?
+  if (( rc >= 2 )); then
+    printf 'scrub: %s: boundary check failed\n' "$f" >&2
+    echo 1
+    return 0
+  fi
+  out2=$(LC_ALL=C tr '\000' '\200' 2>/dev/null < "$f" | LC_ALL=C grep -aEio -e "$re($rb1|$rb2)" 2>/dev/null; s=("${PIPESTATUS[@]}"); if (( s[0] != 0 )); then exit 2; fi; exit "${s[1]}") || rc2=$?
+  if (( rc2 >= 2 )); then
+    printf 'scrub: %s: boundary check failed\n' "$f" >&2
+    echo 1
+    return 0
+  fi
+  # Left matches lose their first byte; right matches lose two bytes for a dot plus a bad byte,
+  # else one. The stripped values are the candidate addresses, one per line.
+  if [[ -n $out ]]; then
+    while IFS= read -r v; do vals+=${v:1}$'\n'; done <<< "$out"
+  fi
+  if [[ -n $out2 ]]; then
+    while IFS= read -r v; do
+      if [[ $v =~ ${rb2}$ ]]; then v=${v%??}; elif [[ $v =~ ${rb1}$ ]]; then v=${v%?}; fi
+      vals+=$v$'\n'
+    done <<< "$out2"
+  fi
+  if [[ -n $vals ]]; then
+    while IFS= read -r v; do
+      h=$(printf %s "$v" | sha256_hex)
+      if [[ -n ${allowed["email $h"]:-} ]]; then n=$((n + 1)); fi
+    done <<< "$vals"
+  fi
+  echo "$n"
 }
 
 # denylist_hits FILE: how many lines of FILE match the denylist. Counted twice, in the user's locale
@@ -268,7 +377,7 @@ denylist_hits() {
 # reviewed text, whose pattern tables would match the secret and private rules (it is still
 # checked against the denylist).
 scan_one() {
-  local f=$1 label=$2 ctx=$3 self=${4:-0} r n rc
+  local f=$1 label=$2 ctx=$3 self=${4:-0} r n rc v
   if (( ! self )); then
     for r in "${!secret_rules[@]}"; do
       n=$(count_rule "$f" "$r" "${secret_rules[$r]}" "$ctx")
@@ -284,7 +393,67 @@ scan_one() {
   if (( ! secrets_only )) && [[ -r $denylist ]]; then
     # grep -c exits 1 for no match (and prints 0); anything else is a failed search, not a pass.
     n=$(denylist_hits "$f") || { echo "scrub: the denylist search failed; nothing was checked"; exit 1; }
-    if (( ${n:-0} > 0 )); then printf '  %-18s %-60s %s\n' denylist "$label" "$n"; total=$((total + n)); fi
+    # The export views' count (view_counts, filled by load_view_counts) covers every view, the raw text
+    # included, so it and grep's count are two counts of the same lines: the larger one counts, not the sum.
+    v=${view_counts["$f"]:-0}
+    n=${n:-0}
+    if (( v > n )); then n=$v; fi
+    if (( n > 0 )); then printf '  %-18s %-60s %s\n' denylist "$label" "$n"; total=$((total + n)); fi
+  fi
+}
+
+# run_views MODE ITEM...: one python call (tools/export.py MODE, --denylist-views or --denylist-names)
+# over the ITEMS, sent NUL-separated. It prints "<index>TAB<count>" for each item with a count, where
+# index is the item's 0-based position in what was sent, and never any text or path. The result lands
+# in views_result[index]=count. Output that isn't exactly that shape, an index outside 0..n-1 or one
+# repeated, or a failed call, is a failed search, as a failed grep is. Under --private-infra the
+# views mode leaves out the same class=crew-host lines deny_patterns leaves out; the names mode doesn't
+# (label_for hides a name that matches any line, as deny_patterns all does).
+declare -A view_counts=() name_hits=()
+views_result=()
+views_line_re=$'^[0-9]+\t[0-9]+$'
+run_views() {
+  local mode=$1; shift
+  views_result=()
+  local args=("$script_dir/export.py" "$mode") n=$# out line i c seen=" "
+  if (( private_infra )) && [[ $mode == --denylist-views ]]; then args+=(--private-infra); fi
+  out=$(printf '%s\0' "$@" | SCRUB_DENYLIST="$denylist" python3 -I "${args[@]}") \
+    || { echo "scrub: the denylist search failed; nothing was checked"; exit 1; }
+  [[ -z $out ]] && return 0
+  while IFS= read -r line; do
+    if [[ ! $line =~ $views_line_re ]]; then
+      echo "scrub: the denylist search failed; nothing was checked"; exit 1
+    fi
+    i=${line%%$'\t'*} c=${line#*$'\t'}
+    if (( ${#i} > 9 || ${#c} > 9 )); then
+      echo "scrub: the denylist search failed; nothing was checked"; exit 1
+    fi
+    i=$((10#$i)) c=$((10#$c))
+    if (( i >= n )) || [[ $seen == *" $i "* ]]; then
+      echo "scrub: the denylist search failed; nothing was checked"; exit 1
+    fi
+    seen+="$i "
+    views_result[i]=$c
+  done <<<"$out"
+}
+
+# load_view_counts FILE...: fills view_counts[FILE] with the number of lines of FILE that match the
+# denylist in any view the export check reads (tools/export.py name_views: raw, folded,
+# percent-decoded, markup-stripped, kept), and name_hits[FILE]=1 for each FILE whose own name matches
+# in a view (label_for then hides it). Each count is mapped back to the path sent at that index, never
+# a path the helper printed. A tree scan only: --history's per-version scan calls scan_one directly
+# and doesn't fill them, so it checks the raw text alone.
+load_view_counts() {
+  view_counts=() name_hits=()
+  if (( secrets_only )) || [[ ! -r $denylist ]]; then return 0; fi
+  local sent=("$@") i
+  run_views --denylist-views "$@"
+  if (( ${#views_result[@]} )); then
+    for i in "${!views_result[@]}"; do view_counts["${sent[i]}"]=${views_result[i]}; done
+  fi
+  run_views --denylist-names "$@"
+  if (( ${#views_result[@]} )); then
+    for i in "${!views_result[@]}"; do name_hits["${sent[i]}"]=1; done
   fi
 }
 
@@ -318,6 +487,10 @@ label_for() {
   for r in "${secret_rules[@]}" "${private_rules[@]}"; do
     if printf '%s\n' "$1" | grep -aEiq -- "$r"; then printf '(a tracked file whose path matches a rule)'; return; fi
   done
+  # A name that matches the denylist only in an export view (name_hits, from load_view_counts) is hidden too.
+  if (( ! secrets_only )) && [[ -r $denylist && -n ${name_hits["$1"]:-} ]]; then
+    printf '(a tracked file whose path matches the denylist)'; return
+  fi
   if (( ! secrets_only )) && [[ -r $denylist ]] \
     && { printf '%s\n' "$1" | grep -aEiq -f <(deny_patterns all) \
         || printf '%s\n' "$1" | LC_ALL=C grep -aEiq -f <(deny_patterns all); }; then
@@ -485,6 +658,58 @@ if (( self_test )); then
   # an old or invalid allow-file line (a refused rule, a missing reason) hides no hex
   printf 'sha256:%s  phone  r\nsha256:%s  long-hex\nsha256:%s  anyword  r\n' "$ah" "$ah" "$ah" > "$tmp/allow3"
   allow_t "invalid allow-file lines hide their hex" 3 "$tmp/allow3" long-hex .scrub-allow
+  # literal lines: one exact address, email rule only, per match, case-sensitive
+  lh="mail-fixt""ure.test"; lv="jo""e.fix""@""$lh"; lw="sa""m.fix""@""$lh"
+  lit_t() { # lit_t NAME EXPECTED-COUNT FILE [CTX]: the email count for FILE under the loaded list
+    local n; n=$(count_rule "$3" email "${private_rules[email]}" "${4:-$3}")
+    if (( n == $2 )); then echo "  ok    allow: literal $1"; else echo "  MISS  allow: literal $1 ($n, want $2)"; fail=1; fi
+  }
+  printf 'literal:%s  email  fixture\n' "$lv" > "$tmp/allow"
+  printf 'mail %s\n' "$lv" > "$tmp/l1.txt"
+  printf 'mail %s\n' "${lv%?}u" > "$tmp/l2.txt"
+  printf 'mail %s\n' "$(printf %s "$lv" | tr '[:lower:]' '[:upper:]')" > "$tmp/l3.txt"
+  printf 'mail %s and %s\n' "$lv" "$lw" > "$tmp/l4.txt"
+  load_allow "$tmp/allow"
+  lit_t "listed address" 0 "$tmp/l1.txt"
+  lit_t "one character changed" 1 "$tmp/l2.txt"
+  lit_t "upper case" 1 "$tmp/l3.txt"
+  lit_t "allowed and other on one line" 1 "$tmp/l4.txt"
+  printf "mail o'%s\n" "$lv" > "$tmp/l5.txt"
+  printf 'mail %s_x\n' "$lv" > "$tmp/l6.txt"
+  printf 'mail <%s>\n' "$lv" > "$tmp/l7.txt"
+  lit_t "after a character the pattern can't hold" 1 "$tmp/l5.txt"
+  lit_t "before a character that runs the domain on" 1 "$tmp/l6.txt"
+  lit_t "between angle brackets" 0 "$tmp/l7.txt"
+  printf 'mail m\303\274%s\n' "$lv" > "$tmp/l8.txt"
+  lit_t "after a non-ASCII byte" 1 "$tmp/l8.txt"
+  allow_bad=0
+  for bad in "literal:*@$lh  email  r" "literal:@$lh  email  r" "literal:$lh  email  r" "literal:*.$lh  email  r" "literal:*.$lv  email  r" \
+             "literal:  email  r" "literal:$lv email r" "literal:$lv  email"; do
+    printf '# c\n%s\n' "$bad" > "$tmp/allow"
+    out=$( (load_allow "$tmp/allow") 2>&1 ) && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ $out == *"line 2"* && $out != *"$lh"* && $out != *"$lv"* ]]; then :; else allow_bad=1; fi
+  done
+  if (( allow_bad == 0 )); then echo "  ok    allow: literal malformed lines fail closed"; else echo "  MISS  allow: literal malformed lines fail closed"; fail=1; fi
+  allow_bad=0
+  for bad in long-hex uuid phone; do
+    printf 'literal:%s  %s  r\n' "$lv" "$bad" > "$tmp/allow"
+    out=$( (load_allow "$tmp/allow") 2>&1 ) && rc=0 || rc=$?
+    if (( rc != 0 )) && [[ $out == *"line 1"*rule-not-allowed* && $out != *"$lv"* ]]; then :; else allow_bad=1; fi
+  done
+  if (( allow_bad == 0 )); then echo "  ok    allow: literal refused under any rule but email"; else echo "  MISS  allow: literal refused under any rule but email"; fail=1; fi
+  printf 'literal:%s  denylist  r\n' "$lv" > "$tmp/allow"
+  out=$( (load_allow "$tmp/allow") 2>&1 ) && rc=0 || rc=$?
+  if (( rc != 0 )) && [[ $out == *"line 1"* && $out == *denylist* && $out != *"$lv"* ]]; then echo "  ok    allow: literal denylist refused"; else echo "  MISS  allow: literal denylist refused"; fail=1; fi
+  # no self-exemption: the allow file's literal line counts unless its address is in the loaded list
+  load_allow /dev/null
+  printf 'literal:%s  email  fixture\n' "$lv" > "$tmp/allow"
+  lit_t "allow file literal line, not loaded" 1 "$tmp/allow" .scrub-allow
+  lit_t "literal line in a subdirectory" 1 "$tmp/allow" sub/.scrub-allow
+  load_allow "$tmp/allow"
+  lit_t "allow file literal line, loaded" 0 "$tmp/allow" .scrub-allow
+  printf 'literal:%s  email  see %s\n# %s\n' "$lv" "$lw" "$lw" > "$tmp/allow2"
+  lit_t "other addresses in the allow file" 2 "$tmp/allow2" .scrub-allow
+  load_allow /dev/null
   load_allow /dev/null
   # label_for hides a path that matches the denylist in either locale view: a path with an invalid
   # byte matches only in C, so a UTF-8 grep alone would print it. Needs a UTF-8 locale to mean anything.
@@ -792,6 +1017,13 @@ else
   echo "scrub: scanning ${#files[@]} files and their paths ($mode)"
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
   printf '%s\n' "${listed[@]}" > "$tmp/paths"
+  # A loaded denylist is also checked against the export's views, which tools/export.py reads: without
+  # it beside this script the views can't be checked, so the tree scan refuses rather than pass without
+  # them. (--history never loads the views, so it doesn't need the file.)
+  if (( ! secrets_only )) && [[ -r $denylist && ! -f $script_dir/export.py ]]; then
+    echo "scrub: the export views can't be checked: no export.py beside the scrub"; exit 1
+  fi
+  load_view_counts "$tmp/paths" "${files[@]}"
   scan_one "$tmp/paths" "tree:paths" ""
   for f in "${files[@]}"; do
     self=0

@@ -119,6 +119,23 @@ ck_state_dir() {
   printf '%s\n' "$d"
 }
 
+# What field 22 of /proc/PID/stat looks like, tagged p (see ck_stat_start).
+_CK_RE_PSTART='^p[0-9]+$'
+
+# ck_stat_start LINE: field 22 of a /proc/PID/stat line, bare (no method tag). The command name
+# (field 2) may hold spaces, parentheses and newlines, so field 22 is counted from the last ")": it
+# is the 20th word after it. Fails on a line that is too short or whose field is not a number.
+ck_stat_start() {
+  local LC_ALL=C s=${1-} rest v
+  local -a f
+  [[ $s == *')'* ]] || return 1
+  rest=${s##*)}
+  IFS=$' \t\n' read -r -a f <<<"$rest" || true
+  v=${f[19]-}
+  [[ p$v =~ $_CK_RE_PSTART ]] || return 1
+  printf '%s\n' "$v"
+}
+
 # ck_lock NAME: take <state_dir>/locks/NAME.flock, an flock(1) lock on a file we hold open on a
 # descriptor bash picks (`exec {fd}>>file`; CK_LOCK_FD[NAME] remembers it).
 # The kernel decides who holds it, so exclusivity does not depend on mkdir or ln: on one CI image

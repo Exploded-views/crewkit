@@ -29,7 +29,7 @@ ok 25 a signalled verb does not leave its background child running
 not ok 26 ck_result_run hands the step's stdin to the child and returns its status
 # (in test file tests/crewkit-json.bats, line 458)
 #   `[ "$(< "$FIXV_STDIN")" = key-bytes ]' failed
-# <repo>/tests/crewkit-json.bats: line 458: /var/folders/vg/mt07nv191sjd7w8t12qhv01m0000gn/T/bats-run-f34SI5/test/26/stdin: No such file or directory
+# <repo>/tests/crewkit-json.bats: line 458: <tmp>/bats-run-f34SI5/test/26/stdin: No such file or directory
 not ok 27 TERM during ck_result_run prints one valid result, exit 143, and stops the child
 # (from function `mid_step' in file tests/crewkit-json.bats, line 415,
 #  in test file tests/crewkit-json.bats, line 465)

@@ -1,0 +1,276 @@
+{
+  "target": "tools/lint-kill.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_lint_kill"
+  ],
+  "mutants": [
+    {
+      "name": "os.kill not a direct kill (killed by the os.kill tests)",
+      "old": "SIGNALS = {\"kill\", \"killpg\"}",
+      "new": "SIGNALS = {\"killpg\"}"
+    },
+    {
+      "name": "os.killpg not a direct kill (killed by the os.killpg tests)",
+      "old": "SIGNALS = {\"kill\", \"killpg\"}",
+      "new": "SIGNALS = {\"kill\"}"
+    },
+    {
+      "name": "a kill patch by the name kill not counted (killed by the kill patch test)",
+      "old": "KILL_PATCHES = {\"kill\", \"killpg\", \"kill_process\", \"kill_group\"}",
+      "new": "KILL_PATCHES = {\"killpg\", \"kill_process\", \"kill_group\"}"
+    },
+    {
+      "name": "a kill patch by the name killpg not counted (killed by the kill patch test)",
+      "old": "KILL_PATCHES = {\"kill\", \"killpg\", \"kill_process\", \"kill_group\"}",
+      "new": "KILL_PATCHES = {\"kill\", \"kill_process\", \"kill_group\"}"
+    },
+    {
+      "name": "a kill patch by the name kill_process not counted (killed by the kill patch test)",
+      "old": "KILL_PATCHES = {\"kill\", \"killpg\", \"kill_process\", \"kill_group\"}",
+      "new": "KILL_PATCHES = {\"kill\", \"killpg\", \"kill_group\"}"
+    },
+    {
+      "name": "a kill patch by the name kill_group not counted (killed by the kill patch test)",
+      "old": "KILL_PATCHES = {\"kill\", \"killpg\", \"kill_process\", \"kill_group\"}",
+      "new": "KILL_PATCHES = {\"kill\", \"killpg\", \"kill_process\"}"
+    },
+    {
+      "name": "safe_kill.py not allowed (killed by the allow list test)",
+      "old": "    \"tools/safe_kill.py\": \"the guard itself\",\n",
+      "new": ""
+    },
+    {
+      "name": "signal_scope.py not allowed (killed by the allow list test)",
+      "old": "    \"tools/signal_scope.py\": \"frozen; only signal 0 to a checked parent pid\",\n",
+      "new": ""
+    },
+    {
+      "name": "every file allowed (killed by the direct kill tests)",
+      "old": "    return rel.as_posix() in ALLOWED",
+      "new": "    return True"
+    },
+    {
+      "name": "an allowed file name allowed in any directory (killed by the same-name-elsewhere-in-the-repo test)",
+      "old": "    return rel.as_posix() in ALLOWED",
+      "new": "    return path.name in {p.split(\"/\")[-1] for p in ALLOWED}"
+    },
+    {
+      "name": "allowed files not skipped for an attribute use (killed by the allow list test)",
+      "old": "if node.attr in SIGNALS and through_os and not self.allowed:",
+      "new": "if node.attr in SIGNALS and through_os:"
+    },
+    {
+      "name": "a use through a plain name not seen (killed by the os.kill tests)",
+      "old": "(isinstance(value, ast.Name) and value.id in self.names)",
+      "new": "(False)"
+    },
+    {
+      "name": "a use through another module's os not seen (killed by the other module's os test)",
+      "old": "and value.attr == \"os\"))",
+      "new": "and False))"
+    },
+    {
+      "name": "import os as another name not followed (killed by the alias test)",
+      "old": "            names.update(a.asname for a in node.names if a.name in MODULES and a.asname)",
+      "new": "            pass"
+    },
+    {
+      "name": "an import from any module taken for os (killed by the other module import test)",
+      "old": "if node.module in MODULES and node.level == 0 and not self.allowed:",
+      "new": "if True and node.level == 0 and not self.allowed:"
+    },
+    {
+      "name": "every name imported from os taken for a kill (killed by the import list test)",
+      "old": "                if alias.name in SIGNALS or alias.name == \"*\":",
+      "new": "                if True:"
+    },
+    {
+      "name": "a star import from os not seen (killed by the star import test)",
+      "old": "                if alias.name in SIGNALS or alias.name == \"*\":",
+      "new": "                if alias.name in SIGNALS:"
+    },
+    {
+      "name": "posix not taken for os (killed by the posix test)",
+      "old": "MODULES = {\"os\", \"posix\"}",
+      "new": "MODULES = {\"os\"}"
+    },
+    {
+      "name": "an import reported on the statement line, not the name's line (killed by the import list test)",
+      "old": "                    line = getattr(alias, \"lineno\", node.lineno)",
+      "new": "                    line = node.lineno"
+    },
+    {
+      "name": "a patch of Popen not seen (killed by the mocked launcher tests)",
+      "old": "        if kind == \"popen\" or setattr_popen(node):",
+      "new": "        if False:"
+    },
+    {
+      "name": "a setattr of Popen not seen (killed by the setattr test)",
+      "old": "        if kind == \"popen\" or setattr_popen(node):",
+      "new": "        if kind == \"popen\":"
+    },
+    {
+      "name": "a setattr that restores Popen taken for a mock (killed by the setattr test)",
+      "old": "    return not (len(call.args) > 2 and is_popen_attr(call.args[2]))",
+      "new": "    return True"
+    },
+    {
+      "name": "an assignment of Popen itself taken for a mock (killed by the restoring assignment test)",
+      "old": "        if assigned_popen(node) and not is_popen_attr(node.value):",
+      "new": "        if assigned_popen(node):"
+    },
+    {
+      "name": "a mock of the whole subprocess module not seen (killed by the whole module test)",
+      "old": "POPEN_NAMES = {\"Popen\", \"subprocess\"}",
+      "new": "POPEN_NAMES = {\"Popen\"}"
+    },
+    {
+      "name": "a patch of a kill not seen (killed by the kill patch test)",
+      "old": "        elif kind == \"kill\":",
+      "new": "        elif False:"
+    },
+    {
+      "name": "a kill patch needs no owner (killed by the kill patch owner test)",
+      "old": "        if name in KILL_PATCHES and owner in owners:",
+      "new": "        if name in KILL_PATCHES:"
+    },
+    {
+      "name": "os not an owner of a kill patch (killed by the kill patch owner test)",
+      "old": "OWNERS = {\"os\", \"posix\", \"safe_kill\"}",
+      "new": "OWNERS = {\"posix\", \"safe_kill\"}"
+    },
+    {
+      "name": "posix not an owner of a kill patch (killed by the kill patch owner test)",
+      "old": "OWNERS = {\"os\", \"posix\", \"safe_kill\"}",
+      "new": "OWNERS = {\"os\", \"safe_kill\"}"
+    },
+    {
+      "name": "safe_kill not an owner of a kill patch (killed by the kill patch owner test)",
+      "old": "OWNERS = {\"os\", \"posix\", \"safe_kill\"}",
+      "new": "OWNERS = {\"os\", \"posix\"}"
+    },
+    {
+      "name": "an alias of os not an owner for patch.object (killed by the kill patch owner test)",
+      "old": "        owners = OWNERS if dotted else self.names | {\"safe_kill\"}",
+      "new": "        owners = OWNERS"
+    },
+    {
+      "name": "an attribute owner not read for patch.object (killed by the kill patch owner test)",
+      "old": "    if isinstance(node, ast.Attribute):\n        return node.attr\n",
+      "new": "    if isinstance(node, ast.Attribute):\n        return None\n"
+    },
+    {
+      "name": "a name owner not read for patch.object (killed by the kill patch owner test)",
+      "old": "    if isinstance(node, ast.Name):\n        return node.id\n",
+      "new": "    if isinstance(node, ast.Name):\n        return None\n"
+    },
+    {
+      "name": "a simple alias of patch not followed (killed by the alias test)",
+      "old": "            names.update(a.asname for a in node.names if a.name == \"patch\" and a.asname)",
+      "new": "            pass"
+    },
+    {
+      "name": "a kill patch counted for the module (killed by the other function test)",
+      "old": "            self.kills.add(self.scope[-1])",
+      "new": "            self.kills.add(None)"
+    },
+    {
+      "name": "an enclosing scope's kill patch not counted (killed by the enclosing function test)",
+      "old": "        if kind == \"popen\" or setattr_popen(node):\n            self.popens.append((node.lineno, node.col_offset, tuple(self.scope)))",
+      "new": "        if kind == \"popen\" or setattr_popen(node):\n            self.popens.append((node.lineno, node.col_offset, (self.scope[-1],)))"
+    },
+    {
+      "name": "any kill patch anywhere clears every Popen patch (killed by the other function test)",
+      "old": "            if not any(scope in self.kills for scope in chain):",
+      "new": "            if not self.kills:"
+    },
+    {
+      "name": "a mocked Popen never reported (killed by the mocked launcher tests)",
+      "old": "            if not any(scope in self.kills for scope in chain):",
+      "new": "            if False:"
+    },
+    {
+      "name": "a function's scope not its own (killed by the other function test)",
+      "old": "    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = visit_ClassDef = visit_scope",
+      "new": "    visit_AsyncFunctionDef = visit_Lambda = visit_ClassDef = visit_scope"
+    },
+    {
+      "name": "a class not a scope of its own (killed by the class decorator test)",
+      "old": "    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = visit_ClassDef = visit_scope",
+      "new": "    visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = visit_scope"
+    },
+    {
+      "name": "an assignment to Popen not seen (killed by the assignment test)",
+      "old": "        elif isinstance(target, ast.Attribute) and target.attr == \"Popen\":",
+      "new": "        elif False:"
+    },
+    {
+      "name": "patch.object not read (killed by the patch.object tests)",
+      "old": "    if (isinstance(func, ast.Attribute) and func.attr == \"object\" and is_patch(func.value, patches)\n            and len(call.args) > 1):",
+      "new": "    if False:"
+    },
+    {
+      "name": "the owner taken whole, not its last part (killed by the kill patch owner test)",
+      "old": "        return (prefix.split(\".\")[-1] or None), name, True",
+      "new": "        return (prefix or None), name, True"
+    },
+    {
+      "name": "a bare patch name not seen (killed by the bare patch test)",
+      "old": "        return node.id in patches",
+      "new": "        return False"
+    },
+    {
+      "name": "a dotted patch not seen (killed by the mocked launcher tests)",
+      "old": "    return isinstance(node, ast.Attribute) and node.attr == \"patch\"",
+      "new": "    return False"
+    },
+    {
+      "name": "findings not in line order (killed by the line order test)",
+      "old": "        return sorted(out, key=lambda f: (f[0], f[1]))",
+      "new": "        return out"
+    },
+    {
+      "name": "a file that does not parse skipped (killed by the parse error test)",
+      "old": "        return [f\"{label}:{e.lineno or 1}: does not parse, so not checked (SyntaxError: {e.msg})\"]",
+      "new": "        return []"
+    },
+    {
+      "name": "a directory's non-Python files read (killed by the directory test)",
+      "old": "    for path in sorted(root.rglob(\"*.py\")):",
+      "new": "    for path in sorted(root.rglob(\"*\")):"
+    },
+    {
+      "name": "a file argument walked as a directory (killed by the file tests)",
+      "old": "    if path.is_file():\n        yield path, arg",
+      "new": "    if False:\n        yield path, arg"
+    },
+    {
+      "name": "the default scan reads nothing (killed by the checkout tests)",
+      "old": "    files = (f for a in args for f in expand(a)) if args else default_files()",
+      "new": "    files = (f for a in args for f in expand(a)) if args else iter(())"
+    },
+    {
+      "name": "the default scan walks the tree even in a checkout (killed by the untracked file test)",
+      "old": "    if not names:",
+      "new": "    if True:"
+    },
+    {
+      "name": "findings do not make exit 1 (killed by the exit code tests)",
+      "old": "    return 1 if findings else 0",
+      "new": "    return 0"
+    },
+    {
+      "name": "an unknown option not refused (killed by the usage test)",
+      "old": "    if any(a.startswith(\"-\") for a in args):",
+      "new": "    if False:"
+    },
+    {
+      "name": "a missing path not refused (killed by the missing path tests)",
+      "old": "        if not Path(a).exists():",
+      "new": "        if False:"
+    }
+  ]
+}

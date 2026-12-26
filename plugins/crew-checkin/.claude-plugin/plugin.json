@@ -1,0 +1,10 @@
+{
+  "name": "crew-checkin",
+  "version": "0.1.0",
+  "description": "A PostToolUse hook that reminds a crew session when its hourly check-in to its lead is due, even mid-turn while it is busy.",
+  "author": {
+    "name": "crewkit maintainers"
+  },
+  "license": "MIT",
+  "keywords": ["crew", "check-in", "hooks"]
+}

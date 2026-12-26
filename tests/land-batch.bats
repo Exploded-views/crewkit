@@ -326,7 +326,7 @@ verdict() { # verdict PR SHA [AUTHOR]: an independent verdict comment on PR nami
   git --git-dir="$STUB_BARE" rev-parse -q --verify refs/heads/batch/29990101T000000Z
 }
 
-@test "25b the stale sweep works with a BSD-style date that has no -d (issue 177)" {
+@test "25b the stale sweep works with a BSD-style date that has no -d" {
   local real; real=$(command -v date)
   mkdir -p "$BATS_TEST_TMPDIR/bsd"
   printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = "-d" ] && { echo "date: illegal option -- d" >&2; exit 1; }; done\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/bsd/date"
@@ -342,7 +342,7 @@ verdict() { # verdict PR SHA [AUTHOR]: an independent verdict comment on PR nami
   git --git-dir="$STUB_BARE" rev-parse -q --verify refs/heads/batch/29990101T000000Z
 }
 
-@test "25c a batch branch dated on a leap day or in the future is read correctly (issue 177)" {
+@test "25c a batch branch dated on a leap day or in the future is read correctly" {
   mkpr 11
   git push -q origin main:refs/heads/batch/20240229T235959Z
   git push -q origin main:refs/heads/batch/20991231T235959Z
@@ -353,7 +353,7 @@ verdict() { # verdict PR SHA [AUTHOR]: an independent verdict comment on PR nami
   git --git-dir="$STUB_BARE" rev-parse -q --verify refs/heads/batch/20991231T235959Z
 }
 
-@test "25d utc_epoch gives the known epoch for fixed dates, and refuses an impossible month or day (issue 177)" {
+@test "25d utc_epoch gives the known epoch for fixed dates, and refuses an impossible month or day" {
   eval "$(sed -n '/^utc_epoch()/,/^}/p' "$BIN/land-batch")"
   [ "$(utc_epoch 19700101 000000)" = 0 ]
   [ "$(utc_epoch 20000229 120000)" = 951825600 ]

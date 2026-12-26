@@ -1,0 +1,375 @@
+{
+  "target": "tools/idle-hand-watch.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/idle-hand-watch.bats"
+  ],
+  "mutants": [
+    {
+      "name": "threshold: >= becomes >",
+      "old": "[ $((now - first)) -ge \"$threshold\" ]",
+      "new": "[ $((now - first)) -gt \"$threshold\" ]"
+    },
+    {
+      "name": "threshold: minutes times 60 becomes times 6",
+      "old": "threshold=$((IDLE_MIN * 60))",
+      "new": "threshold=$((IDLE_MIN * 6))"
+    },
+    {
+      "name": "threshold: default 20 becomes 30",
+      "old": "IDLE_MIN=20\n",
+      "new": "IDLE_MIN=30\n"
+    },
+    {
+      "name": "same spell: seq compare inverted",
+      "old": "[ \"$pseq\" = \"$seq\" ]",
+      "new": "[ \"$pseq\" != \"$seq\" ]"
+    },
+    {
+      "name": "same spell: saved status idle no longer accepted",
+      "old": "{ [ \"$pst\" = idle ] || [ \"$pst\" = \"done\" ]; }",
+      "new": "{ [ \"$pst\" = \"done\" ]; }"
+    },
+    {
+      "name": "same spell: saved status done no longer accepted",
+      "old": "{ [ \"$pst\" = idle ] || [ \"$pst\" = \"done\" ]; }",
+      "new": "{ [ \"$pst\" = idle ]; }"
+    },
+    {
+      "name": "same spell: any saved status accepted",
+      "old": "{ [ \"$pst\" = idle ] || [ \"$pst\" = \"done\" ]; }",
+      "new": "{ true; }"
+    },
+    {
+      "name": "same spell: first_seen not kept",
+      "old": "first=$((10#$pfirst))",
+      "new": "first=$now"
+    },
+    {
+      "name": "same spell: flagged not kept",
+      "old": "flagged=$pflag\n",
+      "new": "flagged=0\n"
+    },
+    {
+      "name": "reset: saved state read for a non-idle status too",
+      "old": "if [ \"$is_idle\" = 1 ] && [ -f \"$sf\" ]; then",
+      "new": "if [ -f \"$sf\" ]; then"
+    },
+    {
+      "name": "reset: first_seen written as now instead of the kept value",
+      "old": "\"$seq\" \"$first\" \"$st\" \"$flagged\"",
+      "new": "\"$seq\" \"$now\" \"$st\" \"$flagged\""
+    },
+    {
+      "name": "reset: flagged always written as 0",
+      "old": "\"$seq\" \"$first\" \"$st\" \"$flagged\"",
+      "new": "\"$seq\" \"$first\" \"$st\" 0"
+    },
+    {
+      "name": "status: done no longer counted like idle",
+      "old": "case $st in idle | done) is_idle=1 ;; esac",
+      "new": "case $st in idle) is_idle=1 ;; esac"
+    },
+    {
+      "name": "status: blocked flagged like idle",
+      "old": "case $st in idle | done) is_idle=1 ;; esac",
+      "new": "case $st in idle | done | blocked) is_idle=1 ;; esac"
+    },
+    {
+      "name": "status: unknown flagged like idle",
+      "old": "case $st in idle | done) is_idle=1 ;; esac",
+      "new": "case $st in idle | done | unknown) is_idle=1 ;; esac"
+    },
+    {
+      "name": "open items: blank lines counted",
+      "old": "'' | '#'* | done*) continue ;;",
+      "new": "'#'* | done*) continue ;;"
+    },
+    {
+      "name": "open items: comment lines counted",
+      "old": "'' | '#'* | done*) continue ;;",
+      "new": "'' | done*) continue ;;"
+    },
+    {
+      "name": "open items: done lines counted",
+      "old": "'' | '#'* | done*) continue ;;",
+      "new": "'' | '#'*) continue ;;"
+    },
+    {
+      "name": "open items: leading whitespace not trimmed",
+      "old": "qt=${qline#\"${qline%%[![:space:]]*}\"}",
+      "new": "qt=$qline"
+    },
+    {
+      "name": "open items: count stuck at 1",
+      "old": "open=$((open + 1))",
+      "new": "open=1"
+    },
+    {
+      "name": "open items: zero open items still flagged",
+      "old": "[ \"$open\" -ge 1 ]",
+      "new": "[ \"$open\" -ge 0 ]"
+    },
+    {
+      "name": "dedup: flagged not checked before flagging",
+      "old": " && [ \"$flagged\" = 0 ] && ",
+      "new": " && "
+    },
+    {
+      "name": "exit: a flagged run exits 0 instead of 1",
+      "old": "if [ \"$flagged_any\" = 1 ]; then\n  exit 1",
+      "new": "if [ \"$flagged_any\" = 1 ]; then\n  exit 0"
+    },
+    {
+      "name": "exit: flagged_any never set",
+      "old": "flagged_any=1\n",
+      "new": ":\n"
+    },
+    {
+      "name": "exit: an error run exits 1 instead of 2",
+      "old": "if [ \"$had_error\" = 1 ]; then\n  exit 2",
+      "new": "if [ \"$had_error\" = 1 ]; then\n  exit 1"
+    },
+    {
+      "name": "exit: die exits 1 instead of 2",
+      "old": "  exit 2\n}\n\nwarn()",
+      "new": "  exit 1\n}\n\nwarn()"
+    },
+    {
+      "name": "exit: a FLAG_LOG write failure is not an error",
+      "old": "warn \"cannot write FLAG_LOG $FLAG_LOG\"\n        had_error=1",
+      "new": "warn \"cannot write FLAG_LOG $FLAG_LOG\""
+    },
+    {
+      "name": "config: unknown key accepted",
+      "old": "*) die \"$cfg: unknown key $key\" ;;",
+      "new": "*) : ;;"
+    },
+    {
+      "name": "config: missing QUEUE_DIR accepted",
+      "old": "[ -n \"$QUEUE_DIR\" ] || die \"$cfg: missing required key QUEUE_DIR\"",
+      "new": ":"
+    },
+    {
+      "name": "config: missing STATE_DIR accepted",
+      "old": "[ -n \"$STATE_DIR\" ] || die \"$cfg: missing required key STATE_DIR\"",
+      "new": ":"
+    },
+    {
+      "name": "config: missing FLAG_LOG accepted",
+      "old": "[ -n \"$FLAG_LOG\" ] || die \"$cfg: missing required key FLAG_LOG\"",
+      "new": ":"
+    },
+    {
+      "name": "config: relative QUEUE_DIR accepted",
+      "old": "case $QUEUE_DIR in /*) ;; *) die \"$cfg: QUEUE_DIR must be an absolute path\" ;; esac",
+      "new": ":"
+    },
+    {
+      "name": "config: relative STATE_DIR accepted",
+      "old": "case $STATE_DIR in /*) ;; *) die \"$cfg: STATE_DIR must be an absolute path\" ;; esac",
+      "new": ":"
+    },
+    {
+      "name": "config: relative FLAG_LOG accepted",
+      "old": "case $FLAG_LOG in /*) ;; *) die \"$cfg: FLAG_LOG must be an absolute path\" ;; esac",
+      "new": ":"
+    },
+    {
+      "name": "config: IDLE_MIN 0 accepted",
+      "old": "^[1-9][0-9]{0,6}$",
+      "new": "^[0-9]{1,7}$"
+    },
+    {
+      "name": "config: non-integer IDLE_MIN accepted",
+      "old": "[[ $IDLE_MIN =~ ^[1-9][0-9]{0,6}$ ]] || die \"$cfg: IDLE_MIN must be a positive integer\"",
+      "new": ":"
+    },
+    {
+      "name": "config: relative NOTIFY accepted",
+      "old": "case $NOTIFY in /*) ;; *) die \"$cfg: NOTIFY must be an absolute path\" ;; esac",
+      "new": ":"
+    },
+    {
+      "name": "config: non-executable NOTIFY accepted",
+      "old": "if [ ! -x \"$NOTIFY\" ] || [ -d \"$NOTIFY\" ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "notify: failure not detected",
+      "old": "if [ \"$nrc\" -ne 0 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "notify: failure does not make the run exit 2",
+      "old": "had_error=1\n              printf '%s idle-hand notify-failed",
+      "new": "printf '%s idle-hand notify-failed"
+    },
+    {
+      "name": "notify: notify-failed line records rc 0",
+      "old": "\"$name\" \"$nrc\" >> \"$FLAG_LOG\"",
+      "new": "\"$name\" 0 >> \"$FLAG_LOG\""
+    },
+    {
+      "name": "notify: flag not recorded after a failure",
+      "old": "had_error=1\n              printf '%s idle-hand notify-failed",
+      "new": "had_error=1; write_state \"$name\" \"$seq\" \"$first\" \"$st\" 0\n              printf '%s idle-hand notify-failed"
+    },
+    {
+      "name": "notify: exit status ignored",
+      "old": "\"$NOTIFY\" \"$nfile\" < /dev/null || nrc=$?",
+      "new": "\"$NOTIFY\" \"$nfile\" < /dev/null || nrc=0"
+    },
+    {
+      "name": "notify: flag file not passed to NOTIFY",
+      "old": "\"$NOTIFY\" \"$nfile\" < /dev/null",
+      "new": "\"$NOTIFY\" < /dev/null"
+    },
+    {
+      "name": "notify: run even when NOTIFY is unset",
+      "old": "if [ -n \"$NOTIFY\" ]; then\n            nfile=",
+      "new": "if true; then\n            nfile="
+    },
+    {
+      "name": "herdr: .result.agents array check dropped",
+      "old": "jq -e '(.result.agents | type) == \"array\"'",
+      "new": "jq -e 'true'"
+    },
+    {
+      "name": "herdr: nonzero exit of agent list ignored",
+      "old": "herdr_out=$(\"$herdr_bin\" agent list) || die \"herdr agent list failed (rc $?)\"",
+      "new": "herdr_out=$(\"$herdr_bin\" agent list) || true"
+    },
+    {
+      "name": "name: slash allowed",
+      "old": "^[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+      "new": "^[A-Za-z0-9_/-][A-Za-z0-9._/-]*$"
+    },
+    {
+      "name": "name: leading dot allowed",
+      "old": "^[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+      "new": "^[A-Za-z0-9._-][A-Za-z0-9._-]*$"
+    },
+    {
+      "name": "name: check dropped",
+      "old": "if ! { LC_ALL=C; [[ $name =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; }; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "name: bad name aborts instead of skipping the agent",
+      "old": "warn \"skipping agent with a bad name: $(printf '%q' \"$name\")\"\n    continue",
+      "new": "die \"bad name\""
+    },
+    {
+      "name": "state dir: mode 700 becomes 755",
+      "old": "chmod 700 \"$STATE_DIR\" || die",
+      "new": "chmod 755 \"$STATE_DIR\" || die"
+    },
+    {
+      "name": "state dir: not created",
+      "old": "mkdir -p \"$STATE_DIR\"",
+      "new": ":"
+    },
+    {
+      "name": "clock: CK_IDLE_NOW ignored",
+      "old": "now=$((10#$CK_IDLE_NOW))",
+      "new": "now=$(date +%s)"
+    },
+    {
+      "name": "flag line: name field shows the pane",
+      "old": "idle-hand name=$name pane=$pane",
+      "new": "idle-hand name=$pane pane=$pane"
+    },
+    {
+      "name": "flag line: pane field shows the name",
+      "old": "pane=$pane idle_min=",
+      "new": "pane=$name idle_min="
+    },
+    {
+      "name": "flag line: idle_min divides by 6",
+      "old": "/ 60))",
+      "new": "/ 6))"
+    },
+    {
+      "name": "flag line: open field fixed at 1",
+      "old": "open=$open\"",
+      "new": "open=1\""
+    },
+    {
+      "name": "flag line: timestamp is first_seen instead of now",
+      "old": "$(utc \"$now\") idle-hand name=",
+      "new": "$(utc \"$first\") idle-hand name="
+    },
+    {
+      "name": "lock: not taken",
+      "old": "if ! ck_excl \"$lockfile\"; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "lock: a held lock is not refused",
+      "old": "die \"run lock held (or cannot be made): $lockfile\"",
+      "new": ":"
+    },
+    {
+      "name": "lock: removed on the refusal path",
+      "old": "die \"run lock held (or cannot be made): $lockfile\"",
+      "new": "{ rm -f \"$lockfile\"; die \"run lock held (or cannot be made): $lockfile\"; }"
+    },
+    {
+      "name": "lock: trap not set, lock left after a run",
+      "old": "trap 'rm -f \"$lockfile\"' EXIT",
+      "new": ":"
+    },
+    {
+      "name": "flag state: flagged=1 write before NOTIFY dropped",
+      "old": "if write_state \"$name\" \"$seq\" \"$first\" \"$st\" 1; then",
+      "new": "if true; then"
+    },
+    {
+      "name": "flag state: flagged=1 write moved after NOTIFY",
+      "old": "state_done=1\n        if write_state \"$name\" \"$seq\" \"$first\" \"$st\" 1; then",
+      "new": "state_done=0\n        if true; then"
+    },
+    {
+      "name": "config: QUEUE_DIR directory check dropped",
+      "old": "[ -d \"$QUEUE_DIR\" ] || die \"$cfg: QUEUE_DIR is not an existing directory: $QUEUE_DIR\"",
+      "new": ":"
+    },
+    {
+      "name": "queue: bad queue path error not raised, carry on with open=0",
+      "old": "warn \"queue path for $name is not a readable regular file: $qf\"\n      had_error=1",
+      "new": ":"
+    },
+    {
+      "name": "dangling queue symlink read as missing",
+      "old": "if { [ -e \"$qf\" ] || [ -L \"$qf\" ]; } && {",
+      "new": "if [ -e \"$qf\" ] && {"
+    },
+    {
+      "name": "errors: lines not appended to FLAG_LOG",
+      "old": "[ -n \"$errlog\" ] || return 0",
+      "new": "return 0"
+    },
+    {
+      "name": "tools: jq check dropped",
+      "old": "command -v jq > /dev/null 2>&1 || die \"jq not found\"",
+      "new": ":"
+    },
+    {
+      "name": "clock: non-integer CK_IDLE_NOW silently ignored",
+      "old": "[[ ${CK_IDLE_NOW-} =~ ^[0-9]{1,15}$ ]] || die \"CK_IDLE_NOW must be an integer\"",
+      "new": "[[ ${CK_IDLE_NOW-} =~ ^[0-9]{1,15}$ ]] || CK_IDLE_NOW=$(date +%s)"
+    },
+    {
+      "name": "notify: fixed .notify path replaced by a fresh mktemp name",
+      "old": "nfile=$STATE_DIR/.notify",
+      "new": "nfile=$(mktemp \"$STATE_DIR/.notify.XXXXXX\")"
+    },
+    {
+      "name": "state dir: chmod 700 skipped for an existing STATE_DIR",
+      "old": "chmod 700 \"$STATE_DIR\" || die \"cannot set mode 700 on STATE_DIR $STATE_DIR\"",
+      "new": ":"
+    }
+  ]
+}

@@ -9,8 +9,8 @@ load helpers
 load stub-reaper
 
 # Stub daemons of an earlier run that was killed (so its teardown never ran) are stopped here; see
-# tests/stub-reaper.bash. The registry outlives the run, and lives in the user's temp directory.
-STUB_REGISTRY="${TMPDIR:-/tmp}/crewkit-bats-stubs.$(id -u)"
+# tests/stub-reaper.bash. The registry outlives the run and its temp directory: a stable per-user file.
+STUB_REGISTRY=$(stub_registry_path)
 
 setup_file() {
   reap_stale_stubs "$STUB_REGISTRY"

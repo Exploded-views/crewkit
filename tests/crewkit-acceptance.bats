@@ -36,6 +36,9 @@ setup() {
   NETLOG="$BATS_TEST_TMPDIR/net.log"
   : > "$NETLOG"
   # offline: anything that would talk to a network or another host is recorded, and fails
+  # doctor's session-dupes check reads this fake process table, never the host's real /proc
+  export CK_PROC_ROOT="$BATS_TEST_TMPDIR/proc"
+  mkdir -p "$CK_PROC_ROOT"
   stub curl "echo \"curl \$*\" >> \"$NETLOG\"; exit 7"
   rm -f "$BATS_TEST_TMPDIR/bin/ssh"
   stub ssh "echo \"ssh \$*\" >> \"$NETLOG\"; exit 255"
@@ -104,7 +107,7 @@ no_network() { [ ! -s "$NETLOG" ]; }
   [ -z "$stderr" ]
   [ -z "$(grep '^FAIL' <<<"$output")" ]
   [ -z "$(grep -vE '^(ok|warn) [a-z0-9-]+: ' <<<"$output")" ]
-  [ "$(awk '{print $2}' <<<"$output" | tr '\n' ' ')" = "bash: tools: cli: pin-herdr: pin-rtk: pin-bitc: pin-memsync: plugins: hooks: push-gate: sendmessage-allow: hub-inbound: " ]
+  [ "$(awk '{print $2}' <<<"$output" | tr '\n' ' ')" = "bash: umask: tools: cli: pin-herdr: pin-rtk: pin-bitc: pin-memsync: bitc-record: plugins: hooks: push-gate: sendmessage-allow: session-dupes: hub-inbound: net: node-stack: " ]
   # 4. node report: the agents, and nothing of where they are
   node_state
   fake_hostname

@@ -1,0 +1,55 @@
+{
+  "target": "libexec/crewkit-wake",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-wake-socket.bats"
+  ],
+  "mutants": [
+    {
+      "name": "T3 offers to a pane of any status, working included (killed by: T2: a pane that is working is typed to, never offered)",
+      "old": "  if [[ $listen == on && ($status == idle || $status == \"done\") ]] &&\n",
+      "new": "  if [[ $listen == on ]] &&\n"
+    },
+    {
+      "name": "the offered state is saved after the request is written (killed by: T3 saves the state before the request is written)",
+      "old": "  save \"$s\" \"$ST\"\n  crash_at after-offer-save\n  req=$home/spool/$off.req\n  if printf '%s' \"$notice\" > \"$req.tmp\" && mv -- \"$req.tmp\" \"$req\"; then :\n  else log \"$s: cannot write the request to the listener; the deadline will type it\"; fi\n",
+      "new": "  req=$home/spool/$off.req\n  if printf '%s' \"$notice\" > \"$req.tmp\" && mv -- \"$req.tmp\" \"$req\"; then :\n  else log \"$s: cannot write the request to the listener; the deadline will type it\"; fi\n  save \"$s\" \"$ST\"\n  crash_at after-offer-save\n"
+    },
+    {
+      "name": "no limit of one open announcement per session: news is offered or typed while one is open (killed by: new news during an offered batch opens a new pending batch)",
+      "old": "  if ((nopen > 0)); then watch_block \"$i\" \"$st\" \"$now\" \"$count\"; echo 5; return 0; fi\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "a batch set holding a via type batch is offered anyway (killed by: T5: a refused receipt: the batch is typed on that pass)",
+      "old": "    (($(get \"$st\" '[.batches[]? | select(.state == \"pending\" and .via == \"type\")] | length') == 0)); then\n",
+      "new": "    true; then\n"
+    },
+    {
+      "name": "the probe types while the request still exists after a failed rename (killed by: T6 (a): a rename that fails for another reason never types while the request is still there)",
+      "old": "  if [[ -e $spool/$off.req || -L $spool/$off.req ]]; then return 0; fi\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "T12 never retypes a delivered batch at the GAP (killed by: a forward move of exactly 1 with the pane idle and no completion: nothing yet, retyped once at the GAP (never a lone +1)",
+      "old": "      elif ($now - (.delivered_at // $now)) >= $gap then .state = \"pending\" | .via = \"type\"\n",
+      "new": "      elif false then .state = \"pending\" | .via = \"type\"\n"
+    },
+    {
+      "name": "the receipt sweep matches every session's offer ids, not its own (killed by: (guard) two sessions: a pass of A leaves B's open receipt in place)",
+      "old": "      [[ $off =~ ^$s-[0-9]+-[A-Za-z0-9]{8}$ ]] || continue\n",
+      "new": "      [[ $off =~ ^[A-Za-z0-9._-]+-[0-9]+-[A-Za-z0-9]{8}$ ]] || continue\n"
+    },
+    {
+      "name": "a null completion counts as a completion: the batch is done with nothing seen (killed by: T4: a receipt ok for the offer: delivered, last_wake is now, the receipt is consumed, nothing typed)",
+      "old": "or ($valid and $c != null and (.completion_at_offer == null or $c > .completion_at_offer))",
+      "new": "or ($valid and (.completion_at_offer == null or $c > .completion_at_offer))"
+    },
+    {
+      "name": "the check-in prompt is typed beside an open socket announcement (killed by: an open socket offer counts as the nudge: no check-in prompt is typed while a batch is offered or taken)",
+      "old": "  if ((prompted == 0 && $(get \"$st\" \"$OPEN_COUNT\") == 0)) && [[ $status == idle || $status == \"done\" ]]; then\n",
+      "new": "  if ((prompted == 0)) && [[ $status == idle || $status == \"done\" ]]; then\n"
+    }
+  ]
+}

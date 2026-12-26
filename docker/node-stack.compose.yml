@@ -1,0 +1,37 @@
+# The node stack: a userspace tailnet sidecar and the crew container, sharing one network
+# namespace. `crewkit node stack render` fills in the two image variables from docker/node-stack.env and
+# prints the result; `crewkit node up` runs it, which needs both images pinned.
+#
+# This file is an allowlist: render and tools/lint-skills.py share one grammar and refuse every line
+# that is not one of these shapes (printable ASCII, indented in steps of two):
+#   - blank lines and comments;
+#   - at the top, the services block and the volumes block;
+#   - a service name, and under it: image (the service's own variable below, never a literal name or
+#     a tag), network_mode "service:tailnet" (the crew service only), environment and volumes;
+#   - under environment, the item TS_USERSPACE=true only;
+#   - under a service's volumes, NAME:/PATH items, NAME declared in the top-level volumes block;
+#   - under the top-level volumes block, bare names with nothing below them.
+# Only bare named volumes are allowed, so no host path and no runtime socket can be mounted.
+#
+# The stack's own shape, checked the same way:
+#   1. the only services are tailnet and crew, and both are present;
+#   2. each service has its own image variable and must have that line;
+#   3. network_mode is in the crew service only, as "service:tailnet", and is required there;
+#   4. the tailnet service has the environment item TS_USERSPACE=true;
+#   5. the tailnet service mounts only tailnet-state, and the crew service does not mount it;
+#   6. there is a top-level volumes block.
+services:
+  tailnet:
+    image: ${NODE_STACK_TAILNET_IMAGE}
+    environment:
+      - TS_USERSPACE=true
+    volumes:
+      - tailnet-state:/var/lib/tailscale
+  crew:
+    image: ${NODE_STACK_CREW_IMAGE}
+    network_mode: "service:tailnet"
+    volumes:
+      - crew-home:/home/crew
+volumes:
+  tailnet-state:
+  crew-home:

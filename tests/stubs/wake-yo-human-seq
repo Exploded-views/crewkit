@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Stub yo-human for the loop tests of tests/crewkit-wake-socket.bats: a copy of tests/stubs/wake-yo-human
+# (same two hosted verbs, same toggles, same logs) that also records WHEN each inbox call starts and
+# ends, in wall-clock time, so a test can tell whether the waker did anything else while an inbox call
+# was in flight (the loop is sequential).
+#
+# Added to the original:
+#   every inbox call appends "<wall-clock seconds> start --wait <W>" to $PSTUB/inbox-calls.log when it
+#   begins (W is the --wait argument it was given, "-" when none) and "<wall-clock seconds> end" when
+#   it ends (bash 5 EPOCHREALTIME; the stub exits 70 with a message without it, never logging 0);
+#   --wait W is honoured in SCALED time: the call takes W x 0.05 s (25 -> 1.25 s, 0 -> no sleep);
+#   $PSTUB/yh_inbox_pause (seconds): each inbox call takes that long on top (a read that is not
+#   instant; the default is none).
+#   LC_ALL=C is set, so the logged times always use a decimal point.
+# The original's toggles still work: yh_exit, yh_exit.<S>, yh_exit_verb.<verb>, yh_sleep, yh_sleep.<S>,
+# yh_predelay.<S>, yh_exit_after.<S>.
+#
+# Verbs:
+#   inbox --hosted --as S [--since N] --wait W --timeout T
+#       prints the next queued answer for S, $PSTUB/inbox/S.<k> for the lowest k left (the file is
+#       consumed); with none queued, an empty read: {"v":1,"messages":[],"next":N,"resume":N}
+#       where N is --since (or 0)
+#   send --hosted --as S ...   prints {"v":1,"outcome":"created"}
+set -u
+# a decimal point, whatever the host's locale (the logs are sorted and compared as numbers)
+export LC_ALL=C
+as_arg=''
+wait_arg=''
+prev=''
+for a in "$@"; do
+  [ "$prev" = --as ] && as_arg=$a
+  [ "$prev" = --wait ] && wait_arg=$a
+  prev=$a
+done
+if [ "${1:-}" = inbox ]; then
+  # this stub runs under `env bash`, which may not be the bash of the test: fail loudly, never log 0
+  if [ -z "${EPOCHREALTIME:-}" ]; then echo "stub yo-human-seq: needs bash 5 (EPOCHREALTIME)" >&2; exit 70; fi
+  printf '%s start --wait %s\n' "$EPOCHREALTIME" "${wait_arg:--}" >> "$PSTUB/inbox-calls.log"
+  trap 'printf "%s end\n" "$EPOCHREALTIME" >> "$PSTUB/inbox-calls.log"' EXIT
+  # --wait W is honoured in scaled time: the call takes W x 0.05 s (25 -> 1.25 s, 0 -> no sleep)
+  case ${wait_arg:-0} in
+    '' | *[!0-9.]*) ;;
+    *) sleep "$(awk -v w="${wait_arg:-0}" 'BEGIN { printf "%.3f", w * 0.05 }')" ;;
+  esac
+  # on top of that, each call can be made slower still
+  if [ -s "$PSTUB/yh_inbox_pause" ]; then sleep "$(cat "$PSTUB/yh_inbox_pause")"; fi
+fi
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_sleep.$as_arg" ]; then echo $$ >> "$PSTUB/yh.pids.$as_arg"; fi
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_predelay.$as_arg" ]; then sleep "$(cat "$PSTUB/yh_predelay.$as_arg")"; fi
+printf '%s token=%s\n' "$*" "$([ -n "${YH_BUS_TOKEN:-}" ] && echo set || echo unset)" >> "$PSTUB/yh.log"
+if { true >&9; } 2> /dev/null; then echo fd9=open; else echo fd9=closed; fi >> "$PSTUB/fd9.log"
+if [ -s "$PSTUB/yh_exit" ]; then
+  echo "error: stub failure" >&2
+  exit "$(cat "$PSTUB/yh_exit")"
+fi
+if [ -s "$PSTUB/yh_sleep" ]; then echo $$ >> "$PSTUB/yh.pids"; sleep "$(cat "$PSTUB/yh_sleep")"; fi
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_sleep.$as_arg" ]; then sleep "$(cat "$PSTUB/yh_sleep.$as_arg")"; fi
+if [ -n "$as_arg" ] && [ -s "$PSTUB/yh_exit.$as_arg" ]; then
+  if [ -s "$PSTUB/yh_exit_after.$as_arg" ]; then
+    after=$(cat "$PSTUB/yh_exit_after.$as_arg") tries=0
+    until grep -q -- "--as $after " "$PSTUB/yh.log" || [ "$tries" -ge 200 ]; do
+      sleep 0.1
+      tries=$((tries + 1))
+    done
+  fi
+  echo "error: stub failure" >&2
+  exit "$(cat "$PSTUB/yh_exit.$as_arg")"
+fi
+verb=${1:-}
+if [ -s "$PSTUB/yh_exit_verb.$verb" ]; then
+  echo "error: stub failure" >&2
+  exit "$(cat "$PSTUB/yh_exit_verb.$verb")"
+fi
+shift || true
+as='' since=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --as) as=$2; shift ;;
+    --since) since=$2; shift ;;
+  esac
+  shift
+done
+case $verb in
+  inbox)
+    next=''
+    for k in $(seq 1 99); do
+      if [ -f "$PSTUB/inbox/$as.$k" ]; then next=$PSTUB/inbox/$as.$k; break; fi
+    done
+    if [ -n "$next" ]; then
+      cat "$next"
+      rm -f "$next"
+    else
+      n=${since:-0}
+      printf '{"v":1,"messages":[],"next":%s,"resume":%s}\n' "$n" "$n"
+    fi ;;
+  send) echo '{"v":1,"outcome":"created"}' ;;
+  *) echo "stub yo-human: unexpected verb $verb" >&2; exit 64 ;;
+esac

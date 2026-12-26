@@ -1,0 +1,7 @@
+#!/bin/sh
+# lenient-mkdir: a mkdir that reports success on a directory that is already there, as two racing
+# callers of uutils coreutils' mkdir can both see. A test copies it into its
+# stub directory as `mkdir`, so a lock built on mkdir fails on any host, not only on uutils.
+/bin/mkdir "$@" 2>/dev/null && exit 0
+for last; do :; done
+[ -d "$last" ]

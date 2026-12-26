@@ -3,8 +3,8 @@
 # Run: python3 tools/mutate.py --slice K/6 tests/mutants/pane-ask.json, for K = 1 to 6, one slice at
 # a time, against tests/pane-ask.bats. One whole-spec run goes past the 30-minute limit on a
 # shared heavy job, so the spec is run in slices.
-# Source of the result: a prior harness run, not rerun for this record (issue 180). It was run at
-# head 27c6f7bb of the pane_id-resolved change (issue 38) in six slices of 11, 11, 11, 10, 10 and
+# Source of the result: a prior harness run, not rerun for this record. It was run at
+# head 27c6f7bb of the pane_id-resolved change in six slices of 11, 11, 11, 10, 10 and
 # 10 mutants, every slice rc=0. The spec has not changed since that head.
 # The pane-ask-settings.json and settings.json specs that the earlier record also listed are not
 # part of this record.

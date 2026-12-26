@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# checkin-hook: a Claude Code PostToolUse hook that reminds a crew session of its check-in.
+#
+# A session joins the crew on its first send that the bus accepted (outcome "created", or
+# "superseded" for a new rev, in the result): a call of an MCP tool named in checkin.send_tools,
+# or a Bash call of `yo-human send --hosted` (its stdout is the bus's one line of JSON). A refused
+# send, or any other tool's output with the same words, never counts. An accepted send whose body
+# starts checkin.prefix stamps the check-in. After any
+# call, a crew session whose last check-in (or, with none yet, its joining) is checkin.minutes
+# old or more gets a one-line reminder as additionalContext, at most once per 5 minutes. The
+# reminder waits only for a horizon the session set (its own next_by, or idle).
+#
+# The same hook also runs on Stop (a turn ended): a joined session's stamp then gets its heartbeat,
+# last_turn = now and next_by (the time the session set for itself in its last check-in, while it
+# is still ahead, else now + checkin.minutes). A check-in body may hold next_by=YYYY-MM-DDTHH:MMZ
+# (UTC; in the future and at most 24 h ahead, else ignored), or the word idle, which sets next_by
+# to now + checkin.idle_minutes. Stop never prints anything and never touches the network.
+#
+# State: one file per Claude session id under ${XDG_STATE_HOME:-~/.local/state}/crewkit/checkin,
+# holding epoch times, "joined last_checkin last_reminder last_turn next_by" (a stamp with only
+# the first three is older, or has no heartbeat yet; the five are written once a Stop or a
+# next_by or idle check-in has been seen). Times only: no message text, writer or token is ever
+# written there or put in the reminder. Writing a stamp removes stamp files untouched for 7 days.
+#
+# Settings (user-only, ~/.claude/crewkit.md): checkin.minutes (1 to 1440, default 55),
+# checkin.idle_minutes (1 to 1440, default 240), checkin.prefix (default "checkin:"), checkin.to
+# (the lead's bus name, for the reminder's text), checkin.send_tools (the MCP send tools' names,
+# globs; default yo-human-bus's).
+#
+# It never blocks a call: every path exits 0, and without jq it does nothing.
+# Portable to macOS's bash 3.2: no associative arrays, no stat -c, no date -d.
+set -u
+
+command -v jq >/dev/null 2>&1 || exit 0
+[ -n "${XDG_STATE_HOME:-}${HOME:-}" ] || exit 0
+in=$(cat) || exit 0
+dir=${XDG_STATE_HOME:-$HOME/.local/state}/crewkit/checkin
+
+# One jq call: the session id, the tool's name, and whether it is a Bash call of
+# `yo-human send ... --hosted` (the command's first word yo-human, by any path, then send).
+fields=$(jq -r '
+  (.session_id // "" | strings | gsub("[\n\r]"; "")),
+  (.tool_name // "" | strings | gsub("[\n\r]"; "")),
+  ((.tool_name == "Bash") and ((.tool_input.command // "") | strings | split(" ") | map(select(. != ""))
+    | ((.[0] // "") | split("/") | last) == "yo-human" and .[1] == "send" and any(.[]; . == "--hosted"))),
+  (.hook_event_name // "" | strings | gsub("[\n\r]"; ""))
+' <<<"$in" 2>/dev/null) || exit 0
+{ read -r sid; read -r tool; read -r yh; read -r ev; } <<<"$fields"
+case $sid in '' | *[!A-Za-z0-9_-]*) exit 0 ;; esac
+[ "${#sid}" -le 128 ] || exit 0
+file=$dir/$sid
+
+# Fast path: not a crew session, and not a call that could be a send: nothing to read or write.
+[ -f "$file" ] || [ "$yh" = true ] || case $tool in mcp__*) ;; *) exit 0 ;; esac
+
+here=$(cd "$(dirname "$0")" && pwd) || exit 0
+# shellcheck source=SCRIPTDIR/../lib/settings.sh
+. "$here/../lib/settings.sh" 2>/dev/null || exit 0
+minutes=$(crew_setting checkin.minutes 55 2>/dev/null) || minutes=55
+case $minutes in '' | *[!0-9]* | ?????*) minutes=55 ;; esac
+minutes=$((10#$minutes))
+if [ "$minutes" -lt 1 ] || [ "$minutes" -gt 1440 ]; then minutes=55; fi
+idle_minutes=$(crew_setting checkin.idle_minutes 240 2>/dev/null) || idle_minutes=240
+case $idle_minutes in '' | *[!0-9]* | ?????*) idle_minutes=240 ;; esac
+idle_minutes=$((10#$idle_minutes))
+if [ "$idle_minutes" -lt 1 ] || [ "$idle_minutes" -gt 1440 ]; then idle_minutes=240; fi
+prefix=$(crew_setting checkin.prefix 'checkin:' 2>/dev/null) || prefix='checkin:'
+[ -n "$prefix" ] || prefix='checkin:'
+to=$(crew_setting checkin.to '' 2>/dev/null) || to=''
+case $to in '' | *[!A-Za-z0-9._-]*) to='your lead' ;; esac
+tools=$(crew_setting checkin.send_tools 'mcp__*yo-human-bus__send' 2>/dev/null) ||
+  tools='mcp__*yo-human-bus__send'
+
+is_send=0
+if [ "$ev" = Stop ]; then
+  :   # a turn ended: never a send
+elif [ "$yh" = true ]; then
+  is_send=1
+else
+  # Each name is a glob of letters, digits, _, - and *; anything else in one is skipped.
+  set -f
+  for pat in $tools; do
+    case $pat in *[!A-Za-z0-9_*-]*) continue ;; esac
+    # shellcheck disable=SC2254 # the setting's globs, matched as globs
+    case $tool in $pat) is_send=1 ;; esac
+  done
+  set +f
+fi
+
+now=$(date +%s)
+joined=0 last=0 reminded=0 lturn=0 nextby=0
+# epoch NUMBER: true for 0 or a plain decimal of at most 11 digits, no leading zero (bash reads
+# 08 as octal, and a longer one overflows a test).
+epoch() { case $1 in 0) return 0 ;; '' | 0* | *[!0-9]* | ????????????*) return 1 ;; esac; }
+if [ -f "$file" ]; then
+  read -r joined last reminded lturn nextby _ < "$file" 2>/dev/null || true
+  lturn=${lturn:-0} nextby=${nextby:-0}   # an older, three-field stamp has no heartbeat
+  if ! epoch "${joined:-}" || ! epoch "${last:-}" || ! epoch "${reminded:-}" || ! epoch "$lturn" || ! epoch "$nextby"; then
+    joined=0 last=0 reminded=0 lturn=0 nextby=0
+  fi
+fi
+
+changed=0 five=0
+if [ "$is_send" = 1 ]; then
+  # The tool's result: for Bash, its stdout; for an MCP tool, as Claude Code gives it, content
+  # blocks of text, a string, or an object. Only a JSON text whose outcome is "created" or
+  # "superseded" is an accepted send. The first jq call prints the verdict (checkin, send or empty).
+  # For a check-in a second, separate call prints the epoch of a valid next_by=YYYY-MM-DDTHH:MMZ
+  # token in its body (after now, at most 24 h ahead; else empty) and whether the body holds the
+  # word idle: a jq that lacks strptime or mktime then loses only those two, never the check-in.
+  # shellcheck disable=SC2016  # jq program
+  body_jq='
+    def texts: if type == "string" then .
+      elif type == "array" then .[] | (if type == "object" then (.text // empty) elif type == "string" then . else empty end)
+      elif type == "object" then (if has("content") then (.content | texts) else tojson end)
+      else empty end;
+    [if $yh == "true" then (.tool_response.stdout // "" | strings) else (.tool_response | texts) end
+     | (fromjson? // empty) | select(type == "object" and (.outcome == "created" or .outcome == "superseded"))] as $a
+    | ($a[0].message.body // "") as $b
+  '
+  verdict=$(jq -r --arg p "$prefix" --arg yh "$yh" "$body_jq"'
+    | if ($a | length) == 0 or ($b | type) != "string" then ""
+      elif ($b | startswith($p) | not) then "send"
+      else "checkin" end
+  ' <<<"$in" 2>/dev/null) || verdict=''
+  selfnb='' idle=''
+  if [ "$verdict" = checkin ]; then
+    nbout=$(jq -r --arg yh "$yh" --argjson now "$now" "$body_jq"'
+      | ([$b | match("next_by=([^\\s,;)]*)") | (.captures[0].string // "") | sub("\\.$"; "")
+          | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$"))
+          | (try (strptime("%Y-%m-%dT%H:%MZ") | mktime) catch empty)
+          | select(. > $now and . <= $now + 86400)] | (.[0] // "") | tostring),
+        ($b | test("(^|[^A-Za-z0-9_])idle($|[^A-Za-z0-9_])"; "i") | tostring)
+    ' <<<"$in" 2>/dev/null) || nbout=''
+    { read -r selfnb; read -r idle; } <<<"$nbout"
+  fi
+  case $selfnb in *[!0-9]*) selfnb='' ;; esac
+  case ${verdict:-} in
+    checkin)
+      [ "$joined" -gt 0 ] || joined=$now
+      last=$now
+      changed=1
+      # A new check-in replaces the horizon: the one it names, or idle's, else none (Stop sets the default).
+      nextby=0
+      if [ -n "$selfnb" ] && epoch "$selfnb"; then nextby=$selfnb five=1
+      elif [ "${idle:-}" = true ]; then nextby=$((now + idle_minutes * 60)) five=1; fi ;;
+    send) if [ "$joined" -eq 0 ]; then joined=$now; changed=1; fi ;;
+  esac
+fi
+[ "$joined" -gt 0 ] || exit 0
+
+# A turn ended: the heartbeat. Nothing is printed. next_by stays while it is still ahead and is not
+# the default this hook wrote after the previous turn (that one moves with every turn); else it
+# is now + checkin.minutes. A self-set next_by that equals the old default exactly is replaced too:
+# rare (it needs the very same minute), and the due time then only slides later.
+if [ "$ev" = Stop ]; then
+  if [ "$nextby" -le "$now" ] || [ "$nextby" -eq $((lturn + minutes * 60)) ]; then nextby=$((now + minutes * 60)); fi
+  lturn=$now five=1 changed=1
+fi
+
+since=$last
+[ "$since" -gt 0 ] || since=$joined
+msg=''
+# The reminder waits only while next_by is a horizon the session set (its own next_by or idle's).
+# The default a Stop writes does not hold it back, or a session that ends turns often is never reminded.
+if [ "$ev" != Stop ] && { [ "$nextby" -le "$now" ] || [ "$nextby" -eq $((lturn + minutes * 60)) ]; } && [ $((now - since)) -ge $((minutes * 60)) ] && [ $((now - reminded)) -ge 300 ]; then
+  if [ "$last" -gt 0 ]; then ago="the last one was $(((now - last) / 60)) minutes ago"
+  else ago="none since this session joined the crew $(((now - joined) / 60)) minutes ago"; fi
+  msg="Hourly check-in to $to is due ($ago). Send one line now: an info whose body starts '$prefix' (working, blocked, next)."
+  reminded=$now
+  changed=1
+fi
+
+if [ "$changed" = 1 ]; then
+  umask 077
+  mkdir -p "$dir" 2>/dev/null || exit 0
+  tmp=$dir/.$sid.$$
+  # Five fields once there is a heartbeat or a next_by to keep; else the three-field form.
+  if [ "$five" = 1 ] || [ "$lturn" -gt 0 ] || [ "$nextby" -gt 0 ]; then
+    printf '%s %s %s %s %s\n' "$joined" "$last" "$reminded" "$lturn" "$nextby" > "$tmp" 2>/dev/null && mv -f "$tmp" "$file" 2>/dev/null
+  else
+    printf '%s %s %s\n' "$joined" "$last" "$reminded" > "$tmp" 2>/dev/null && mv -f "$tmp" "$file" 2>/dev/null
+  fi
+  rm -f "$tmp" 2>/dev/null
+  # Stamps of sessions gone quiet for 7 days (10080 minutes) go.
+  find "$dir" -type f -mmin +10080 -exec rm -f {} + 2>/dev/null
+fi
+if [ -n "$msg" ]; then
+  jq -nc --arg m "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $m}}'
+fi
+exit 0

@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Stub messaging socket server for tests/crewkit-sockwrite.bats and tests/crewkit-bus-listen.bats.
+
+    python3 -I sock-server SOCKET LOGDIR [--reply LINE]... [--reply-raw LINE]... [--delay SECONDS] [--hold]
+                                         [--no-read] [--lines N]
+
+Listens on the unix socket SOCKET (stdlib only; any file already at that path is removed) and
+serves connections, each on its own thread. Everything it sees goes under LOGDIR:
+
+  ready       written once the socket is listening
+  conn.K      every byte received on the K-th connection (K counts from 1, in accept order); the
+              file exists from the accept, so an empty file is a client that sent nothing yet
+  eof.K       written when the client's write side was shut down (the K-th connection)
+
+Behaviour of a connection:
+  default     read until the client shuts down its write side (or 5 s pass), then close with no
+              frames at all (what a delivered notice looks like: the server closes, silently)
+  --reply L   after reading, wait --delay seconds (default 0), then send each L as one line
+              (repeatable), then close
+  --reply-raw L  like --reply, but L is sent as it is, with no newline added (a last frame the
+              server never terminates; the close that follows ends it)
+  --hold      after reading and replying, keep the connection open (no close) until the file
+              LOGDIR/release exists or 10 s pass: a session that never answers
+  --no-read   accept, and never read (the client's writes back up); close after 10 s
+  --lines N   stop reading after N complete lines instead of waiting for the end of the stream
+
+The server runs until it is killed. It never looks at the token: tests read conn.K.
+"""
+import os
+import socket
+import sys
+import threading
+import time
+
+
+RAW = set()  # replies given with --reply-raw: sent with no newline
+
+
+def usage():
+    sys.stderr.write(__doc__)
+    sys.exit(2)
+
+
+def serve_one(conn, k, logdir, replies, delay, hold, no_read, nlines):
+    path = os.path.join(logdir, "conn.%d" % k)
+    open(path, "wb").close()
+    try:
+        if no_read:
+            time.sleep(10)
+            return
+        conn.settimeout(5)
+        got = b""
+        while True:
+            if nlines and got.count(b"\n") >= nlines:
+                break
+            try:
+                chunk = conn.recv(65536)
+            except socket.timeout:
+                break
+            if not chunk:
+                open(os.path.join(logdir, "eof.%d" % k), "w").close()
+                break
+            got += chunk
+            with open(path, "ab") as f:
+                f.write(chunk)
+        if delay:
+            time.sleep(delay)
+        for line in replies:
+            try:
+                # a reply given with --reply-raw goes out verbatim, no newline added
+                conn.sendall(line.encode() if line in RAW else line.encode() + b"\n")
+            except OSError:
+                break
+        if hold:
+            release = os.path.join(logdir, "release")
+            end = time.time() + 10
+            while time.time() < end and not os.path.exists(release):
+                time.sleep(0.05)
+    finally:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def main(argv):
+    if len(argv) < 2:
+        usage()
+    sock_path, logdir = argv[0], argv[1]
+    replies, delay, hold, no_read, nlines = [], 0.0, False, False, 0
+    i = 2
+    while i < len(argv):
+        a = argv[i]
+        if a == "--reply" and i + 1 < len(argv):
+            replies.append(argv[i + 1])
+            i += 2
+        elif a == "--reply-raw" and i + 1 < len(argv):
+            replies.append(argv[i + 1])
+            RAW.add(argv[i + 1])
+            i += 2
+        elif a == "--delay" and i + 1 < len(argv):
+            delay = float(argv[i + 1])
+            i += 2
+        elif a == "--lines" and i + 1 < len(argv):
+            nlines = int(argv[i + 1])
+            i += 2
+        elif a == "--hold":
+            hold = True
+            i += 1
+        elif a == "--no-read":
+            no_read = True
+            i += 1
+        else:
+            usage()
+    os.makedirs(logdir, exist_ok=True)
+    try:
+        os.unlink(sock_path)
+    except FileNotFoundError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(16)
+    with open(os.path.join(logdir, "ready"), "w") as f:
+        f.write("ready\n")
+    k = 0
+    while True:
+        conn, _ = srv.accept()
+        k += 1
+        threading.Thread(
+            target=serve_one,
+            args=(conn, k, logdir, replies, delay, hold, no_read, nlines),
+            daemon=True,
+        ).start()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

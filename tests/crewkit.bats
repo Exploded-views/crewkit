@@ -248,6 +248,78 @@ EOS
   [[ $stderr == *"bash 4.4"* ]]
 }
 
+# ---- ck_setup keeps the state folder private ----------------------------------------------------
+# A suite that writes under ${XDG_STATE_HOME:-$HOME/.local/state} must not reach the user's real one
+# on a host that exports XDG_STATE_HOME.
+
+@test "ck_setup points XDG_STATE_HOME at a folder under the test's own temp folder" {
+  local sentinel got inner=$BATS_TEST_TMPDIR/again
+  sentinel=$(mktemp -d "$BATS_FILE_TMPDIR/sentinel.XXXXXX")
+  mkdir -p "$inner"
+  # a second ck_setup of its own: a fresh temp folder, so it does not meet the tree setup() made
+  got=$(BATS_TEST_TMPDIR=$inner XDG_STATE_HOME=$sentinel; export XDG_STATE_HOME; ck_setup; printf '%s' "${XDG_STATE_HOME-}")
+  [[ $got == /* ]]
+  [[ $got == "$inner"/* ]]
+  [ "$got" != "$sentinel" ]
+}
+
+# One stamp-writing test of each wake suite, run alone in a nested bats with XDG_STATE_HOME naming
+# an empty folder: the folder must stay empty. Both tests write their check-in stamp through
+# stamp5 / stamp_due_at, which build the folder from XDG_STATE_HOME.
+# nested_wake_test NAME FILE STATE: run the one test NAME of tests/FILE with XDG_STATE_HOME=STATE; the
+# nested run's output is in $output, its status in $status. The bats entry point is $BATS_ROOT/bin/bats
+# (inside a test, PATH starts with bats' internal libexec folder, where `bats` is not the entry point),
+# and the nested PATH is the outer one without any entry equal to $BATS_LIBEXEC.
+nested_wake_test() {
+  local bats_bin=${BATS_ROOT:-}/bin/bats p npath= rest=$PATH:
+  [ -x "$bats_bin" ] || { echo "no bats entry point at '$bats_bin' (BATS_ROOT='${BATS_ROOT:-}')"; return 1; }
+  while [[ -n $rest ]]; do
+    p=${rest%%:*}
+    rest=${rest#*:}
+    [[ -n ${BATS_LIBEXEC:-} && $p == "$BATS_LIBEXEC" ]] && continue
+    npath=${npath:+$npath:}$p
+  done
+  mkdir -p "$BATS_TEST_TMPDIR/nested-tmp"
+  run env -i PATH="$npath" HOME="$BATS_TEST_TMPDIR/nested-home" TMPDIR="$BATS_TEST_TMPDIR/nested-tmp" \
+    XDG_STATE_HOME="$3" "$bats_bin" --filter "^$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g')\$" "$REPO/tests/$2"
+  # a nested run that passed is not enough: the filter must have matched exactly one test and run it
+  # (a renamed target matches none: bats prints 1..0 and exits 0)
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  local plan='' ok=0 skipped=0 line
+  while IFS= read -r line; do
+    [[ $line == '1..1' ]] && plan=1
+    [[ $line == 'ok 1 '* ]] && ok=1
+    [[ $line == *'# skip'* ]] && skipped=1
+  done <<< "$output"
+  { [ -n "$plan" ] && [ "$ok" -eq 1 ] && [ "$skipped" -eq 0 ]; } || { echo "nested run did not run exactly the one test: $output"; return 1; }
+}
+
+# Depends on the test named "stall: next_by passed and the pane idle: one 'checkin due:' line is typed
+# into that pane, with no bus text" in crewkit-wake.bats (it writes its stamp through stamp5). Renaming
+# it makes nested_wake_test fail, not pass: update the name below too.
+@test "the stall wake suite writes no check-in stamp into the XDG_STATE_HOME of its caller" {
+  local sentinel
+  sentinel=$(mktemp -d "$BATS_FILE_TMPDIR/sentinel.XXXXXX")
+  nested_wake_test "stall: next_by passed and the pane idle: one 'checkin due:' line is typed into that pane, with no bus text" crewkit-wake.bats "$sentinel"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  run find "$sentinel" -type f
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+# Depends on the test named "an open socket offer counts as the nudge: no check-in prompt is typed while
+# a batch is offered or taken" in crewkit-wake-socket.bats (it writes its stamp through stamp_due_at).
+# Renaming it makes nested_wake_test fail, not pass: update the name below too.
+@test "the socket wake suite writes no check-in stamp into the XDG_STATE_HOME of its caller" {
+  local sentinel
+  sentinel=$(mktemp -d "$BATS_FILE_TMPDIR/sentinel.XXXXXX")
+  nested_wake_test "an open socket offer counts as the nudge: no check-in prompt is typed while a batch is offered or taken" crewkit-wake-socket.bats "$sentinel"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  run find "$sentinel" -type f
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 # ---- common.sh ---------------------------------------------------------------------------------
 
 @test "ck_bash_ok 3 2 exits 78 naming bash 4.4; 4 4 and 5 0 pass" {
@@ -582,36 +654,66 @@ EOS
   [ -d "$s/locks/d.lock" ] && [ ! -L "$s/locks/d.lock" ]
 }
 
-# race_rounds N ROUNDS: N background workers take the lock x per round, log "in"/"out" around a
-# critical section, and either unlock or crash holding it (so the next round starts on a dead
-# holder's lock). Fails if a round shows two holders at once, or a worker never got the lock.
+# race_evidence ROUND LABEL: what a failed round needs to be read afterwards: pid_max if the host has one, the kernel, the locks directory
+# (link targets included), the race log and every worker's own trace.
+race_evidence() {
+  local f
+  echo "== $2"
+  echo "pid_max: $(cat /proc/sys/kernel/pid_max 2>/dev/null || echo none)"
+  echo "uname: $(uname -sr)"
+  echo "== ls -l locks/"
+  ls -l "$BATS_TEST_TMPDIR/state/locks" 2>&1 || true
+  echo "== race log, round $1"
+  cat "$BATS_TEST_TMPDIR/race.log"
+  for f in "$BATS_TEST_TMPDIR"/trace."$1".*; do
+    [[ -e $f ]] || continue
+    echo "== trace $f"
+    cat "$f"
+  done
+}
+
+# race_rounds N ROUNDS: N background workers take the lock x per round, log "in PID"/"out PID"
+# around a critical section, and either unlock or crash holding it (so the next round starts on a
+# dead holder's lock). Each worker writes its own xtrace to trace.ROUND.INDEX, with $BASHPID and the
+# time in every line. Fails if a round shows two holders at once, or a worker never got the lock.
+# Rounds 3 and 6 unlock and every other round crashes, so rounds 2, 3, 5 and 6 start on a dead
+# holder's lock, left by the round before; rounds 1 and 4 start clean.
 race_rounds() {
-  local log="$BATS_TEST_TMPDIR/race.log" round n=$1 i mode
+  local log="$BATS_TEST_TMPDIR/race.log" round n=$1 i mode rc
   cat > "$BATS_TEST_TMPDIR/worker.sh" <<'EOS'
+# worker.sh TREE LOG MODE TRACE
 source "$1/lib/settings.sh"
 source "$1/libexec/ck/common.sh"
+exec 8> "$4"
+BASH_XTRACEFD=8
+PS4='+ $BASHPID ${EPOCHREALTIME:-$SECONDS} '
+set -x
 ck_lock x || exit 1
 echo "in $$" >> "$2"
 sleep 0.05
 echo "out $$" >> "$2"
-# "crash" leaves the lock behind for the next one to take over
+# "crash" leaves the lock for the kernel to drop when the process ends
 [[ $3 == crash ]] || ck_unlock x
+exit 0
 EOS
   for ((round = 1; round <= $2; round++)); do
     : > "$log"
-    # Rounds 1, 2, 4 and 5: every holder crashes; rounds 3 and 6 unlock. So rounds 2, 3, 5 and 6
-    # start on a dead holder's lock, left by the round before; rounds 1 and 4 start clean.
     mode=clean
     ((round % 3 == 0)) || mode=crash
     pids=()
     for ((i = 0; i < n; i++)); do
-      bash "$BATS_TEST_TMPDIR/worker.sh" "$TREE" "$log" "$mode" &
+      bash "$BATS_TEST_TMPDIR/worker.sh" "$TREE" "$log" "$mode" "$BATS_TEST_TMPDIR/trace.$round.$i" &
       pids+=($!)
     done
-    wait "${pids[@]}"
-    [ "$(grep -c '^in ' "$log")" -eq "$n" ] || { echo "round $round ($mode): not every worker got the lock"; cat "$log"; return 1; }
+    for ((i = 0; i < n; i++)); do
+      rc=0
+      wait "${pids[i]}" || rc=$?
+      [ "$rc" -eq 0 ] || { race_evidence "$round" "round $round ($mode): a worker ended in $rc"; return 1; }
+    done
+    [ "$(grep -c '^in ' "$log")" -eq "$n" ] \
+      || { race_evidence "$round" "round $round ($mode): not every worker got the lock"; return 1; }
     awk '/^in /{ if (held) bad = 1; held = 1 } /^out /{ held = 0 } END { exit bad }' "$log" \
-      || { echo "round $round ($mode): two holders at once"; cat "$log"; return 1; }
+      || { race_evidence "$round" "round $round ($mode): two holders at once"; return 1; }
   done
 }
 
@@ -658,6 +760,24 @@ EOS
   [[ $output == *"cannot read the lock_wait_seconds setting"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/state/locks/x.flock" ]
   [ ! -e "$HOME/.local/state/crewkit" ]
+}
+
+@test "ck_stat_start finds field 22 whatever the command name holds" {
+  ck_lib
+  local rest='S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 424242 20 21 22 23 24'
+  run ck_stat_start "1234 (a) (b c) $rest"
+  [ "$status" -eq 0 ]
+  [ "$output" = 424242 ]
+  run ck_stat_start $'1234 (a\nb) '"$rest"
+  [ "$status" -eq 0 ]
+  [ "$output" = 424242 ]
+  run ck_stat_start $'1234 (cat) '"$rest"$'\n'
+  [ "$status" -eq 0 ]
+  [ "$output" = 424242 ]
+  # Truncated: 19 fields after the last ")" instead of 20 or more.
+  run ck_stat_start '1234 (a) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18'
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
 }
 
 @test "ck_lock refuses a directory at the lock file path and creates nothing inside it" {
@@ -798,4 +918,24 @@ le=x'; do
   CK_BASH_VERSION=3.2 run bash -c 'source "$1/lib/settings.sh"; source "$1/libexec/ck/common.sh"; echo defined' _ "$TREE"
   [ "$status" -eq 78 ]
   none -q defined <<<"$output"
+}
+
+@test "ck_excl: the first caller wins, the second loses, and a directory or a file in the way is refused" {
+  source "$BATS_TEST_DIRNAME/../lib/lock.sh"
+  local p=$BATS_TEST_TMPDIR/e
+  ck_excl "$p"
+  [ -f "$p" ]
+  run ck_excl "$p"
+  [ "$status" -eq 1 ]
+  rm -f "$p"
+  mkdir "$p"
+  run ck_excl "$p"
+  [ "$status" -eq 1 ]
+}
+
+@test "ck_excl: a symlink at the path is refused, even one to a file that opens without O_EXCL" {
+  source "$BATS_TEST_DIRNAME/../lib/lock.sh"
+  ln -s /dev/null "$BATS_TEST_TMPDIR/l"
+  run ck_excl "$BATS_TEST_TMPDIR/l"
+  [ "$status" -eq 1 ]
 }

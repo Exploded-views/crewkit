@@ -1,0 +1,15 @@
+{
+  "target": "lib/settings.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-fileroute.bats"
+  ],
+  "mutants": [
+    {
+      "name": "fileroute.* not user-only (a project or the environment could add a relay)",
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* hands.* tokens.*'"
+    }
+  ]
+}

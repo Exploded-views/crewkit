@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# TEST FIXTURE, not the push gate. A stand-in for crewkit-gate's real push-gate.sh until that
-# lands on main; Task 9 extends it. It follows the real interface exactly (the contract is
-# docs/push-gate.md#doctor-output on crewkit-gate's branch) and changes nothing on the machine.
+# TEST FIXTURE, not the push gate. A stand-in for the real push-gate.sh:
+# it follows the real interface exactly (the contract is
+# docs/push-gate.md#doctor-output) and changes nothing on the machine.
 #
 #   push-gate.sh install [--yes]    a dry run (exit 0, one line) without --yes; with it, exit 0
 #                                   and one line, or 78 when PG_DENYLIST_MISSING=1

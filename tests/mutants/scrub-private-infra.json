@@ -3,7 +3,8 @@
   "suite": [
     "bats",
     "--abort",
-    "tests/scrub-private-infra.bats"
+    "tests/scrub-private-infra.bats",
+    "tests/scrub-export-views.bats"
   ],
   "mutants": [
     {
@@ -59,7 +60,7 @@
     {
       "name": "the push URLs are not checked",
       "old": "    push_urls=$(git remote get-url --push --all -- \"$r\") || refuse_infra\n",
-      "new": "    push_urls=\"\"\n"
+      "new": "    push_urls=$fetch_urls\n"
     },
     {
       "name": "the tag separator may be empty",
@@ -200,6 +201,61 @@
       "name": "a keyword with nothing before it is no tag",
       "old": "class_trigger_re=$'#([ \\t]|[^ -~])*[cC][lL][aA][sS][sS]([ \\t]|[^ -~])*='",
       "new": "class_trigger_re=$'(^|[ \\t]|[^ -~])#([ \\t]|[^ -~])*[cC][lL][aA][sS][sS]([ \\t]|[^ -~])*='"
+    },
+    {
+      "name": "the export views are not checked",
+      "old": "  load_view_counts \"$tmp/paths\" \"${files[@]}\"\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "the export views keep the crew-host lines under --private-infra",
+      "old": "  if (( private_infra )) && [[ $mode == --denylist-views ]]; then args+=(--private-infra); fi\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "the export views skip the listed files",
+      "old": "load_view_counts \"$tmp/paths\" \"${files[@]}\"",
+      "new": "load_view_counts \"$tmp/paths\""
+    },
+    {
+      "name": "a missing export.py is accepted",
+      "old": "[[ -r $denylist && ! -f $script_dir/export.py ]]; then",
+      "new": "false; then"
+    },
+    {
+      "name": "a file's view count is ignored (grep's count only)",
+      "old": "    if (( v > n )); then n=$v; fi\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "an out-of-range or repeated index from the helper is accepted",
+      "old": "    if (( i >= n )) || [[ $seen == *\" $i \"* ]]; then\n",
+      "new": "    if false; then\n"
+    },
+    {
+      "name": "a failed views call is ignored",
+      "old": "    || { echo \"scrub: the denylist search failed; nothing was checked\"; exit 1; }\n  [[ -z $out ]] && return 0\n",
+      "new": "    || true\n  [[ -z $out ]] && return 0\n"
+    },
+    {
+      "name": "the shape of a views line is not checked",
+      "old": "    if [[ ! $line =~ $views_line_re ]]; then\n",
+      "new": "    if false; then\n"
+    },
+    {
+      "name": "a repeated index from the helper is accepted",
+      "old": "|| [[ $seen == *\" $i \"* ]]; then\n",
+      "new": "; then\n"
+    },
+    {
+      "name": "label_for does not hide a name that matches only in a view",
+      "old": "  if (( ! secrets_only )) && [[ -r $denylist && -n ${name_hits[\"$1\"]:-} ]]; then\n",
+      "new": "  if false; then\n"
+    },
+    {
+      "name": "--private-infra skips the export views for every pattern",
+      "old": "  run_views --denylist-views \"$@\"\n",
+      "new": "  if (( ! private_infra )); then run_views --denylist-views \"$@\"; fi\n"
     }
   ]
 }

@@ -1,0 +1,315 @@
+{
+  "target": "libexec/ck/staterow.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-staterow.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a key with a leading dot is printed",
+      "old": "CK_SR_KEY_RE='^[A-Za-z0-9][A-Za-z0-9._#:@-]{0,79}$'",
+      "new": "CK_SR_KEY_RE='^[A-Za-z0-9.][A-Za-z0-9._#:@-]{0,79}$'"
+    },
+    {
+      "name": "an 81-character key is printed",
+      "old": "CK_SR_KEY_RE='^[A-Za-z0-9][A-Za-z0-9._#:@-]{0,79}$'",
+      "new": "CK_SR_KEY_RE='^[A-Za-z0-9][A-Za-z0-9._#:@-]{0,80}$'"
+    },
+    {
+      "name": "any key is printed",
+      "old": "  if [[ ${1-} =~ $CK_SR_KEY_RE ]]; then SR_KO=$1; else SR_KO=-; fi",
+      "new": "  SR_KO=${1-}"
+    },
+    {
+      "name": "a human name may start with a digit",
+      "old": "CK_SR_HUMAN_RE='^[A-Za-z][A-Za-z0-9-]{0,39}$'",
+      "new": "CK_SR_HUMAN_RE='^[A-Za-z0-9][A-Za-z0-9-]{0,39}$'"
+    },
+    {
+      "name": "a cadence may be any every- text",
+      "old": "CK_SR_CAD_RE='^(daily|every-[A-Za-z0-9_]+)$'",
+      "new": "CK_SR_CAD_RE='^(daily|every-.+)$'"
+    },
+    {
+      "name": "a blocker may be blocked-X",
+      "old": "CK_SR_BLK_RE='^(blocked-on|parked)-[A-Za-z0-9._-]+$'",
+      "new": "CK_SR_BLK_RE='^(blocked(-on)?|parked)-[A-Za-z0-9._-]+$'"
+    },
+    {
+      "name": "waits runs with no human",
+      "old": "    if (($1)); then ck_sr_die 78",
+      "new": "    if false; then ck_sr_die 78"
+    },
+    {
+      "name": "a bad human is taken",
+      "old": "  [[ $v =~ $CK_SR_HUMAN_RE ]] || ck_sr_die 78",
+      "new": "  true || ck_sr_die 78"
+    },
+    {
+      "name": "the default wait is 47 hours",
+      "old": "if [[ -z $v ]]; then SR_WAIT=48; return 0; fi",
+      "new": "if [[ -z $v ]]; then SR_WAIT=47; return 0; fi"
+    },
+    {
+      "name": "a wait of 721 hours is taken",
+      "old": "((10#$v >= 1 && 10#$v <= 720))",
+      "new": "((10#$v >= 1 && 10#$v <= 721))"
+    },
+    {
+      "name": "a wait of 0 hours is taken",
+      "old": "((10#$v >= 1 && 10#$v <= 720))",
+      "new": "((10#$v >= 0 && 10#$v <= 720))"
+    },
+    {
+      "name": "month 13 is a date",
+      "old": "m < 1 || m > 12 ||",
+      "new": "m < 1 || m > 13 ||"
+    },
+    {
+      "name": "hour 24 is a time",
+      "old": "|| h > 23 ||",
+      "new": "|| h > 24 ||"
+    },
+    {
+      "name": "February 29 is taken in a common year",
+      "old": "then dim=29; else dim=28; fi",
+      "new": "then dim=29; else dim=29; fi"
+    },
+    {
+      "name": "the day is not checked against its month",
+      "old": "  if ((d > dim)); then return 1; fi",
+      "new": "  :"
+    },
+    {
+      "name": "a date-only ETA is at the start of the day",
+      "old": "then eta=${eta}T23:59Z; fi",
+      "new": "then eta=${eta}T00:00Z; fi"
+    },
+    {
+      "name": "the human's status signal is ignored",
+      "old": "|| $SR_ST =~ $re ]]",
+      "new": "]]"
+    },
+    {
+      "name": "the owner match is case-sensitive",
+      "old": "[[ ${SR_OWNER,,} == \"$SR_HL\"",
+      "new": "[[ $SR_OWNER == \"$SR_HL\""
+    },
+    {
+      "name": "no next-text exemption",
+      "old": "  [[ $SR_NEXT =~ $re ]]\n",
+      "new": "  false\n"
+    },
+    {
+      "name": "the next-text verbs lose re-runs",
+      "old": "' (re-?runs?|runs?|types|says|decides|stores)",
+      "new": "' (runs?|types|says|decides|stores)"
+    },
+    {
+      "name": "no exemption at all",
+      "old": "  if ck_sr_exempt; then return 0; fi\n",
+      "new": ""
+    },
+    {
+      "name": "the no-owner rule is gone",
+      "old": "      ck_sr_flag 'no owner' owner-required\n      return 1",
+      "new": "      :"
+    },
+    {
+      "name": "None is an owner",
+      "old": "    - | [Nn][Oo][Nn][Ee] | '')",
+      "new": "    - | none | '')"
+    },
+    {
+      "name": "a cadence needs no running or watching",
+      "old": "if [[ $eta =~ $CK_SR_CAD_RE && ($st == running || $st == watching) ]]",
+      "new": "if [[ $eta =~ $CK_SR_CAD_RE ]]"
+    },
+    {
+      "name": "a parked row needs no ETA",
+      "old": "      if [[ -n $SR_ETA ]]; then return 0; fi\n      ck_sr_flag 'parked with no ETA' parked-needs-eta",
+      "new": "      return 0\n      ck_sr_flag 'parked with no ETA' parked-needs-eta"
+    },
+    {
+      "name": "watching is not a parked word",
+      "old": "    parked | paused | watching)",
+      "new": "    parked | paused)"
+    },
+    {
+      "name": "a blocked row passes with no blocker",
+      "old": "    if [[ $eta =~ $CK_SR_BLK_RE ]]; then return 0; fi",
+      "new": "    return 0"
+    },
+    {
+      "name": "approved passes with no ETA",
+      "old": "        ck_sr_flag \"$st with no ETA\" done-needs-eta\n        return 1",
+      "new": "        return 0"
+    },
+    {
+      "name": "approved passes with a past ETA",
+      "old": "      if ((SR_ETA_T < SR_NOW)); then\n        ck_sr_flag \"$st with a past ETA $SR_ETA\" done-needs-eta",
+      "new": "      if false; then\n        ck_sr_flag \"$st with a past ETA $SR_ETA\" done-needs-eta"
+    },
+    {
+      "name": "green is a done word",
+      "old": "    landed | done | published | released) return 0 ;;",
+      "new": "    landed | done | published | released | green) return 0 ;;"
+    },
+    {
+      "name": "a row with no ETA passes",
+      "old": "    ck_sr_flag 'no ETA' eta-required\n    return 1",
+      "new": "    return 0"
+    },
+    {
+      "name": "an ETA equal to now is past",
+      "old": "  if ((SR_ETA_T < SR_NOW)); then\n    ck_sr_flag \"ETA $SR_ETA is past\" eta-not-past",
+      "new": "  if ((SR_ETA_T <= SR_NOW)); then\n    ck_sr_flag \"ETA $SR_ETA is past\" eta-not-past"
+    },
+    {
+      "name": "a later row of the same key is checked",
+      "old": "    if [[ $seen == *$'\\n'\"$SR_KEY\"$'\\n'* ]]; then continue; fi\n    seen+=$SR_KEY$'\\n'\n    checked=",
+      "new": "    checked="
+    },
+    {
+      "name": "check --file exits 0 with refusals",
+      "old": "  if ((refused > 0)); then return 65; fi",
+      "new": "  :"
+    },
+    {
+      "name": "the owner-waits slot needs no -on- form",
+      "old": "re='^(blocked|parked)(-on)?-'\"$SR_HL\"'(-.*)?$'",
+      "new": "re='^(blocked|parked)-'\"$SR_HL\"'(-.*)?$'"
+    },
+    {
+      "name": "the owner-waits slot takes a longer name",
+      "old": "re='^(blocked|parked)(-on)?-'\"$SR_HL\"'(-.*)?$'",
+      "new": "re='^(blocked|parked)(-on)?-'\"$SR_HL\"'.*$'"
+    },
+    {
+      "name": "the owner-waits slot is not anchored at the start",
+      "old": "re='^(blocked|parked)(-on)?-'\"$SR_HL\"'(-.*)?$'",
+      "new": "re='(blocked|parked)(-on)?-'\"$SR_HL\"'(-.*)?$'"
+    },
+    {
+      "name": "the slot is case-sensitive",
+      "old": "local LC_ALL=C re eta=${SR_ETARAW,,}",
+      "new": "local LC_ALL=C re eta=$SR_ETARAW"
+    },
+    {
+      "name": "a kept stamp is replaced by now",
+      "old": "      if ck_sr_fs_get \"$SR_FS_OLD\" \"${WK[i]}\"; then",
+      "new": "      if false; then"
+    },
+    {
+      "name": "the stamp beats the ETA",
+      "old": "    if [[ -n ${WE[i]} ]]; then\n      t=${WE[i]}\n    elif",
+      "new": "    if false; then\n      t=${WE[i]}\n    elif"
+    },
+    {
+      "name": "exactly the wait is listed",
+      "old": "    if ((h > SR_WAIT)); then",
+      "new": "    if ((h >= SR_WAIT)); then"
+    },
+    {
+      "name": "newest first",
+      "old": "while ((j > 0 && LH[j - 1] < h)); do",
+      "new": "while ((j > 0 && LH[j - 1] > h)); do"
+    },
+    {
+      "name": "ties are not stable",
+      "old": "while ((j > 0 && LH[j - 1] < h)); do",
+      "new": "while ((j > 0 && LH[j - 1] <= h)); do"
+    },
+    {
+      "name": "days are rounded up",
+      "old": "$((LH[i] / 24))d",
+      "new": "$(((LH[i] + 23) / 24))d"
+    },
+    {
+      "name": "a missing state file is read as empty",
+      "old": "  [[ -f $p ]] || ck_sr_die 65 \"cannot read the state file\"",
+      "new": "  [[ -f $p ]] || { SR_DATA=''; return 0; }"
+    },
+    {
+      "name": "a state file with a NUL byte is read",
+      "old": "  if ((n1 != n2)); then ck_sr_die 65 \"cannot read the state file\"; fi",
+      "new": "  :"
+    },
+    {
+      "name": "a first-seen path that is not a regular file is written over",
+      "old": "  if [[ -L $SR_FSF || (-e $SR_FSF && ! -f $SR_FSF) ]]; then ck_sr_die 1 \"cannot write the first-seen file\"; fi",
+      "new": "  :"
+    },
+    {
+      "name": "a file with no final newline passes",
+      "old": "  if [[ -n $SR_DATA && $SR_DATA != *$'\\n' ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a glued row passes",
+      "old": "    if [[ $rest =~ $CK_SR_GLUE_RE ]]; then",
+      "new": "    if false; then"
+    },
+    {
+      "name": "a space is needed before the second row id",
+      "old": "CK_SR_GLUE_RE='([A-Za-z0-9][A-Za-z0-9._#-]*:[A-Za-z0-9._#-]+@[A-Za-z0-9-]+) [^ ]+ '",
+      "new": "CK_SR_GLUE_RE=' ([A-Za-z0-9][A-Za-z0-9._#-]*:[A-Za-z0-9._#-]+@[A-Za-z0-9-]+) [^ ]+ '"
+    },
+    {
+      "name": "# is not allowed in the row id",
+      "old": "CK_SR_GLUE_RE='([A-Za-z0-9][A-Za-z0-9._#-]*:[A-Za-z0-9._#-]+@[A-Za-z0-9-]+) [^ ]+ '",
+      "new": "CK_SR_GLUE_RE='([A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9._-]+@[A-Za-z0-9-]+) [^ ]+ '"
+    },
+    {
+      "name": "a glued line with a repeated key is not checked",
+      "old": "    if [[ $rest =~ $CK_SR_GLUE_RE ]]; then",
+      "new": "    if [[ $seen != *$'\\n'\"$SR_KEY\"$'\\n'* ]] && [[ $rest =~ $CK_SR_GLUE_RE ]]; then"
+    },
+    {
+      "name": "an unsafe first key is printed in a glue line",
+      "old": "      k1=$SR_KO",
+      "new": "      k1=$SR_KEY"
+    },
+    {
+      "name": "the status name may follow an underscore",
+      "old": "'(^|[^A-Za-z0-9_])'\"$SR_HL\"'($|[^A-Za-z0-9_])'",
+      "new": "'(^|[^A-Za-z0-9])'\"$SR_HL\"'($|[^A-Za-z0-9_])'"
+    },
+    {
+      "name": "the status name may precede an underscore",
+      "old": "'(^|[^A-Za-z0-9_])'\"$SR_HL\"'($|[^A-Za-z0-9_])'",
+      "new": "'(^|[^A-Za-z0-9_])'\"$SR_HL\"'($|[^A-Za-z0-9])'"
+    },
+    {
+      "name": "a digit next to the status name counts as a boundary",
+      "old": "'(^|[^A-Za-z0-9_])'\"$SR_HL\"'($|[^A-Za-z0-9_])'",
+      "new": "'(^|[^A-Za-z_])'\"$SR_HL\"'($|[^A-Za-z_])'"
+    },
+    {
+      "name": "the status name matches inside a longer word",
+      "old": "$SR_ST =~ $re ]]; then return 0; fi",
+      "new": "$SR_ST == *\"$SR_HL\"* ]]; then return 0; fi"
+    },
+    {
+      "name": "the status name may follow a letter",
+      "old": "'(^|[^A-Za-z0-9_])'\"$SR_HL\"'($|[^A-Za-z0-9_])'",
+      "new": "'(^|[^A-Za-z0-9_]|[a-z])'\"$SR_HL\"'($|[^A-Za-z0-9_])'"
+    },
+    {
+      "name": "the status name may precede a letter",
+      "old": "'(^|[^A-Za-z0-9_])'\"$SR_HL\"'($|[^A-Za-z0-9_])'",
+      "new": "'(^|[^A-Za-z0-9_])'\"$SR_HL\"'($|[^A-Za-z0-9_]|[a-z])'"
+    },
+    {
+      "name": "the state file path is printed when it is not a regular file",
+      "old": "  [[ -f $p ]] || ck_sr_die 65 \"cannot read the state file\"",
+      "new": "  [[ -f $p ]] || ck_sr_die 65 \"cannot read $p\""
+    },
+    {
+      "name": "bash names the path when the size read cannot open the file",
+      "old": "  n1=$(wc -c 2>/dev/null <\"$p\")",
+      "new": "  n1=$(wc -c <\"$p\" 2>/dev/null)"
+    }
+  ]
+}

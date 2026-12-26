@@ -1,4 +1,4 @@
-# tools/mutate.py (issue 88): two mutants of tests/mutants/mutate.json that survived the Linux gate, and the tests that kill them now.
+# tools/mutate.py: two mutants of tests/mutants/mutate.json that survived the Linux gate, and the tests that kill them now.
 
 Gate run, mutate.json in the Linux container under load:
   SURVIVED     flush removed

@@ -63,8 +63,8 @@
     },
     {
       "name": "a denylisted path is printed",
-      "old": "    printf '(a tracked file whose path matches the denylist)'",
-      "new": "    printf '%s' \"$1\""
+      "old": "    printf '(a tracked file whose path matches the denylist)'\n  else",
+      "new": "    printf '%s' \"$1\"\n  else"
     },
     {
       "name": "Cargo.lock exemption: any file",

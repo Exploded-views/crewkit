@@ -1,0 +1,345 @@
+{
+  "target": "libexec/ck/nodestack.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-node-stack.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the digest regex accepts a tag in place of a digest [pins: a tag in place of a digest is 65, naming the line]",
+      "old": "*@sha256:[0-9a-f]{64}$'",
+      "new": "*(@sha256:[0-9a-f]{64}|:[a-z0-9._-]+)$'"
+    },
+    {
+      "name": "the digest regex accepts a short hash [pins: a short hash and a long hash are 65]",
+      "old": "[0-9a-f]{64}$'",
+      "new": "[0-9a-f]{40,64}$'"
+    },
+    {
+      "name": "the digest regex accepts an uppercase hash [pins: an uppercase hash is 65, and check does not print it]",
+      "old": "@sha256:[0-9a-f]{64}$'",
+      "new": "@sha256:[0-9a-fA-F]{64}$'"
+    },
+    {
+      "name": "UNPINNED is accepted with trailing text such as a space [pins: a value with trailing space is 65, naming the line]",
+      "old": "[[ $val != UNPINNED && !",
+      "new": "[[ $val != UNPINNED* && !"
+    },
+    {
+      "name": "UNPINNED is accepted in lower case [pins: a bare name, an empty value and a lowercase unpinned are 65]",
+      "old": "[[ $val != UNPINNED && !",
+      "new": "[[ $val != [Uu][Nn][Pp][Ii][Nn][Nn][Ee][Dd] && !"
+    },
+    {
+      "name": "a duplicate key is allowed [pins: a duplicate key is 65, naming the key]",
+      "old": "if [[ $seen == *\" $key \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "an unknown key is allowed [pins: an unknown key is 65, naming the key and the line]",
+      "old": "*)\n        CK_NS_ERR=\"line $n: unknown key ${key:0:40}\"\n        return 65\n        ;;",
+      "new": "*) ;;"
+    },
+    {
+      "name": "a missing key is allowed [pins: a missing key is 65, naming the key; an empty pins file is 65 (both keys are missing)]",
+      "old": "if [[ -n $missing ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "an UNPINNED tailnet image is not recorded (render succeeds and check says ok) [render: only the tailnet image UNPINNED is 78 and names only that key; check: only the tailnet image UNPINNED names (tailnet)...]",
+      "old": "CK_NS_UNPINNED=tailnet CK_NS_UNPINNED_KEYS=NODE_STACK_TAILNET_IMAGE",
+      "new": ":"
+    },
+    {
+      "name": "the UNPINNED message names the crew key for the tailnet image [render: only the tailnet image UNPINNED is 78 and names only that key]",
+      "old": "CK_NS_UNPINNED=tailnet CK_NS_UNPINNED_KEYS=NODE_STACK_TAILNET_IMAGE",
+      "new": "CK_NS_UNPINNED=tailnet CK_NS_UNPINNED_KEYS=NODE_STACK_CREW_IMAGE"
+    },
+    {
+      "name": "the UNPINNED message names both keys when only the crew image is UNPINNED [render: only the crew image UNPINNED is 78 and names only that key]",
+      "old": "CK_NS_UNPINNED_KEYS+=\"${CK_NS_UNPINNED_KEYS:+, }NODE_STACK_CREW_IMAGE\"",
+      "new": "CK_NS_UNPINNED_KEYS=\"NODE_STACK_TAILNET_IMAGE, NODE_STACK_CREW_IMAGE\""
+    },
+    {
+      "name": "the check line says ok for a partly unpinned file [check: only the tailnet image UNPINNED names (tailnet)...; check: never prints ok for an UNPINNED image]",
+      "old": "if [[ -n $CK_NS_UNPINNED ]]; then",
+      "new": "if [[ $CK_NS_UNPINNED == 'tailnet, crew' ]]; then"
+    },
+    {
+      "name": "the ok line prints a digest value [check: both images pinned is one ok line, exit 0, and never a digest]",
+      "old": "printf 'ok node-stack: pinned (2 images)\\n'",
+      "new": "printf 'ok node-stack: pinned (2 images) %s\\n' \"$CK_NS_TAILNET\""
+    },
+    {
+      "name": "the bad-value error prints the value, a digest too [pins: an uppercase hash is 65, and check does not print it]",
+      "old": "(no tag, no spaces) or UNPINNED\"",
+      "new": "(no tag, no spaces) or UNPINNED ($val)\""
+    },
+    {
+      "name": "privileged is dropped from the option scan [template: privileged is 65, naming it]",
+      "old": "(privileged|devices|cap_add|env_file|ports)",
+      "new": "(devices|cap_add|env_file|ports)"
+    },
+    {
+      "name": "devices is dropped from the option scan [template: devices is 65, naming it]",
+      "old": "(privileged|devices|cap_add|env_file|ports)",
+      "new": "(privileged|cap_add|env_file|ports)"
+    },
+    {
+      "name": "cap_add is dropped from the option scan [template: cap_add is 65, naming it]",
+      "old": "(privileged|devices|cap_add|env_file|ports)",
+      "new": "(privileged|devices|env_file|ports)"
+    },
+    {
+      "name": "env_file is dropped from the option scan [template: env_file is 65, naming it]",
+      "old": "(privileged|devices|cap_add|env_file|ports)",
+      "new": "(privileged|devices|cap_add|ports)"
+    },
+    {
+      "name": "ports is dropped from the option scan [template: ports is 65, naming it]",
+      "old": "(privileged|devices|cap_add|env_file|ports)",
+      "new": "(privileged|devices|cap_add|env_file)"
+    },
+    {
+      "name": "network_mode host is dropped from the host scan [template: network_mode host is 65, naming it, quoted or not]",
+      "old": "(network_mode|pid|ipc)",
+      "new": "(pid|ipc)"
+    },
+    {
+      "name": "pid host and ipc host are dropped from the host scan [template: pid host and ipc host are 65, naming them]",
+      "old": "(network_mode|pid|ipc)",
+      "new": "(network_mode)"
+    },
+    {
+      "name": "the host-path mount scan is removed [template: a host-path mount is 65, absolute, relative or under home]",
+      "old": "if [[ $line =~ $_CK_NS_RE_MOUNT ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the :latest scan is removed [template: :latest anywhere is 65, naming it]",
+      "old": "if [[ $p == *:latest* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "a literal image is allowed [template: a literal image is 65, tag, digest or bare; a literal image in a third service is 65]",
+      "old": "if [[ $val != \"$_CK_NS_VT\" && $val != \"$_CK_NS_VC\" ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the leftover-variable check is removed [template: a variable left after substitution is 65, naming it; a variable with a default is 65, naming it]",
+      "old": "if [[ $rest == *'$'* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "render substitutes only the crew image, not the tailnet one [render: prints the template with the two pinned values, byte for byte]",
+      "old": "out=${out//\"$_CK_NS_VT\"/\"$CK_NS_TAILNET\"}",
+      "new": ":"
+    },
+    {
+      "name": "a CR line ending is no longer refused (a comment line carrying one is read as a comment, a data line fails for another reason) [pins: a CR in a comment line is 65, and both verbs say it is a CR line ending; pins: a CR on a data line is 65, and both verbs say it is a CR line ending]",
+      "old": "if [[ $line == *$'\\r'* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the docker.sock scan is removed (a socket in a mount line is still caught as a host path) [template: the docker socket named outside a mount line is 65, naming it]",
+      "old": "if [[ $p == *docker.sock* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the long-form source scan is removed [template: a long-form volume with a host-path source is 65, naming source]",
+      "old": "if [[ $p =~ $_CK_NS_RE_SOURCE ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the long-form bind scan is removed [template: a long-form volume of type bind is 65, naming the bind mount]",
+      "old": "if [[ $p =~ $_CK_NS_RE_BIND ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the duplicate-key error prints the value, a digest too [pins: error text never carries a digest, for check or for render]",
+      "old": "CK_NS_ERR=\"line $n: duplicate key $key\"",
+      "new": "CK_NS_ERR=\"line $n: duplicate key $key ($val)\""
+    },
+    {
+      "name": "render replaces only the first place a variable is used [render: a variable used twice in the template is replaced at both places]",
+      "old": "out=${out//\"$_CK_NS_VT\"/\"$CK_NS_TAILNET\"}",
+      "new": "out=${out/\"$_CK_NS_VT\"/\"$CK_NS_TAILNET\"}"
+    },
+    {
+      "name": "trailing whitespace of an image value is not trimmed, so the variable is refused as a literal image [template: an image value with trailing whitespace is not refused when it is one of the two variables]",
+      "old": "val=${val%\"${val##*[![:space:]]}\"}",
+      "new": ":"
+    },
+    {
+      "name": "grammar: any byte is accepted",
+      "old": "if [[ $body =~ $_CK_NS_RE_BYTE ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: a NUL byte is not looked for",
+      "old": "if IFS= read -r -d '' head <\"$f\"; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: a service with no image passes when another line follows it",
+      "old": "if [[ $keys != *\" image \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: a last service with no image passes",
+      "old": "if ((svc)) && [[ $keys != *\" image \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: any top-level line is accepted",
+      "old": "if [[ $text != services: && $text != volumes: ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: a top-level block may be given twice",
+      "old": "if [[ $tops == *\" $text \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: a name line may carry anything",
+      "old": "if [[ ! $text =~ $_CK_NS_RE_NAME ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: any service line is accepted",
+      "old": "_ck_ns_refuse \"$n\" \"a service line outside the allowed shapes\" || return",
+      "new": "key=other"
+    },
+    {
+      "name": "grammar: a service key may be given twice",
+      "old": "if [[ $keys == *\" $key \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: any environment item is accepted",
+      "old": "if [[ $text != '- TS_USERSPACE=true' ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: any volume item is accepted",
+      "old": "_CK_NS_RE_ITEM='^- ([a-z][a-z0-9_-]*):(/[A-Za-z0-9._/-]+)$'",
+      "new": "_CK_NS_RE_ITEM='^- ([^:]*):(.*)$'"
+    },
+    {
+      "name": "grammar: a volume path may hold an empty segment",
+      "old": "$path == *//* || ",
+      "new": ""
+    },
+    {
+      "name": "grammar: a volume path may end in a slash",
+      "old": "$path == */ || ",
+      "new": ""
+    },
+    {
+      "name": "grammar: a volume path may hold a .. segment",
+      "old": " || $path/ == */../*",
+      "new": ""
+    },
+    {
+      "name": "grammar: a line at a wrong indent is accepted",
+      "old": "_ck_ns_refuse \"$n\" \"a line at an indent where nothing is allowed\" || return",
+      "new": ":"
+    },
+    {
+      "name": "grammar: an undeclared volume name is accepted",
+      "old": "if [[ $declared != *\" ${names[i]} \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 1: a service other than tailnet and crew is accepted [stack: a third service is 65, however harmless it looks]",
+      "old": "if [[ $cur != tailnet && $cur != crew ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 2: a service may carry the other service's image variable [stack: a service with the other service's image variable is 65]",
+      "old": "if [[ $text != \"image: $img\" ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 3: network_mode is accepted in the tailnet service [stack: network_mode on the tailnet service is 65]",
+      "old": "elif [[ $cur == crew && $text == 'network_mode: \"service:tailnet\"' ]]; then",
+      "new": "elif [[ $text == 'network_mode: \"service:tailnet\"' ]]; then"
+    },
+    {
+      "name": "stack rule 3: a crew network_mode with another value is not named [stack: a crew service outside the tailnet service's network namespace is 65]",
+      "old": "elif [[ $cur == crew && $text == network_mode:* ]]; then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "stack rule 3: the crew service may have no network_mode [stack: a crew service outside the tailnet service's network namespace is 65]",
+      "old": "if ((!netok)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 4: the tailnet service may lack TS_USERSPACE=true [stack: the tailnet service without the userspace flag is 65]",
+      "old": "if ((!tflag)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 4: TS_USERSPACE=true under the crew service counts for the tailnet service [stack: the userspace flag under the crew service does not count for the tailnet service]",
+      "old": "if [[ $cur == tailnet ]]; then tflag=1; fi",
+      "new": "tflag=1"
+    },
+    {
+      "name": "stack rule 5: the tailnet service may mount a volume other than tailnet-state [stack: the tailnet service mounts only tailnet-state]",
+      "old": "if [[ $cur == tailnet && $vol != tailnet-state ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 5: the crew service may mount tailnet-state [stack: the crew service cannot mount the tailnet's state, where the node keys are]",
+      "old": "if [[ $cur == crew && $vol == tailnet-state ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 6: a template with no tailnet service passes [stack: a template with no tailnet service, or no crew service, is 65]",
+      "old": "if [[ $services != *\" tailnet \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 6: a template with no crew service passes [stack: a template with no tailnet service, or no crew service, is 65]",
+      "old": "if [[ $services != *\" crew \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "stack rule 6: a template with no top-level volumes: block passes [stack: a template with no top-level volumes: block is 65]",
+      "old": "if [[ $tops != *\" volumes: \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the grammar is never run",
+      "old": "  _ck_ns_grammar\n}",
+      "new": "  return 0\n}"
+    },
+    {
+      "name": "a pins NAME may start with a dot, dash or slash",
+      "old": "[a-z0-9][a-z0-9._/-]*@sha256",
+      "new": "[a-z0-9._/-]+@sha256"
+    },
+    {
+      "name": "a NUL byte in the pins file is not looked for [pins: a NUL byte is 65 for both verbs, in a value or in a comment, not dropped]",
+      "old": "if IFS= read -r -d '' pre <\"$f\"; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: a service name may be given twice [allowlist: a service name or a volume name given twice is 65]",
+      "old": "if [[ $services == *\" $cur \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "grammar: a volume name may be given twice [allowlist: a service name or a volume name given twice is 65]",
+      "old": "if [[ $declared == *\" ${BASH_REMATCH[1]} \"* ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "a missing thing is reported with a line number [stack: an empty template, or comments only, is 65]",
+      "old": "  if [[ -n $1 ]]; then\n    CK_NS_ERR=\"the template refuses $2 (line $1)\"",
+      "new": "  if true; then\n    CK_NS_ERR=\"the template refuses $2 (line $1)\""
+    }
+  ]
+}

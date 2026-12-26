@@ -1,0 +1,22 @@
+# crewkit wake as a systemd user unit (Linux), under the herdr server's user, with linger on.
+# Fill the @...@ values (docs/crewkit.md, "The bus waker"): @CREWKIT@ bin/crewkit of a checkout at a
+# landed commit, @PATH@ with yo-human, herdr and jq on it. Install it as
+# ~/.config/systemd/user/crewkit-wake.service, then `systemctl --user enable --now crewkit-wake`.
+# The bus credentials stay in wake.env, never here.
+[Unit]
+Description=crewkit wake: prompt this host's herdr panes on bus news
+After=herdr.service network-online.target
+Wants=herdr.service network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment=PATH=@PATH@
+ExecStart=@CREWKIT@ wake run
+Restart=always
+RestartSec=15
+# A bad config or refused bus credentials (exit 78) will not fix itself: stop instead of looping.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target

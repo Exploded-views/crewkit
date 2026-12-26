@@ -3,8 +3,7 @@
 `crewkit` verbs can print one versioned JSON document for the crewkit app. Each document names its
 schema in `"schema": "crewkit.<name>/v<N>"`, and each schema is checked in under
 `schemas/crewkit.<name>.v1.json`. The shapes are final for `/v1`: a field is added only in a new
-version, never in `/v1`. This page is the field-by-field reference; the design is in
-`docs/superpowers/specs/2026-10-26-crewkit-front-door-design.md` ("Machine-readable output").
+version, never in `/v1`. This page is the field-by-field reference.
 
 The schemas, their validator, one valid fixture per schema (`tests/fixtures/json/`) and the library
 that prints plans and results (`libexec/ck/json.sh`, below) are in place. The `--json` flag on the
@@ -36,6 +35,12 @@ until a later phase fills them).
   - `fix.command[]` items: `^[A-Za-z0-9._=/+-]{1,64}$`, so no slot braces, `@` or `:` (a slot is
     filled before printing, only with a codename);
   - timestamp: `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$`.
+
+## `crewkit.tokens/v1`
+
+`crewkit tokens --json`: `schema`, `generated_at`, `since`, `hours`, `total` (`input` +
+`cache_write` + `output`), `cache_read`, `turns` (API messages counted) and `unreadable`
+(transcript files that could not be read; above 0 the counts are too low).
 
 ## `crewkit.status/v1`
 

@@ -4,13 +4,64 @@
     "python3",
     "-m",
     "unittest",
-    "tests.test_heavy_lock"
+    "tests.test_heavy_lock",
+    "tests.test_mutate.Mutate.test_the_check_workflows_runner_gives_each_suite_run_a_new_empty_cache_folder"
   ],
   "mutants": [
     {
       "name": "mutate-check-workflows.py runs without the lock",
       "old": "    if not heavy_lock.proof():",
       "new": "    if False:"
+    },
+    {
+      "name": "mutate-check-workflows.py suite runs with the caller's environment, no cache folder of its own (killed by the new empty cache folder test)",
+      "old": "capture_output=True, text=True, env=env).returncode",
+      "new": "capture_output=True, text=True).returncode"
+    },
+    {
+      "name": "mutate-check-workflows.py: a caller's PYTHONDONTWRITEBYTECODE reaches the suite (killed by the new empty cache folder test)",
+      "old": "    env.pop(\"PYTHONDONTWRITEBYTECODE\", None)\n",
+      "new": ""
+    },
+    {
+      "name": "mutate-check-workflows.py leaves a run's cache folder behind (killed by the new empty cache folder test)",
+      "old": "        shutil.rmtree(cache, ignore_errors=True)\n",
+      "new": "        pass\n"
+    },
+    {
+      "name": "mutate-check-workflows.py suite runs unconfined (killed by the scope on every suite run test)",
+      "old": "cwd=tree, preexec_fn=signal_scope.preexec(),\n",
+      "new": "cwd=tree,\n"
+    },
+    {
+      "name": "mutate-check-workflows.py: a failed later launch ends in a traceback (killed by the failed later launch test)",
+      "old": "    except LaunchError as e:  # a launch that failed or was refused in the child: not a kill, not a survivor",
+      "new": "    except ZeroDivisionError as e:  # a launch that failed or was refused in the child: not a kill, not a survivor"
+    },
+    {
+      "name": "mutate-check-workflows.py: a launch that fails with an OSError ends in a traceback (killed by the OS error launch test)",
+      "old": "        except (subprocess.SubprocessError, OSError) as e:  # the launch itself, nothing else",
+      "new": "        except subprocess.SubprocessError as e:  # the launch itself, nothing else"
+    },
+    {
+      "name": "mutate-check-workflows.py: the second scope check after a refused launch dropped (killed by the second check test)",
+      "old": "        again = signal_scope.refusal_reason()",
+      "new": "        again = None"
+    },
+    {
+      "name": "mutate-check-workflows.py leaves its temp tree behind (killed by the failed later launch test)",
+      "old": "        shutil.rmtree(tree, ignore_errors=True)\n\n\ndef run_mutants",
+      "new": "        pass\n\n\ndef run_mutants"
+    },
+    {
+      "name": "mutate-check-workflows.py keeps an inherited ignored SIGCHLD: every suite result reads as 0 (killed by the SIGCHLD at its default test)",
+      "old": "    signal.signal(signal.SIGCHLD, signal.SIG_DFL)  # an ignored SIGCHLD makes subprocess read every result as 0\n",
+      "new": ""
+    },
+    {
+      "name": "mutate-check-workflows.py runs where the scope is refused",
+      "old": "    if reason is not None:\n        print(f\"mutate-check-workflows.py: refusing to run: {reason}\", file=sys.stderr)\n        return 1\n",
+      "new": ""
     }
   ]
 }

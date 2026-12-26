@@ -73,8 +73,58 @@
     },
     {
       "name": "a stub registers through a link",
-      "old": "[[ ! -L $1 ]] && { [[ ! -e $1 ]] || [[ -O $1 ]]; } || return 0",
+      "old": "[[ -n $1 && ! -L $1 ]] && { [[ ! -e $1 ]] || [[ -O $1 ]]; } || return 0",
       "new": "{ [[ ! -e $1 ]] || [[ -O $1 ]]; } || return 0"
+    },
+    {
+      "name": "the registry lives in TMPDIR again",
+      "old": "    base=$HOME/.local/state\n",
+      "new": "    base=${TMPDIR:-/tmp}\n"
+    },
+    {
+      "name": "an absolute STUB_REGISTRY is not honoured",
+      "old": "  if [[ ${STUB_REGISTRY:-} == /* ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a relative STUB_REGISTRY is honoured",
+      "old": "  if [[ ${STUB_REGISTRY:-} == /* ]]; then",
+      "new": "  if [[ -n ${STUB_REGISTRY:-} ]]; then"
+    },
+    {
+      "name": "XDG_STATE_HOME is ignored",
+      "old": "  if [[ ${XDG_STATE_HOME:-} == /* ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a relative XDG_STATE_HOME is used",
+      "old": "  if [[ ${XDG_STATE_HOME:-} == /* ]]; then",
+      "new": "  if [[ -n ${XDG_STATE_HOME:-} ]]; then"
+    },
+    {
+      "name": "a relative HOME is used",
+      "old": "  elif [[ ${HOME:-} == /* ]]; then",
+      "new": "  elif [[ -n ${HOME:-} ]]; then"
+    },
+    {
+      "name": "the registry folder is not private",
+      "old": "  (umask 077 && mkdir -p",
+      "new": "  (umask 022 && mkdir -p"
+    },
+    {
+      "name": "the registry folder is not made",
+      "old": "  (umask 077 && mkdir -p \"$base/crewkit\") 2> /dev/null || return 0",
+      "new": "  true"
+    },
+    {
+      "name": "an empty registry path is written to",
+      "old": "  [[ -n $1 && ! -L $1 ]]",
+      "new": "  [[ ! -L $1 ]]"
+    },
+    {
+      "name": "a state folder that cannot be made still gives a path",
+      "old": "(umask 077 && mkdir -p \"$base/crewkit\") 2> /dev/null || return 0",
+      "new": "(umask 077 && mkdir -p \"$base/crewkit\") 2> /dev/null || true"
     }
   ]
 }

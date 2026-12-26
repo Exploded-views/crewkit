@@ -1,0 +1,27 @@
+{
+  "description": "crew-checkin: reminds a crew session when its hourly check-in to its lead is due, and stamps a heartbeat (last turn, next check-in due) when a turn ends (a no-op for sessions that never sent on the crew bus).",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"${CLAUDE_PLUGIN_ROOT}/bin/checkin-hook\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"${CLAUDE_PLUGIN_ROOT}/bin/checkin-hook\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

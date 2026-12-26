@@ -1425,7 +1425,7 @@ class PrivateRepos(unittest.TestCase):
                 self.assertNotIn(self.NAME, text)
                 self.assertFalse(out.exists())
 
-    # Addendum (ev-605): an unparseable line fails closed. It is never skipped, so the good name
+    # An unparseable line fails closed. It is never skipped, so the good name
     # beside it can't make a half-read list look like a working one.
     def test_a_bad_line_beside_a_good_name_fails_closed_with_and_without_the_flag(self):
         bad = f"acme/{self.NAME}\tdescription text\tprivate\t2026-01-01"
@@ -1663,7 +1663,8 @@ class ClassTriggerDoesNotBacktrack(unittest.TestCase):
 class DevProcessDocIsExportIgnored(unittest.TestCase):
     def test_the_baseline_batches_cover_every_mutation_spec_exactly_once(self):
         doc = read_export_ignored_doc(self)
-        batches = re.findall(r"^ +crew-heavy run 3600 python3 tools/mutate\.py --baseline (.+)$", doc, re.M)
+        # heavyq.sh: your own wrapper that runs one heavy job at a time.
+        batches = re.findall(r"^ +heavyq\.sh 3600 python3 tools/mutate\.py --baseline (.+)$", doc, re.M)
         self.assertEqual(len(batches), 4, batches)
         specs = sorted(p.name for p in (ROOT / "tests" / "mutants").glob("*.json"))
         seen = []
@@ -1676,6 +1677,150 @@ class DevProcessDocIsExportIgnored(unittest.TestCase):
     def test_gitattributes_keeps_the_doc_out_of_the_public_tree(self):
         lines = (ROOT / ".gitattributes").read_text().splitlines()
         self.assertIn("docs/public-export.md export-ignore", [l.strip() for l in lines])
+
+
+class DenylistViewsMode(unittest.TestCase):
+    """export.py --denylist-views (tools/scrub.sh's entry point): NUL-separated paths on stdin, a
+    "<index>TAB<count>" line (0-based position of the path in the input) for each file with a line that
+    matches in any view, the raw one included. Never any matched text."""
+    TERM = "zebra" + "-corp"          # the stand-in pattern, assembled so this file holds no literal
+    ENC = "zebra%2D" + "corp"         # percent-encoded hyphen: only the percent-decoded view joins it
+
+    def run_mode(self, files, deny_lines=None, *args, deny=None):
+        d = pathlib.Path(tempfile.mkdtemp())
+        paths = []
+        for name, data in files.items():
+            p = d / name
+            p.write_bytes(data if isinstance(data, bytes) else data.encode())
+            paths.append(str(p))
+        if deny is None:
+            deny = d / "denylist.txt"
+            deny.write_text("\n".join(deny_lines if deny_lines is not None else [self.TERM]) + "\n", encoding="utf-8")
+        env = {**os.environ, "SCRUB_DENYLIST": str(deny)}
+        r = subprocess.run([sys.executable, "-I", str(EXPORT), "--denylist-views", *args],
+                           input="".join(p + "\0" for p in paths).encode(), capture_output=True, env=env)
+        return r, paths
+
+    def assertNoText(self, r):
+        for stream in (r.stdout, r.stderr):
+            self.assertNotIn(b"zebra", stream)
+
+    def test_dv1_a_file_whose_only_match_is_percent_encoded_prints_its_index_and_count(self):
+        r, _ = self.run_mode({"enc.txt": f"see {self.ENC} here\n"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        self.assertNoText(r)
+
+    def test_dv2_a_file_with_a_raw_match_counts_too(self):
+        r, _ = self.run_mode({"plain.txt": f"see {self.TERM} here\n"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        self.assertNoText(r)
+
+    def test_dv3_private_infra_leaves_out_the_crew_host_lines(self):
+        files = {"enc.txt": f"see {self.ENC} here\n"}
+        tagged = [self.TERM + " #class=crew-host"]
+        r, _ = self.run_mode(files, tagged)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        self.assertNoText(r)
+        r, _ = self.run_mode(files, tagged, "--private-infra")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"")
+        self.assertNoText(r)
+
+    def test_dv4_a_file_with_a_nul_byte_is_read_as_bytes_and_still_counted(self):
+        r, _ = self.run_mode({"bin.dat": b"\x00\x01 see " + self.ENC.encode() + b" here\n\x00"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        self.assertNoText(r)
+
+    def test_dv6_a_non_ascii_term_in_utf16le_with_an_ascii_only_code_unit_is_counted(self):
+        # N1 kill input: every byte is below 0x80, so the file is valid UTF-8 with NULs. Read as UTF-8
+        # with the NULs stripped it is "-N%E5%AD%97" (no hit); read as UTF-16LE it is the term + "%E5%AD%97"
+        # percent-decoded, which the utf-16 view must catch.
+        data = "中%E5%AD%97".encode("utf-16-le")
+        r, _ = self.run_mode({"u16.dat": data}, ["中字"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        self.assertNoText(r)
+        for stream in (r.stdout, r.stderr):
+            self.assertNotIn("中".encode(), stream)
+            self.assertNotIn("字".encode(), stream)
+
+    def test_dv7_the_index_is_the_position_in_the_input_and_clean_files_print_nothing(self):
+        r, _ = self.run_mode({"a-clean.txt": "nothing here\n", "b-enc.txt": f"see {self.ENC} here\n"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"1\t1\n")
+        self.assertNoText(r)
+
+    def test_dv5_an_unreadable_denylist_exits_1_with_a_fixed_message_and_no_count(self):
+        missing = pathlib.Path(tempfile.mkdtemp()) / "no-such-denylist.txt"
+        r, _ = self.run_mode({"enc.txt": f"see {self.ENC} here\n"}, deny=missing)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual(r.stdout, b"")
+        self.assertTrue(r.stderr.startswith(b"export: "), r.stderr)
+        self.assertNotIn(b"\t", r.stderr)
+        self.assertNotIn(b"Traceback", r.stderr)
+        self.assertNoText(r)
+
+    # The export checks a file after transform(): drop regions removed, lesson links removed with the
+    # whitespace before them, a bare-punctuation line folded into the line before. Text that joins only
+    # there must count too. The markers and the link are spelled in parts, as the export's own fixtures do.
+    START = "<" "!-- export:drop-" "start -->"
+    END = "<" "!-- export:drop-" "end -->"
+    LINK = "[less" "on 1](PLAYBOOK_" "LESSONS_URL#1)"
+
+    def test_dv8_a_lesson_link_between_the_halves_of_a_term_is_closed_up_and_counted(self):
+        # No view of the stored text joins "zebra" and "-corp"; only transform() does.
+        r, _ = self.run_mode({"notes.md": f"see zebra {self.LINK}-corp here\n"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        self.assertNoText(r)
+
+    def test_dv9_a_drop_region_between_two_words_is_removed_and_the_match_counted(self):
+        # The region sits between the words in the stored text; only transform() removes it.
+        text = f"acme\n{self.START}\nx\n{self.END}\ncorp\n"
+        r, _ = self.run_mode({"notes.md": text}, [r"acme\s+corp"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        for stream in (r.stdout, r.stderr):
+            self.assertNotIn(b"acme", stream)
+
+    def test_dv10_a_bare_punctuation_line_is_folded_into_the_line_before_and_counted(self):
+        # Stored lines are "zebra", ".", "x"; only the fold makes "zebra." which zebra\.$ matches.
+        r, _ = self.run_mode({"notes.md": "zebra\n.\nx\n"}, [r"zebra\.$"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"0\t1\n")
+        self.assertNoText(r)
+
+    def test_dv11_an_unbalanced_drop_marker_with_no_term_prints_nothing_and_exits_0(self):
+        # The transform variant never raises.
+        for name, text in (("open.md", f"hello\n{self.START}\nx\n"), ("close.md", f"hello\n{self.END}\nx\n")):
+            r, _ = self.run_mode({name: text})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout, b"")
+            self.assertNotIn(b"Traceback", r.stderr)
+            self.assertNoText(r)
+
+    def test_dv12_names_mode_counts_a_percent_encoded_name_and_prints_nothing_for_a_clean_list(self):
+        # --denylist-names, run through the script itself.
+        d = pathlib.Path(tempfile.mkdtemp())
+        deny = d / "denylist.txt"
+        deny.write_text(self.TERM + "\n", encoding="utf-8")
+        env = {**os.environ, "SCRUB_DENYLIST": str(deny)}
+
+        def names(items):
+            return subprocess.run([sys.executable, "-I", str(EXPORT), "--denylist-names"],
+                                  input="".join(i + "\0" for i in items).encode(), capture_output=True, env=env)
+        r = names(["clean-name.txt", f"dir/{self.ENC}.txt"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"1\t1\n")
+        self.assertNoText(r)
+        r = names(["clean-name.txt", "another/clean.txt"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, b"")
+        self.assertNoText(r)
 
 
 if __name__ == "__main__":

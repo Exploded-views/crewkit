@@ -83,6 +83,31 @@
       "new": "            env = dict(os.environ)\n"
     },
     {
+      "name": "no cache directory of its own for a suite run (killed by the no compiled file goes into the next run test)",
+      "old": "            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
+      "new": ""
+    },
+    {
+      "name": "one bytecode cache directory (the root) shared by every run (killed by the same-size mutants test)",
+      "old": "            env[\"PYTHONPYCACHEPREFIX\"] = fresh\n",
+      "new": "            env[\"PYTHONPYCACHEPREFIX\"] = cache_root\n"
+    },
+    {
+      "name": "a caller's PYTHONDONTWRITEBYTECODE reaches the suite: every Python start compiles anew (killed by the no compiled file goes into the next run test)",
+      "old": "            env.pop(\"PYTHONDONTWRITEBYTECODE\", None)\n",
+      "new": ""
+    },
+    {
+      "name": "a run's cache directory left until the check ends (killed by the no compiled file goes into the next run test)",
+      "old": "            finally:\n                shutil.rmtree(fresh, ignore_errors=True)\n",
+      "new": "            finally:\n                pass\n"
+    },
+    {
+      "name": "the target's own cached bytecode not deleted before each run (killed by the suite child that ignores the environment test)",
+      "old": "            for stale in (target.parent / \"__pycache__\").glob(f\"{target.stem}.*.pyc\"):\n                stale.unlink(missing_ok=True)\n",
+      "new": ""
+    },
+    {
       "name": "MUTATE_BATS_TEST_TIMEOUT ignored (always 45)",
       "old": "    test_timeout = os.environ.get(\"MUTATE_BATS_TEST_TIMEOUT\", \"45\")\n",
       "new": "    test_timeout = \"45\"\n"
@@ -95,7 +120,7 @@
     {
       "name": "timeout counted as killed",
       "old": "            rc, output, timed_out = suite(limit)\n",
-      "new": "            rc, output, timed_out = suite(limit)\n            timed_out = False\n"
+      "new": "            rc, output, timed_out = suite(limit)\n                timed_out = False\n"
     },
     {
       "name": "process group not killed on timeout",
@@ -104,7 +129,7 @@
     },
     {
       "name": "group not sent KILL after TERM is ignored",
-      "old": "        if not gone:\n            try:\n                os.killpg(pgid, signal.SIGKILL)\n            except (ProcessLookupError, PermissionError):\n                pass\n\n\ndef sweep_group",
+      "old": "        if not gone:\n            try:\n                safe_kill.kill_group(pgid, signal.SIGKILL)\n            except (ProcessLookupError, PermissionError):\n                pass\n\n\ndef sweep_group",
       "new": "        pass\n\n\ndef sweep_group"
     },
     {
@@ -219,8 +244,8 @@
     },
     {
       "name": "KILL after the grace not in a finally",
-      "old": "    finally:\n        if not gone:\n            try:\n                os.killpg(pgid, signal.SIGKILL)",
-      "new": "    except BaseException:\n        raise\n    else:\n        if not gone:\n            try:\n                os.killpg(pgid, signal.SIGKILL)"
+      "old": "    finally:\n        if not gone:\n            try:\n                safe_kill.kill_group(pgid, signal.SIGKILL)",
+      "new": "    except BaseException:\n        raise\n    else:\n        if not gone:\n            try:\n                safe_kill.kill_group(pgid, signal.SIGKILL)"
     },
     {
       "name": "held signal lost when the start fails",
@@ -294,13 +319,13 @@
     },
     {
       "name": "--baseline runs the mutants too",
-      "old": "            if baseline_only:\n                continue\n",
+      "old": "                if baseline_only:\n                    continue\n",
       "new": ""
     },
     {
       "name": "the summary omits the slice",
-      "old": "        tag = f\"slice {slice_[0]}/{slice_[1]}: \" if slice_ else \"\"",
-      "new": "        tag = \"\""
+      "old": "([f\"slice {slice_[0]}/{slice_[1]}\"] if slice_ else [])",
+      "new": "[]"
     },
     {
       "name": "the summary counts every mutant, not the slice",
@@ -316,6 +341,136 @@
       "name": "usage errors exit 1",
       "old": "        print(f\"mutate.py: {e}\", file=sys.stderr)\n        return 2",
       "new": "        print(f\"mutate.py: {e}\", file=sys.stderr)\n        return 1"
+    },
+    {
+      "name": "the per-mutant time multiplies instead of dividing",
+      "old": "{up(total / len(durations)):.1f} s a mutant",
+      "new": "{up(total * len(durations)):.1f} s a mutant"
+    },
+    {
+      "name": "the slowest mutant is the fastest",
+      "old": "(max {up(max(durations)):.1f} s)",
+      "new": "(max {up(min(durations)):.1f} s)"
+    },
+    {
+      "name": "the mutant count includes one that did not apply",
+      "old": "            say(f\"  NOT APPLIED  {m['name']} (old text found {n} times)\")",
+      "new": "            say(f\"  NOT APPLIED  {m['name']} (old text found {n} times)\")\n                    durations.append(0.0)"
+    },
+    {
+      "name": "--first is ignored",
+      "old": "            mutants = mutants[:first]",
+      "new": "            pass"
+    },
+    {
+      "name": "--first with --baseline is accepted",
+      "old": "if first is not None and baseline:",
+      "new": "if False and baseline:"
+    },
+    {
+      "name": "a measured rate rounds down to zero",
+      "old": "math.ceil(round(secs * 10, 6)) / 10",
+      "new": "math.floor(round(secs * 10, 6)) / 10"
+    },
+    {
+      "name": "the float guard is dropped",
+      "old": "math.ceil(round(secs * 10, 6)) / 10",
+      "new": "math.ceil(secs * 10) / 10"
+    },
+    {
+      "name": "the cut marker is dropped",
+      "old": " + f\"; cut short by signal {e.code - 128}\")",
+      "new": ")"
+    },
+    {
+      "name": "a signal prints no timing",
+      "old": "if not baseline_only and isinstance(e.code, int) and e.code > 128:",
+      "new": "if False:"
+    },
+    {
+      "name": "the mutant running at the signal is counted",
+      "old": "say(timing_line(baseline_secs, durations, False)",
+      "new": "say(timing_line(baseline_secs, durations + [limit], False)"
+    },
+    {
+      "name": "a failed print of the cut line replaces the signal exit",
+      "old": "                except OSError:\n                    # The bytes",
+      "new": "                except ZeroDivisionError:\n                    # The bytes"
+    },
+    {
+      "name": "any exit code counts as a signal",
+      "old": "isinstance(e.code, int) and e.code > 128",
+      "new": "True"
+    },
+    {
+      "name": "a closed pipe on the cut line is left to the shutdown flush",
+      "old": "os.dup2(null, sys.stdout.fileno())",
+      "new": "pass"
+    },
+    {
+      "name": "the cut line is printed under --baseline too",
+      "old": "if not baseline_only and isinstance(e.code, int)",
+      "new": "if isinstance(e.code, int)"
+    },
+    {
+      "name": "the suite is not confined: preexec_fn dropped (killed by the scope test: a suite that can still signal its parent and an outside process)",
+      "old": "start_new_session=True, preexec_fn=signal_scope.preexec())",
+      "new": "start_new_session=True)"
+    },
+    {
+      "name": "an inherited ignored SIGCHLD is kept: every suite result reads as 0 (killed by the failing baseline with SIGCHLD ignored test)",
+      "old": "    signal.signal(signal.SIGCHLD, signal.SIG_DFL)  # an ignored SIGCHLD makes subprocess read every result as 0\n",
+      "new": ""
+    },
+    {
+      "name": "the up-front refusal dropped (killed by the refusal before the run test)",
+      "old": "    if reason is not None:\n        print(f\"mutate.py: refusing to run: {reason}\", file=sys.stderr)\n        return 1\n",
+      "new": ""
+    },
+    {
+      "name": "a failed launch counted as a kill (killed by the failed second launch test)",
+      "old": "        except (subprocess.SubprocessError, OSError) as e:  # the launch itself, nothing else\n            raise LaunchError(str(e)) from e\n",
+      "new": "        except (subprocess.SubprocessError, OSError) as e:  # the launch itself, nothing else\n            return 1, \"\", False\n"
+    },
+    {
+      "name": "a launch that fails with an OSError is not a launch error (killed by the OS error launch test and the failed start test)",
+      "old": "        except (subprocess.SubprocessError, OSError) as e:",
+      "new": "        except subprocess.SubprocessError as e:"
+    },
+    {
+      "name": "the second scope check after a refused launch dropped (killed by the second check test)",
+      "old": "        again = signal_scope.refusal_reason()",
+      "new": "        again = None"
+    },
+    {
+      "name": "a failed launch not caught: the run ends in a traceback (killed by the failed second launch test)",
+      "old": "    except LaunchError as e:",
+      "new": "    except ZeroDivisionError as e:"
+    },
+    {
+      "name": "the TERM sent to the group without the guard (killed by the refused group test)",
+      "old": "            safe_kill.kill_group(pgid, signal.SIGTERM)",
+      "new": "            os.killpg(pgid, signal.SIGTERM)"
+    },
+    {
+      "name": "the KILL after the grace sent without the guard (killed by the refused group test)",
+      "old": "                safe_kill.kill_group(pgid, signal.SIGKILL)\n            except (ProcessLookupError, PermissionError):\n                pass\n\n\ndef sweep_group",
+      "new": "                os.killpg(pgid, signal.SIGKILL)\n            except (ProcessLookupError, PermissionError):\n                pass\n\n\ndef sweep_group"
+    },
+    {
+      "name": "the sweep sent without the guard (killed by the refused group test)",
+      "old": "    try:\n        safe_kill.kill_group(pgid, signal.SIGKILL)",
+      "new": "    try:\n        os.killpg(pgid, signal.SIGKILL)"
+    },
+    {
+      "name": "a refused group in stop_group swallowed (killed by the refused group test)",
+      "old": "        except (ProcessLookupError, PermissionError):\n            gone = True\n            return",
+      "new": "        except (ProcessLookupError, PermissionError, ValueError):\n            gone = True\n            return"
+    },
+    {
+      "name": "a refused group in sweep_group swallowed (killed by the refused group test)",
+      "old": "    except (ProcessLookupError, PermissionError):\n        pass\n\n\n_HANDLED",
+      "new": "    except (ProcessLookupError, PermissionError, ValueError):\n        pass\n\n\n_HANDLED"
     }
   ]
 }

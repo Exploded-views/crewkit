@@ -115,7 +115,7 @@ _ck_user_write() {
     return 0
   fi
   if [[ ! -d $dir ]]; then
-    mkdir -m 700 "$dir" 2>/dev/null || { _CK_UERR="cannot create $dir"; return 1; }
+    mkdir -m 700 "$dir" 2>/dev/null || { _CK_UERR="cannot create $dir"; return 1; } # not-a-lock: a missing directory
   fi
   # mktemp creates 0600 by itself; the umask is defence in depth.
   tmp=$(umask 077; mktemp "$dir/.crewkit.md.XXXXXX" 2>/dev/null) || { _CK_UERR="cannot create a temp file in $dir"; return 1; }

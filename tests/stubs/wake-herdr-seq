@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Stub herdr for tests/crewkit-wake-socket.bats: a copy of tests/stubs/wake-herdr (same verbs, same
+# toggles, same logs) whose agent list also serves a SCRIPT OF SAMPLES for the pane's status and its
+# two counters. Every call is appended to $PSTUB/herdr.log.
+#
+# The base answer is $PSTUB/agents.json, as in wake-herdr (agent list, pane list, agent prompt,
+# agent start; the toggles list_fail, blocked.<pane>, break_on_prompt, start_fail, start_refuse).
+# On top of it, $PSTUB/samples (when it is not empty) is a script, one sample per line:
+#
+#   <epoch> <status> <state_change_seq> <completion_seq>
+#
+# The sample served is the LAST line of the file whose epoch is not after $CK_NOW (the stub reads
+# the waker's own clock override, so the answer depends on the pass's time and never on how many
+# times the waker asks inside a pass). With no line yet, or no samples file, the base answer is
+# served unchanged. A sample is applied to every agent of agents.json (tests keep one pane).
+#
+#   <status>            idle | working | blocked | done | ...   the agent's agent_status
+#                       -        the agent has no agent_status key (herdr reports no status)
+#                       missing  the pane is not in the list at all (agent list and pane list print [])
+#                       hdfail   agent list and pane list fail (exit 1, herdr's internal error)
+#   <state_change_seq>  a number, or - for no such key on the agent
+#   <completion_seq>    a number, null (JSON null, as herdr reports it before a first completion
+#                       and after /clear), or - for no such key on the agent
+#
+# Every agent list also appends "<wall-clock seconds> agent list" to $PSTUB/herdr-times.log (the loop
+# tests read the real-time cadence from it); the stub exits 70 with a message when its bash has no
+# EPOCHREALTIME. LC_ALL=C is set, so the logged times always use a decimal point.
+#
+# Example: three lines "1793000000 idle 10 null", "1793000012 working 11 null",
+# "1793000015 idle 12 1" serve idle at 10/null until 12 s in, working at 11/null, then idle 12/1.
+set -u
+# a decimal point, whatever the host's locale (the logged times are compared as numbers)
+export LC_ALL=C
+printf '%s\n' "$*" >> "$PSTUB/herdr.log"
+if { true >&9; } 2> /dev/null; then echo fd9=open; else echo fd9=closed; fi >> "$PSTUB/fd9.log"
+
+# The sample for this call: sst (status), sscs (state_change_seq), scs_cs (completion_seq); all
+# empty when no sample applies.
+sst='' sscs='' scs_cs=''
+if [ -s "$PSTUB/samples" ]; then
+  sline=$(awk -v n="${CK_NOW:-0}" '$1 + 0 <= n + 0 { l = $0 } END { if (l != "") print l }' "$PSTUB/samples")
+  if [ -n "$sline" ]; then read -r _ sst sscs scs_cs <<< "$sline" || true; fi
+fi
+
+agents_json() {
+  local base
+  if [ -s "$PSTUB/agents.json" ]; then base=$(cat "$PSTUB/agents.json"); else base='[]'; fi
+  if [ -z "$sst" ]; then printf '%s\n' "$base"; return 0; fi
+  if [ "$sst" = missing ]; then echo '[]'; return 0; fi
+  jq -c --arg st "$sst" --arg scs "$sscs" --arg cs "$scs_cs" '
+    map((if $st == "-" then del(.agent_status) else .agent_status = $st end)
+      | (if $scs == "-" or $scs == "" then del(.state_change_seq) else .state_change_seq = ($scs | tonumber) end)
+      | (if $cs == "-" or $cs == "" then del(.completion_seq)
+         elif $cs == "null" then .completion_seq = null
+         else .completion_seq = ($cs | tonumber) end))' <<< "$base"
+}
+panes_json() { if [ -s "$PSTUB/panes.json" ]; then cat "$PSTUB/panes.json"; else echo '[]'; fi; }
+list_down() { [ -e "$PSTUB/list_fail" ] || [ "$sst" = hdfail ]; }
+case "${1:-} ${2:-}" in
+  "agent list")
+    # the wall-clock time of every agent list, one line each (bash 5 EPOCHREALTIME). This stub runs
+    # under `env bash`, which may not be the bash of the test: fail loudly, never log 0
+    if [ -z "${EPOCHREALTIME:-}" ]; then echo "stub herdr-seq: needs bash 5 (EPOCHREALTIME)" >&2; exit 70; fi
+    printf '%s agent list\n' "$EPOCHREALTIME" >> "$PSTUB/herdr-times.log"
+    list_down && { echo '{"error":{"code":"internal"}}' >&2; exit 1; }
+    printf '{"id":"cli:agent:list","result":{"type":"agent_list","agents":%s}}\n' "$(agents_json)" ;;
+  "pane list")
+    list_down && { echo '{"error":{"code":"internal"}}' >&2; exit 1; }
+    printf '{"id":"cli:pane:list","result":{"type":"pane_list","panes":%s}}\n' \
+      "$(jq -cn --argjson a "$(agents_json)" --argjson p "$(panes_json)" '$a + $p')" ;;
+  "agent prompt")
+    t=${3:-} text=${4:-}
+    if [ -e "$PSTUB/blocked.$t" ]; then
+      echo '{"error":{"code":"agent_blocked","message":"agent is blocked"}}' >&2
+      exit 1
+    fi
+    printf '%s\t%s\n' "$t" "$text" >> "$PSTUB/prompts.log"
+    if [ -e "$PSTUB/break_on_prompt" ]; then mkdir -p "$HOME/.local/state/crewkit/wake/$(cat "$PSTUB/break_on_prompt").json.tmp"; fi
+    echo '{"id":"cli:agent:prompt","result":{"type":"ok"}}' ;;
+  "agent start")
+    name=${3:-}
+    shift 3
+    kind='' pane=''
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --kind) kind=$2; shift ;;
+        --pane) pane=$2; shift ;;
+        --timeout) shift ;;
+        --) shift; break ;;
+        *) echo "stub herdr: agent start: unexpected $1" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    target=$(jq -cn --argjson a "$(agents_json)" --argjson p "$(panes_json)" --arg p0 "$pane" \
+      '[($a + $p)[] | select(.pane_id == $p0)] | first // empty')
+    [ -n "$target" ] || { echo '{"error":{"code":"agent_pane_not_found"}}' >&2; exit 1; }
+    if jq -e 'has("agent") or has("fg")' <<< "$target" > /dev/null; then
+      echo '{"error":{"code":"agent_pane_busy"}}' >&2
+      exit 1
+    fi
+    if [ -s "$PSTUB/start_refuse" ]; then
+      case $(head -c1 "$PSTUB/start_refuse") in
+        '{') cat "$PSTUB/start_refuse" >&2 ;;
+        *) printf '{"error":{"code":"%s"}}\n' "$(cat "$PSTUB/start_refuse")" >&2 ;;
+      esac
+      exit 1
+    fi
+    shell=$target
+    printf '%s\t%s\t%s\t%s\n' "$pane" "$name" "$kind" "$*" >> "$PSTUB/starts.log"
+    if [ -e "$PSTUB/start_fail" ]; then echo '{"error":{"code":"agent_not_ready"}}' >&2; exit 1; fi
+    sid=''
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --resume ] && [ $# -ge 2 ]; then sid=$2; fi
+      shift
+    done
+    jq -c --arg p "$pane" '[.[] | select(.pane_id != $p)]' <<< "$(panes_json)" > "$PSTUB/panes.json"
+    jq -c --argjson s "$shell" --arg n "$name" --arg k "$kind" --arg sid "$sid" \
+      '. + [$s + {agent: $k, name: $n, agent_status: "idle"}
+            + (if $sid == "" then {} else {agent_session: {source: "herdr:claude", agent: $k, kind: "id", value: $sid}} end)]' \
+      <<< "$(cat "$PSTUB/agents.json" 2> /dev/null || echo '[]')" > "$PSTUB/agents.json.new" && mv "$PSTUB/agents.json.new" "$PSTUB/agents.json"
+    printf '{"id":"cli:agent:start","result":{"type":"agent_info","agent":{"pane_id":"%s","name":"%s"}}}\n' "$pane" "$name" ;;
+  *) echo "stub herdr: unexpected call: $*" >&2; exit 2 ;;
+esac

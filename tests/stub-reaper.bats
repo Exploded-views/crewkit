@@ -15,6 +15,7 @@ setup() {
   REG="$BATS_TEST_TMPDIR/registry"
   STARTED="$BATS_TEST_TMPDIR/started"
   : > "$STARTED"
+  unset REAP_AT_TEARDOWN
   # shellcheck source=tests/stub-reaper.bash
   source "$HELPER"
 }
@@ -22,9 +23,13 @@ setup() {
 teardown() {
   local pid
   [[ -f $STARTED ]] || return 0
+  # a line is a pid, or -PGID for a whole process group
   while read -r pid; do
-    kill -9 "$pid" 2>/dev/null || true
+    kill -9 -- "$pid" 2>/dev/null || true
   done < "$STARTED"
+  # a test that runs bats itself also reaps that run's registry, so a stub that started after the
+  # test failed is stopped too (its run has just been killed above)
+  [[ -z ${REAP_AT_TEARDOWN:-} ]] || reap_stale_stubs "$REAP_AT_TEARDOWN"
 }
 
 # daemon OWNER: a background process that ignores TERM, registered with the run OWNER; its pid is
@@ -216,4 +221,114 @@ print(p.pid)' "$bats" "$nested")
   lines=$(grep -v '^[[:space:]]*#' "$REPO/tests/crewkit-holder.bats" | grep 'libexec/crewkit-holder-run')
   [ "$(wc -l <<< "$lines" | tr -d ' ')" -eq 1 ]
   [[ $lines == *stub_exec* ]]
+}
+
+# The registry must outlive the run's temp directory: a run that is killed is often a run whose
+# TMPDIR is a per-run folder that its caller then removes (a full run, a heavy-slot job). So the
+# default registry is a stable per-user file under the state directory, never under TMPDIR.
+
+@test "the registry path does not depend on TMPDIR" {
+  local h="$BATS_TEST_TMPDIR/h" a b
+  mkdir -p "$h"
+  a=$(unset XDG_STATE_HOME STUB_REGISTRY; HOME=$h TMPDIR=/one stub_registry_path)
+  b=$(unset XDG_STATE_HOME STUB_REGISTRY; HOME=$h TMPDIR=/two stub_registry_path)
+  [ "$a" = "$b" ]
+  [ "$a" = "$h/.local/state/crewkit/bats-stubs.$(id -u)" ]
+}
+
+@test "the registry follows XDG_STATE_HOME when it is an absolute path" {
+  local s="$BATS_TEST_TMPDIR/state" p
+  p=$(unset STUB_REGISTRY; HOME=$BATS_TEST_TMPDIR/h XDG_STATE_HOME=$s stub_registry_path)
+  [ "$p" = "$s/crewkit/bats-stubs.$(id -u)" ]
+  p=$(unset STUB_REGISTRY; HOME=$BATS_TEST_TMPDIR/h XDG_STATE_HOME=rel stub_registry_path)
+  [ "$p" = "$BATS_TEST_TMPDIR/h/.local/state/crewkit/bats-stubs.$(id -u)" ]
+}
+
+@test "an absolute STUB_REGISTRY overrides the default; a relative one is ignored" {
+  local p
+  p=$(unset XDG_STATE_HOME; HOME=$BATS_TEST_TMPDIR/h STUB_REGISTRY=$BATS_TEST_TMPDIR/reg stub_registry_path)
+  [ "$p" = "$BATS_TEST_TMPDIR/reg" ]
+  p=$(unset XDG_STATE_HOME; HOME=$BATS_TEST_TMPDIR/h STUB_REGISTRY=rel/reg stub_registry_path)
+  [ "$p" = "$BATS_TEST_TMPDIR/h/.local/state/crewkit/bats-stubs.$(id -u)" ]
+}
+
+@test "the default registry folder is made, private to the user" {
+  local h="$BATS_TEST_TMPDIR/h" p mode
+  mkdir -p "$h"
+  p=$(unset XDG_STATE_HOME STUB_REGISTRY; HOME=$h stub_registry_path)
+  [ -d "${p%/*}" ]
+  mode=$(stat -c %a "${p%/*}" 2> /dev/null || stat -f %Lp "${p%/*}")
+  [ "$mode" = 700 ]
+}
+
+@test "with no usable HOME or override, the path is empty and nothing is registered or reaped" {
+  local p
+  p=$(unset XDG_STATE_HOME STUB_REGISTRY; HOME=rel stub_registry_path)
+  [ -z "$p" ]
+  run stub_register "" 1
+  [ "$status" -eq 0 ]
+  run reap_stale_stubs ""
+  [ "$status" -eq 0 ]
+}
+
+@test "a state folder that cannot be made gives an empty path, and nothing is made elsewhere" {
+  [ "$(id -u)" -ne 0 ] || skip "root can write anywhere"
+  local s="$BATS_TEST_TMPDIR/ro" p
+  mkdir -p "$s"
+  chmod 500 "$s"
+  p=$(unset STUB_REGISTRY; HOME=$BATS_TEST_TMPDIR/h XDG_STATE_HOME=$s stub_registry_path)
+  chmod 700 "$s"
+  [ -z "$p" ]
+  [ ! -e "$s/crewkit" ]
+  [ ! -e "$BATS_TEST_TMPDIR/h/.local/state/crewkit" ]
+}
+
+@test "crewkit-holder.bats takes its registry from stub_registry_path, not from TMPDIR" {
+  grep -q '^STUB_REGISTRY=\$(stub_registry_path)$' "$REPO/tests/crewkit-holder.bats"
+  ! grep -v '^[[:space:]]*#' "$REPO/tests/crewkit-holder.bats" | grep -q 'crewkit-bats-stubs'
+}
+
+# setsid_run CMD..: run CMD in a new session (its own process group), in the background; pid in $SPID.
+setsid_run() {
+  python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@" > /dev/null 2>&1 < /dev/null &
+  SPID=$!
+}
+
+@test "a run that is killed, then has its TMPDIR removed: the next run, with another TMPDIR, stops its stub" {
+  local bats=${BATS_ROOT:+$BATS_ROOT/bin/bats} h="$BATS_TEST_TMPDIR/h" out="$BATS_TEST_TMPDIR/out" n
+  [ -x "$bats" ]
+  mkdir -p "$h" "$out" "$BATS_TEST_TMPDIR/run1" "$BATS_TEST_TMPDIR/run2"
+  cat > "$out/fixture.bats" <<EOF
+setup_file() {
+  source "$HELPER"
+  reap_stale_stubs "\$(stub_registry_path)"
+}
+@test "start a stub that ignores TERM, then wait to be killed" {
+  [ -n "\${FIXTURE_HANG:-}" ] || skip
+  python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' bash -c '
+    source "\$1"; stub_register "\$(stub_registry_path)" "\$2"; echo \$\$ > "\$3/daemon.pid"
+    trap "" TERM; exec >/dev/null 2>&1 </dev/null; while :; do sleep 1; done' _ "$HELPER" "\$BATS_ROOT_PID" "$out" &
+  sleep 300
+}
+EOF
+  # run 1: starts the stub and is killed (the whole group, as a timeout kills a job)
+  setsid_run env -i PATH="$PATH" HOME="$h" TMPDIR="$BATS_TEST_TMPDIR/run1" FIXTURE_HANG=1 "$bats" "$out/fixture.bats"
+  local run1=$SPID
+  echo "-$run1" >> "$STARTED"
+  REAP_AT_TEARDOWN="$h/.local/state/crewkit/bats-stubs.$(id -u)"
+  for n in $(seq 100); do [[ -s $out/daemon.pid ]] && break; /bin/sleep 0.1; done
+  local d
+  d=$(cat "$out/daemon.pid")
+  echo "$d" >> "$STARTED"
+  for n in $(seq 50); do grep -q "^$d " "$h/.local/state/crewkit/bats-stubs.$(id -u)" 2> /dev/null && break; /bin/sleep 0.1; done
+  kill -9 -- "-$run1" 2> /dev/null
+  wait "$run1" 2> /dev/null || true
+  # its group is gone: a later kill of that pid could hit a group that reused it
+  { grep -vxF -- "-$run1" "$STARTED" || true; } > "$STARTED.new"
+  mv "$STARTED.new" "$STARTED"
+  rm -rf -- "$BATS_TEST_TMPDIR/run1"
+  alive "$d"
+  # run 2: another TMPDIR, the same user; its setup_file reaps
+  env -i PATH="$PATH" HOME="$h" TMPDIR="$BATS_TEST_TMPDIR/run2" "$bats" "$out/fixture.bats" > "$out/run2.log" 2>&1 < /dev/null
+  gone "$d"
 }

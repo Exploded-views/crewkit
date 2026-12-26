@@ -1,0 +1,490 @@
+{
+  "target": "libexec/ck/crewline.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-crewline.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a 2001-byte line is taken",
+      "old": "((${#s} < 1 || ${#s} > 2000))",
+      "new": "((${#s} < 1 || ${#s} > 2001))"
+    },
+    {
+      "name": "invalid UTF-8 is taken",
+      "old": "  if ((rc == 0)); then return 0; fi",
+      "new": "  return 0"
+    },
+    {
+      "name": "a 6-digit ob id is taken",
+      "old": "  [[ ! ${1-} =~ $six ]]",
+      "new": "  true"
+    },
+    {
+      "name": "a 7-digit generic id is taken",
+      "old": "[a-z]{1,8}-[0-9]{1,6}|ruling",
+      "new": "[a-z]{1,8}-[0-9]{1,7}|ruling"
+    },
+    {
+      "name": "a 5-digit rev is taken",
+      "old": "revre='^[0-9]{1,4}$'",
+      "new": "revre='^[0-9]{1,5}$'"
+    },
+    {
+      "name": "the prefix is taken where it is not allowed",
+      "old": "if [[ ${2-0} == 1 && -n $CK_CL_IDP",
+      "new": "if [[ -n $CK_CL_IDP"
+    },
+    {
+      "name": "the prefix is never dropped",
+      "old": "then id=${id#*:}; fi",
+      "new": "then :; fi"
+    },
+    {
+      "name": "21 deps are taken",
+      "old": "(,[^,]+){0,19}$'",
+      "new": "(,[^,]+){0,20}$'"
+    },
+    {
+      "name": "a bad dep entry is taken",
+      "old": "    ck_cl_ref_ok \"$p\" 0 || return 1",
+      "new": "    :"
+    },
+    {
+      "name": "a 41-char to is taken",
+      "old": "local to='^([a-z][a-z0-9-]{0,39}|",
+      "new": "local to='^([a-z][a-z0-9-]{0,40}|"
+    },
+    {
+      "name": "an 81-char scope is taken",
+      "old": "local scope='^[A-Za-z0-9._#@:-]{1,80}$'",
+      "new": "local scope='^[A-Za-z0-9._#@:-]{1,81}$'"
+    },
+    {
+      "name": "needs takes anything",
+      "old": "    needs) [[ $v == owner || $v == none ]] ;;",
+      "new": "    needs) true ;;"
+    },
+    {
+      "name": "class takes anything",
+      "old": "    class) [[ $v == D || $v == G ]] ;;",
+      "new": "    class) true ;;"
+    },
+    {
+      "name": "due takes anything",
+      "old": "    due|eta|decide_by) [[ $v =~ $CK_CL_TIME_RE ]] ;;",
+      "new": "    due|eta|decide_by) true ;;"
+    },
+    {
+      "name": "re takes anything",
+      "old": "    re|sup) ck_cl_ref_ok \"$v\" 1 ;;",
+      "new": "    re|sup) true ;;"
+    },
+    {
+      "name": "dep takes anything",
+      "old": "    dep) ck_cl_dep_ok \"$v\" ;;",
+      "new": "    dep) true ;;"
+    },
+    {
+      "name": "model takes anything",
+      "old": "    model) [[ $v == opus ]] ;;",
+      "new": "    model) true ;;"
+    },
+    {
+      "name": "by takes anything",
+      "old": "    by) [[ $v =~ $to || $v == owner || $v == owner-script ]] ;;",
+      "new": "    by) true ;;"
+    },
+    {
+      "name": "step takes anything",
+      "old": "    step) [[ $v =~ $step ]] ;;",
+      "new": "    step) true ;;"
+    },
+    {
+      "name": "via not allowed on a full line",
+      "old": "1:model|1:by|1:via) return 0 ;;",
+      "new": "1:model|1:by) return 0 ;;"
+    },
+    {
+      "name": "short lines take any key",
+      "old": "    0:to|0:by) return 0 ;;",
+      "new": "    0:*) return 0 ;;"
+    },
+    {
+      "name": "step allowed on any short kind",
+      "old": "      if [[ $2 == intent ]]; then return 0; fi",
+      "new": "      return 0"
+    },
+    {
+      "name": "check= never cuts the head",
+      "old": "  if ((${#h2} < ${#h1})); then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a double space is taken",
+      "old": " || $head == *\"  \"* ]]; then",
+      "new": " ]]; then"
+    },
+    {
+      "name": "a one-token head is an envelope",
+      "old": "if ((${#toks[@]} < 2)); then CK_CL_WHY='not an envelope line'",
+      "new": "if ((${#toks[@]} < 1)); then CK_CL_WHY='not an envelope line'"
+    },
+    {
+      "name": "the inverted form is not named",
+      "old": "then CK_CL_WHY='inverted form'; return 1; fi",
+      "new": "then CK_CL_WHY='not an envelope line'; return 1; fi"
+    },
+    {
+      "name": "a bad first token is taken",
+      "old": "  if ! ck_cl_ref_ok \"${toks[0]}\" 1; then CK_CL_WHY='not an envelope line'; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "an unknown kind is taken",
+      "old": "  if [[ $CK_CL_KINDS != *\" $kind \"* ]]; then CK_CL_WHY='not an envelope line'; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "a short kind is never short",
+      "old": "    full=0\n",
+      "new": "    full=1\n"
+    },
+    {
+      "name": "scope= does not make a short kind full",
+      "old": "        scope=*|needs=*|due=*) full=1 ;;",
+      "new": "        needs=*|due=*) full=1 ;;"
+    },
+    {
+      "name": "check= on a full line is taken",
+      "old": "  if ((full && has_check)); then CK_CL_WHY='bad check'; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "a token without = is taken",
+      "old": "    if [[ $t != *=* ]]; then CK_CL_WHY='bad key'; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "an unknown key is taken",
+      "old": "    if ! ck_cl_key_ok \"$full\" \"$kind\" \"$key\"; then CK_CL_WHY='bad key'; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "a repeated key is taken",
+      "old": "    if [[ -n ${seen[$key]+x} ]]; then CK_CL_WHY='bad key'; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "a bad value is taken",
+      "old": "    if ! ck_cl_val \"$key\" \"$val\"; then CK_CL_WHY=\"bad $key\"; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "full lines need no scope",
+      "old": "if ((full)); then req=(to scope needs due by)",
+      "new": "if ((full)); then req=(to needs due by)"
+    },
+    {
+      "name": "short lines need no by",
+      "old": "; else req=(by); fi",
+      "new": "; else req=(); fi"
+    },
+    {
+      "name": "missing fields pass",
+      "old": "  if [[ -n $miss ]]; then CK_CL_WHY=\"missing$miss\"; return 1; fi",
+      "new": ":"
+    },
+    {
+      "name": "a relative outbox path is taken",
+      "old": "      *) ck_cl_bad_outboxes ;;\n    esac",
+      "new": "      *) ;;\n    esac"
+    },
+    {
+      "name": "a duplicate outbox name is taken",
+      "old": "    if ((dup)); then ck_cl_bad_outboxes; fi",
+      "new": ":"
+    },
+    {
+      "name": "~/ is not expanded",
+      "old": "'~/'*) path=$HOME/${path#'~/'} ;;",
+      "new": "'~/'*) ;;"
+    },
+    {
+      "name": "a 41-char outbox name is taken",
+      "old": "nre='^([a-z][a-z0-9-]{0,39})=(.+)$'",
+      "new": "nre='^([a-z][a-z0-9-]{0,40})=(.+)$'"
+    },
+    {
+      "name": "share_target 101 is taken",
+      "old": "((10#$v <= 100)); then CK_CL_TARGET",
+      "new": "((10#$v <= 101)); then CK_CL_TARGET"
+    },
+    {
+      "name": "share_days 31 is taken",
+      "old": "((10#$v <= 30)); then CK_CL_DAYS",
+      "new": "((10#$v <= 31)); then CK_CL_DAYS"
+    },
+    {
+      "name": "a symlinked outbox is taken",
+      "old": "if [[ -f $CK_CL_PATH && ! -L $CK_CL_PATH ]]; then\n",
+      "new": "if [[ -f $CK_CL_PATH ]]; then\n"
+    },
+    {
+      "name": "the state dir is not 700",
+      "old": "chmod 700 \"$CK_CL_DIR\"",
+      "new": "chmod 755 \"$CK_CL_DIR\""
+    },
+    {
+      "name": "tsv files are not 600",
+      "old": "if printf '%s' \"$2\" >\"$tmp\" && chmod 600 \"$tmp\"",
+      "new": "if printf '%s' \"$2\" >\"$tmp\" && chmod 644 \"$tmp\""
+    },
+    {
+      "name": "a NUL byte is taken",
+      "old": "((10#$n == CK_CL_SIZE)) || ck_die 65",
+      "new": "true || ck_die 65"
+    },
+    {
+      "name": "an offset mid-line is taken",
+      "old": "  ck_cl_lf_at \"$CK_CL_PATH\" $((off - 1))\n}",
+      "new": "  true\n}"
+    },
+    {
+      "name": "the cursor row is duplicated",
+      "old": "        if ((! done)); then out+=$1$'\\t'$2$'\\t'$3$'\\n'; fi\n        done=1",
+      "new": "        out+=$1$'\\t'$2$'\\t'$3$'\\n'\n        done=0"
+    },
+    {
+      "name": "a repointed share cursor is taken",
+      "old": "[[ -z $CK_CL_CUR_PATH || $CK_CL_CUR_PATH == \"$CK_CL_PATH\" ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a cursor row with an empty path is taken",
+      "old": "$CK_CL_NUM_RE && -n $p && $p != *$'\\t'* ]] || ck_die 1 \"the crewline cursor",
+      "new": "$CK_CL_NUM_RE && $p != *$'\\t'* ]] || ck_die 1 \"the crewline cursor"
+    },
+    {
+      "name": "a share row is not added to",
+      "old": "$((10#$s + add_s))$'\\t'$((10#$o + add_o))",
+      "new": "$((10#$s))$'\\t'$((10#$o))"
+    },
+    {
+      "name": "the boundary line is tolerated",
+      "old": "elif ((sf && off >= CK_CL_SF_OFF)); then",
+      "new": "elif ((sf && off > CK_CL_SF_OFF)); then"
+    },
+    {
+      "name": "malformed is never reported",
+      "old": "elif ((sf && off >= CK_CL_SF_OFF)); then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "blank lines are scanned",
+      "old": "    if [[ ! $line =~ $blank ]]; then\n      if ck_cl_judge",
+      "new": "    if true; then\n      if ck_cl_judge"
+    },
+    {
+      "name": "a shrunk file is counted",
+      "old": "  if ((CK_CL_CUR > CK_CL_SIZE)); then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "record counts blank lines",
+      "old": "    if [[ ! $line =~ $blank ]]; then\n      n_of=",
+      "new": "    if true; then\n      n_of="
+    },
+    {
+      "name": "record counts every line strict",
+      "old": "      if ck_cl_judge \"$line\"; then n_strict=",
+      "new": "      if true; then n_strict="
+    },
+    {
+      "name": "record writes an empty row",
+      "old": "  if ((n_of > 0)); then ck_cl_row_add",
+      "new": "  if true; then ck_cl_row_add"
+    },
+    {
+      "name": "the cursor never moves",
+      "old": "  if ((end != start)); then ck_cl_cursor_set \"$name\" \"$end\" \"$CK_CL_PATH\"; fi",
+      "new": ":"
+    },
+    {
+      "name": "an old newest row still counts",
+      "old": "    if ((CK_CL_DAY - prev <= 7)); then",
+      "new": "    if true; then"
+    },
+    {
+      "name": "an 8-day newest row counts",
+      "old": "    if ((CK_CL_DAY - prev <= 7)); then",
+      "new": "    if ((CK_CL_DAY - prev <= 8)); then"
+    },
+    {
+      "name": "an 8-day gap does not reset",
+      "old": "        if ((prev - dn > 7)); then break; fi",
+      "new": "        :"
+    },
+    {
+      "name": "a 7-day gap resets",
+      "old": "        if ((prev - dn > 7)); then break; fi",
+      "new": "        if ((prev - dn >= 7)); then break; fi"
+    },
+    {
+      "name": "a day below the target counts",
+      "old": "if ((ov < 1 || sv * 100 < target * ov)); then break; fi",
+      "new": ":"
+    },
+    {
+      "name": "a day at the target does not count",
+      "old": "sv * 100 < target * ov)); then break",
+      "new": "sv * 100 <= target * ov)); then break"
+    },
+    {
+      "name": "ready at k one short",
+      "old": "  if ((k >= days)); then state=ready",
+      "new": "  if ((k + 1 >= days)); then state=ready"
+    },
+    {
+      "name": "the newest day is not last",
+      "old": "    d=${dates[0]}\n",
+      "new": "    d=${dates[${#dates[@]}-1]}\n"
+    },
+    {
+      "name": "the day number is off for leap years",
+      "old": "doe=$((yoe * 365 + yoe / 4 - yoe / 100 + doy))",
+      "new": "doe=$((yoe * 365 + doy))"
+    },
+    {
+      "name": "no LF repair",
+      "old": "then pre=$'\\n'; fi",
+      "new": "then pre=''; fi"
+    },
+    {
+      "name": "the line id is never checked",
+      "old": "  if ck_cl_ref_ok \"$tok\" 1; then CK_CL_LID=$tok; else CK_CL_LID=-; fi",
+      "new": "  CK_CL_LID=$tok"
+    },
+    {
+      "name": "the line id is always a dash",
+      "old": "  if ck_cl_ref_ok \"$tok\" 1; then CK_CL_LID=$tok; else CK_CL_LID=-; fi",
+      "new": "  CK_CL_LID=-"
+    },
+    {
+      "name": "the line id takes the whole line",
+      "old": "  tok=${tok%% *}\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "the line id drops the prefix",
+      "old": "  if ck_cl_ref_ok \"$tok\" 1; then CK_CL_LID=$tok;",
+      "new": "  if ck_cl_ref_ok \"$tok\" 1; then CK_CL_LID=${tok#*:};"
+    },
+    {
+      "name": "two names on one path are taken",
+      "old": " || ${CK_CL_PATHS[i]} == \"$path\" ]]; then dup=1; fi",
+      "new": " ]]; then dup=1; fi"
+    },
+    {
+      "name": "a switch record offset is not checked",
+      "old": "[[ $o =~ $CK_CL_NUM_RE && $a =~ $CK_CL_TIME_RE && -n $p",
+      "new": "[[ -n $o && $a =~ $CK_CL_TIME_RE && -n $p"
+    },
+    {
+      "name": "a switch record time is not checked",
+      "old": "[[ $o =~ $CK_CL_NUM_RE && $a =~ $CK_CL_TIME_RE && -n $p",
+      "new": "[[ $o =~ $CK_CL_NUM_RE && -n $a && -n $p"
+    },
+    {
+      "name": "a switch record with no path is taken",
+      "old": "$CK_CL_TIME_RE && -n $p && $p != *$'\\t'* ]]",
+      "new": "$CK_CL_TIME_RE && $p != *$'\\t'* ]]"
+    },
+    {
+      "name": "a repointed outbox is taken",
+      "old": "[[ $CK_CL_SF_PATH == \"$CK_CL_PATH\" ]] || ck_die 65",
+      "new": "true || ck_die 65"
+    },
+    {
+      "name": "a missing final LF is not added",
+      "old": "then old+=$'\\n'; fi",
+      "new": "then :; fi"
+    },
+    {
+      "name": "a share row date is not checked",
+      "old": "[[ $d =~ $dre && $s =~ $nre && $o =~ $nre ]]",
+      "new": "[[ -n $d && $s =~ $nre && $o =~ $nre ]]"
+    },
+    {
+      "name": "a share row strict count is not checked",
+      "old": "[[ $d =~ $dre && $s =~ $nre && $o =~ $nre ]]",
+      "new": "[[ $d =~ $dre && -n $s && $o =~ $nre ]]"
+    },
+    {
+      "name": "a share row line count is not checked",
+      "old": "[[ $d =~ $dre && $s =~ $nre && $o =~ $nre ]]",
+      "new": "[[ $d =~ $dre && $s =~ $nre && -n $o ]]"
+    },
+    {
+      "name": "the NUL check runs on an empty file",
+      "old": "  ((CK_CL_SIZE > 0)) || return 0\n",
+      "new": ""
+    },
+    {
+      "name": "the span reads with a count of 0",
+      "old": "  ((n > 0)) || return 0\n  tail -c",
+      "new": "  tail -c"
+    },
+    {
+      "name": "an unreadable switch record reads as never switched",
+      "old": "[[ -r $f ]] || ck_die 1 \"cannot read the crewline switch record\"\n  while IFS=",
+      "new": "true\n  while IFS="
+    },
+    {
+      "name": "an unreadable state directory reads as empty",
+      "old": "[[ -r $CK_CL_DIR && -x $CK_CL_DIR ]] || ck_die 1 \"cannot read the crewline state\"",
+      "new": ":"
+    },
+    {
+      "name": "an unreadable cursor reads as no cursor",
+      "old": "[[ -r $f ]] || ck_die 1 \"cannot read the crewline cursor\"\n  while IFS= read",
+      "new": "true\n  while IFS= read"
+    },
+    {
+      "name": "an unreadable outbox is taken",
+      "old": "[[ -r $CK_CL_PATH ]] || ck_die 65 \"the outbox $n cannot be read\"",
+      "new": ":"
+    },
+    {
+      "name": "an unreadable crewkit state directory reads as empty",
+      "old": "[[ -r $up && -x $up ]] || ck_die 1 \"cannot read the crewline state\"",
+      "new": ":"
+    },
+    {
+      "name": "a dangling symlink at the switch record reads as never switched",
+      "old": "[[ -e $f || -L $f ]] || return 1",
+      "new": "[[ -e $f ]] || return 1"
+    },
+    {
+      "name": "a cursor in the middle of a line is counted from",
+      "old": "  if ! ck_cl_offset_ok \"$CK_CL_CUR\"; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "any prefix is taken",
+      "old": "$id == \"$CK_CL_IDP\":* && ",
+      "new": "$id == *:* && "
+    },
+    {
+      "name": "an unset prefix takes a bare colon",
+      "old": "-n $CK_CL_IDP && ",
+      "new": ""
+    },
+    {
+      "name": "a bad id prefix is accepted",
+      "old": "if [[ -n $v && ! $v =~ $re ]]; then ck_die 78 \"crewline.id_prefix",
+      "new": "if false; then ck_die 78 \"crewline.id_prefix"
+    }
+  ]
+}

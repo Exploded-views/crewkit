@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""crewkit-sockwrite: write one user message to a Claude session's messaging socket.
+
+Run as `python3 -I libexec/crewkit-sockwrite`. The request text comes from stdin only.
+
+Environment:
+  CLAUDE_CODE_MESSAGING_SOCKET   the unix socket to write to
+  CLAUDE_CODE_MESSAGING_TOKEN    the token for the auth line (never printed)
+  CK_SOCKWRITE_T                 seconds to keep reading frames after the write (default 3)
+  CK_SOCKWRITE_LIMIT             seconds for the whole writer (default 5)
+
+Wire: two newline-terminated JSON lines (the auth line, then the user line), then the write side
+is shut down. Frames read back within T decide the result.
+
+Stdout: one JSON line, {"result": "ok"|"refused"|"no-socket"|"error", "frame": null|{"type","class"}}.
+A refused frame is reported by its type and a reason class only, never its text.
+"""
+import json
+import os
+import select
+import socket
+import sys
+import time
+
+DEFAULT_T = 3.0
+DEFAULT_LIMIT = 5.0
+ERROR_TYPES = ("error", "denied", "refused", "rejected")
+
+
+def knob(name, default):
+    try:
+        v = float(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return v if v >= 0 else default
+
+
+def emit(result, frame=None):
+    sys.stdout.write(json.dumps({"result": result, "frame": frame}) + "\n")
+    sys.stdout.flush()
+    sys.exit(0 if result == "ok" else 1)
+
+
+def reason_class(frame):
+    """A fixed word for why a frame refused. Never any text taken from the frame."""
+    parts = []
+    for k in ("code", "reason", "subtype"):
+        v = frame.get(k)
+        if isinstance(v, str):
+            parts.append(v.lower())
+    text = " ".join(parts)
+    if "rate" in text or "limit" in text or "queue" in text:
+        return "rate-limited"
+    if "dup" in text:
+        return "duplicate"
+    if "auth" in text or "token" in text:
+        return "auth"
+    if "held" in text or "pending" in text:
+        return "held"
+    if "den" in text or "forbid" in text or "perm" in text or "disabled" in text:
+        return "denied"
+    return "other"
+
+
+def refusal(frame):
+    ftype = frame.get("type")
+    return {"type": ftype if ftype in ERROR_TYPES else "other", "class": reason_class(frame)}
+
+
+def send_all(sock, data, deadline):
+    off = 0
+    while off < len(data):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        _, w, _ = select.select([], [sock], [], left)
+        if not w:
+            return False
+        try:
+            off += sock.send(data[off:off + 65536])
+        except (BlockingIOError, InterruptedError):
+            continue
+    return True
+
+
+def error_frame(line):
+    """The frame (dict) in one line if it is an error frame, else None."""
+    try:
+        frame = json.loads(line.decode("utf-8", "replace"))
+    except ValueError:
+        return None
+    if isinstance(frame, dict) and frame.get("type") in ERROR_TYPES:
+        return frame
+    return None
+
+
+def read_frames(sock, until):
+    """Read lines until `until`. Return an error frame (dict) if one arrives, else None.
+
+    At the end of the stream a last frame with no trailing newline is parsed like any other."""
+    buf = b""
+    while True:
+        left = until - time.monotonic()
+        if left <= 0:
+            return None
+        r, _, _ = select.select([sock], [], [], left)
+        if not r:
+            return None
+        try:
+            chunk = sock.recv(65536)
+        except (BlockingIOError, InterruptedError):
+            continue
+        except OSError:
+            return None
+        if not chunk:
+            return error_frame(buf) if buf.strip() else None
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            frame = error_frame(line)
+            if frame is not None:
+                return frame
+        if len(buf) > 1 << 20:
+            buf = b""
+
+
+def main():
+    start = time.monotonic()
+    t_read = knob("CK_SOCKWRITE_T", DEFAULT_T)
+    limit = knob("CK_SOCKWRITE_LIMIT", DEFAULT_LIMIT)
+    hard = start + limit
+
+    text = sys.stdin.buffer.read().decode("utf-8", "replace")
+
+    path = os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET", "")
+    if not path or not os.path.exists(path):
+        emit("no-socket")
+    token = os.environ.get("CLAUDE_CODE_MESSAGING_TOKEN", "")
+    if not token:
+        emit("error")
+
+    auth = json.dumps({"type": "auth", "token": token})
+    user = json.dumps({"type": "user", "message": {"role": "user", "content": text}})
+    data = (auth + "\n" + user + "\n").encode("utf-8")
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(max(0.01, hard - time.monotonic()))
+        try:
+            sock.connect(path)
+        except FileNotFoundError:
+            emit("no-socket")
+        sock.setblocking(False)
+        if not send_all(sock, data, hard):
+            emit("error")
+        sock.shutdown(socket.SHUT_WR)
+        until = min(time.monotonic() + t_read, hard)
+        frame = read_frames(sock, until)
+    finally:
+        sock.close()
+    if frame is not None:
+        emit("refused", refusal(frame))
+    emit("ok")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        # No text of the exception: it could carry the path or a value we never print.
+        emit("error")

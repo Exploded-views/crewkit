@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mutate.py: mutation check for one file's safety lines.
 
-Usage: tools/mutate.py [--slice K/N | --baseline] SPEC.json [SPEC.json ...]
+Usage: tools/mutate.py [--slice K/N] [--first K] SPEC.json... | --baseline SPEC.json...
 
 A spec names the target, the suite that guards it, and the mutants:
 
@@ -27,6 +27,13 @@ default 45, 3x the slowest test measured) in place of the caller's: a mutant tha
 is killed by bats's watchdog then, not after a bats file's own default (120 s) or the Linux
 gate's (300 s). A test that is slow for that limit fails the baseline, so it stops the run
 rather than count as a kill.
+Every suite run also gets its own new, empty PYTHONPYCACHEPREFIX directory outside the tree, removed
+when that run ends: cached bytecode is keyed by the source's mtime in whole seconds and its size, so
+two same-size mutants written in the same second would share it. The directory may be written (a
+caller's PYTHONDONTWRITEBYTECODE is dropped): a suite that starts Python many times would otherwise
+compile the whole standard library part it uses at every start.
+The target's own .pyc in the temp tree is also deleted before each run, for a suite child that
+ignores the environment (python3 -I/-E, a reset environment).
 Each mutant's suite also has a per-mutant limit, the optional spec key "mutant_timeout" (whole
 seconds, 1 to 3600, the length of a crew-heavy slot; default max(60, 3 x the unmutated suite's
 wall time, rounded up) + 2 x MUTATE_BATS_TEST_TIMEOUT, room for two bats tests that each wait out
@@ -57,17 +64,57 @@ baseline still runs for each slice, and the summary names it ("slice 2/4: all 46
 With several specs the slice applies to each. --baseline runs only each spec's unmutated suite and
 the up-front checks (each `old` occurs once and the mutant parses), never a mutant: the check that a
 tree's suites are green, for the export checklist. It exits 0 when every baseline passes and every
-mutant applies, 1 otherwise. The two options can't be combined.
+mutant applies, 1 otherwise. --baseline can't be combined with --slice or --first.
+
+--first K runs only the first K mutants of the selection (after --slice, when it is given; the
+whole spec otherwise): a baseline and about 5 mutants are a cheap measurement of the seconds a mutant
+takes. The up-front checks cover only the mutants it runs, and the summary doesn't claim the whole
+spec ("first 5 of 242: all 5 mutants killed", "slice 2/4, first 5 of 61: ..."). K is a whole number of
+at least 1, --first is given once, and it can't be combined with --baseline.
+
+After each spec's summary a timing line is printed:
+  timing: baseline 12.3 s; 5 mutants in 61.0 s, 12.2 s a mutant (max 15.1 s)
+with the baseline rounded to the nearest 0.1 s and the mutant figures (T, P and X) rounded up to the next 0.1 s, so a measured rate never shows as 0.0. The mutant count is the mutants whose suite ran (not those that
+did not apply or were invalid); a TIMEOUT counts at its limit. With --baseline the line is only
+`timing: baseline B s`, and with no mutant run `timing: baseline B s; no mutants run`. If a signal
+(a handled SIGTERM, SIGHUP or SIGINT, one not ignored when the run started: an outer `timeout`)
+ends the run after the baseline finished, the line is still printed for the mutants that finished,
+followed by `; cut short by signal N` (`timing: baseline B s; no mutants run; cut short by signal N`
+when none had); the mutant running at the time is not counted,
+and the exit status is still 128 + N. A signal before the baseline finished prints no timing line, and
+under --baseline none is printed on a signal. A closed output pipe
+drops the cut line; the exit is still 128 + N. The sizing
+rule for CI slices (tools/mutant-budget.py) takes its figures from these lines.
 
 A mutation run is a heavy job: it refuses to start unless it holds the machine's heavy lock
 (~/.local/state/crew/heavy.lock, or the user-only `heavy_lock` setting), so run it as
-  crew-heavy run <secs> python3 tools/mutate.py SPEC.json
+  heavyq.sh <secs> python3 tools/mutate.py SPEC.json
+(That is your own wrapper that runs one heavy job at a time (called heavyq.sh here).)
 tools/heavy_lock.py proves the hold (an inherited descriptor on the lock file while the lock is
 held; a crew-heavy run's shared lock also needs its slot) and passes where there is no crew state
-dir (CI, containers, public installs).
+dir and no bitc state (~/.local/state/bitc, ~/.config/bitc/bitc.toml) (CI, containers, public installs).
+
+Every suite run (the baseline too) is confined by tools/signal_scope.py: Linux Landlock's signal
+scope (ABI 6, kernel 6.12 or later) is set in the suite's process before it executes, so the suite
+and everything it starts can signal only themselves, never mutate.py or any other process of the
+user (a mutant that breaks a guard in front of a mocked process launch can signal pid 1 as a
+process group). The suite and all it starts run with no_new_privs: sudo and other setuid programs
+gain no rights. mutate.py, outside the scope, can still end the suite. There is no way to run
+unconfined: where the scope cannot be set (macOS, an older kernel, no Landlock) mutate.py prints
+`mutate.py: refusing to run: <why>` and exits 1, before it copies anything. It asks once, after the
+heavy-lock check. (A mutate.py whose own parent is init is not refused: it runs, and each suite is
+confined with mutate.py as its parent. Only the launcher form below refuses a parent of pid 1.
+A mutate.py that is itself pid 1 is refused.)
+A SIGCHLD inherited as ignored is set back to its default first thing in main(): with it ignored,
+subprocess reads every suite result as 0. A launch that fails later (the confinement
+refused in the child, or an OS error such as a missing suite command) ends the run with exit 1 and its
+own line, which adds the likely reason from a second scope check ("no reason found on a second check"
+when there is none), never as a kill or a survivor.
+tools/signal_scope.py also runs as a launcher around one run: see its docstring.
 
 Exit 0 = every mutant killed, 1 = a mutant survived, timed out, didn't apply, was invalid, the spec
-is bad, or the baseline failed or timed out, or the heavy lock isn't held, 2 = usage (a bad option or --slice, or a
+is bad, or the baseline failed or timed out, or the heavy lock isn't held, or the suite cannot be
+confined or started, 2 = usage (a bad option, --slice or --first, or a
 bad MUTATE_BATS_TEST_TIMEOUT).
 """
 import json
@@ -86,6 +133,8 @@ import unicodedata
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import heavy_lock  # noqa: E402  (the one heavy-lock check, shared by every mutation runner)
+import safe_kill  # noqa: E402  (the one way to signal a group: it refuses a mock, 0, 1 and negatives)
+import signal_scope  # noqa: E402  (every suite runs where it can signal only itself)
 
 
 def say(*args):
@@ -147,12 +196,13 @@ def first_failing(output):
 def stop_group(proc):
     """End the suite's process group, by its exact pgid: TERM, then KILL after 2 s if any of it
     is still there. The KILL is in a `finally`: however the grace ends (a signal's SystemExit
-    included) the group is not left running."""
+    included) the group is not left running. A pid that is not a real int above 1 raises
+    safe_kill.UnsafeTarget, which is not caught here."""
     pgid = proc.pid
     gone = False
     try:
         try:
-            os.killpg(pgid, signal.SIGTERM)
+            safe_kill.kill_group(pgid, signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
             gone = True
             return
@@ -160,7 +210,7 @@ def stop_group(proc):
         while time.monotonic() < deadline:
             proc.poll()  # reap the leader, or the group never looks empty
             try:
-                os.killpg(pgid, 0)
+                safe_kill.kill_group(pgid, 0)
             except (ProcessLookupError, PermissionError):  # macOS: EPERM once only zombies are left
                 gone = True
                 return
@@ -168,15 +218,16 @@ def stop_group(proc):
     finally:
         if not gone:
             try:
-                os.killpg(pgid, signal.SIGKILL)
+                safe_kill.kill_group(pgid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass
 
 
 def sweep_group(pgid):
-    """KILL whatever is left of a finished suite's group (a daemon it started)."""
+    """KILL whatever is left of a finished suite's group (a daemon it started). A pgid that is not a
+    real int above 1 raises safe_kill.UnsafeTarget, which is not caught here."""
     try:
-        os.killpg(pgid, signal.SIGKILL)
+        safe_kill.kill_group(pgid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
 
@@ -197,14 +248,24 @@ def on_signal(signum, frame):
     sys.exit(128 + signum)
 
 
+class LaunchError(Exception):
+    """The suite could not be started: its confinement was refused in the child (SubprocessError) or the
+    launch failed (OSError, for instance a suite command that is gone). The original is __cause__."""
+
+
 def run_suite(cmd, cwd, env, timeout=None):
-    """Run the suite in its own process group. Returns (returncode, output, timed_out)."""
+    """Run the suite in its own process group, confined (signal_scope) so it can signal nothing outside
+    itself. Returns (returncode, output, timed_out); LaunchError when it could not be started."""
     proc = None
     _STATE["pending"] = None
     _STATE["spawning"] = True
     try:
-        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+        try:
+            proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, errors="replace",
+                                    start_new_session=True, preexec_fn=signal_scope.preexec())
+        except (subprocess.SubprocessError, OSError) as e:  # the launch itself, nothing else
+            raise LaunchError(str(e)) from e
         _STATE["spawning"] = False
         if _STATE["pending"] is not None:
             sys.exit(128 + _STATE["pending"])
@@ -344,9 +405,20 @@ def slice_of(items, k, n):
     return items[k - 1::n]
 
 
+FIRST = re.compile(r"([0-9]{1,6})\Z")
+
+
+def parse_first(text):
+    """K as a whole number >= 1, or UsageError."""
+    m = FIRST.match(text)
+    if not m or int(m.group(1)) < 1:
+        raise UsageError(f"--first wants a whole number of at least 1, not {text[:40]!r}")
+    return int(m.group(1))
+
+
 def parse_args(argv):
-    """(slice or None, baseline_only, specs), or UsageError."""
-    slice_, baseline, specs = None, False, []
+    """(slice or None, baseline_only, first or None, specs), or UsageError."""
+    slice_, baseline, first, specs = None, False, None, []
     args = list(argv)
     while args:
         a = args.pop(0)
@@ -360,6 +432,16 @@ def parse_args(argv):
             else:
                 a = a[len("--slice="):]
             slice_ = parse_slice(a)
+        elif a == "--first" or a.startswith("--first="):
+            if first is not None:
+                raise UsageError("--first given twice")
+            if a == "--first":
+                if not args:
+                    raise UsageError("--first wants a number K")
+                a = args.pop(0)
+            else:
+                a = a[len("--first="):]
+            first = parse_first(a)
         elif a == "--baseline":
             baseline = True
         elif a.startswith("-"):
@@ -368,12 +450,31 @@ def parse_args(argv):
             specs.append(a)
     if slice_ and baseline:
         raise UsageError("--baseline and --slice can't be combined")
+    if first is not None and baseline:
+        raise UsageError("--baseline and --first can't be combined")
     if not specs:
-        raise UsageError("--slice and --baseline need a spec" if slice_ or baseline else "no spec given")
-    return slice_, baseline, specs
+        raise UsageError("--slice, --first and --baseline need a spec" if slice_ or baseline or first else "no spec given")
+    return slice_, baseline, first, specs
 
 
-def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False):
+def up(secs):
+    """SECS rounded up to the next 0.1 s (a rate that was measured never shows as 0.0)."""
+    return math.ceil(round(secs * 10, 6)) / 10
+
+
+def timing_line(baseline_secs, durations, baseline_only):
+    """The line after a spec's summary: the baseline, and K mutants in T s, P s a mutant (max X s)."""
+    line = f"  timing: baseline {baseline_secs:.1f} s"
+    if baseline_only:
+        return line
+    if not durations:
+        return line + "; no mutants run"
+    total = sum(durations)
+    return (f"{line}; {len(durations)} mutants in {up(total):.1f} s, {up(total / len(durations)):.1f} s a mutant"
+            f" (max {up(max(durations)):.1f} s)")
+
+
+def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, first=None):
     spec = json.loads(spec_path.read_text())
     if "mutant_timeout" in spec and not valid_mutant_timeout(spec["mutant_timeout"]):
         say(f"{spec['target']}:\n  mutant_timeout must be a whole number of seconds, 1 to {MAX_MUTANT_TIMEOUT}")
@@ -386,7 +487,9 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False):
     except UnsafeLink as e:
         say(f"{spec['target']}:\n  can't copy the tree: {e}")
         return 1
+    cache_root = None
     try:
+        cache_root = tempfile.mkdtemp(prefix="mutate-pyc-")  # outside the tree, which is the suite's cwd
         target = tree / spec["target"]
         original = target.read_text()
         cmd = suite_cmd(root, spec["suite"])
@@ -394,14 +497,25 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False):
         said = []  # the last run's output, for the report of a failing baseline
 
         def suite(timeout=None):
+            fresh = tempfile.mkdtemp(dir=cache_root)
             env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)
-            result = run_suite(cmd, tree, env, timeout)
+            env["PYTHONPYCACHEPREFIX"] = fresh
+            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            # A suite child that ignores the environment (python3 -I/-E, a reset env) ignores the prefix
+            # too and uses the in-tree cache, so drop the target's own bytecode before each run.
+            for stale in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
+                stale.unlink(missing_ok=True)
+            try:
+                result = run_suite(cmd, tree, env, timeout)
+            finally:
+                shutil.rmtree(fresh, ignore_errors=True)
             said[:] = [result[1]]
             return result
 
         say(f"{spec['target']}:")
         started = time.monotonic()
         rc, _, timed_out = suite(MAX_MUTANT_TIMEOUT)
+        baseline_secs = time.monotonic() - started
         if timed_out:
             say(f"  the unmutated suite timed out after {MAX_MUTANT_TIMEOUT} s; fix it first")
             return 1
@@ -410,55 +524,91 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False):
             for line in failure_report(spec["suite"], rc, said[0]):
                 say(line)
             return 1
-        limit = spec.get("mutant_timeout") or default_mutant_timeout(time.monotonic() - started, test_timeout)
+        durations = []  # one per mutant whose suite ran, a TIMEOUT at its limit
         bad = 0
         timeouts = 0
-        mutants = spec["mutants"] if slice_ is None else slice_of(spec["mutants"], *slice_)
-        for m in mutants:
-            n = original.count(m["old"])
-            if n != 1:
-                say(f"  NOT APPLIED  {m['name']} (old text found {n} times)")
-                bad = 1
-                continue
-            mutated = original.replace(m["old"], m["new"])
-            if not parses(target, mutated):
-                say(f"  INVALID      {m['name']} (the mutant doesn't parse; fix it)")
-                bad = 1
-                continue
+        try:
+            limit = spec.get("mutant_timeout") or default_mutant_timeout(baseline_secs, test_timeout)
+            mutants = spec["mutants"] if slice_ is None else slice_of(spec["mutants"], *slice_)
+            selected = len(mutants)
+            if first is not None:
+                mutants = mutants[:first]
+            for m in mutants:
+                n = original.count(m["old"])
+                if n != 1:
+                    say(f"  NOT APPLIED  {m['name']} (old text found {n} times)")
+                    bad = 1
+                    continue
+                mutated = original.replace(m["old"], m["new"])
+                if not parses(target, mutated):
+                    say(f"  INVALID      {m['name']} (the mutant doesn't parse; fix it)")
+                    bad = 1
+                    continue
+                if baseline_only:
+                    continue
+                target.write_text(mutated)
+                began = time.monotonic()
+                rc, output, timed_out = suite(limit)
+                took = time.monotonic() - began
+                durations.append(limit if timed_out else took)
+                target.write_text(original)
+                if timed_out:
+                    timeouts += 1
+                    bad = 1
+                    say(f"  TIMEOUT      {m['name']} ({limit} s)")
+                    continue
+                killed = rc != 0
+                by = first_failing(output) if killed else None
+                say(("  killed       " if killed else "  SURVIVED     ") + m["name"] + (f"  [by: {by}]" if by else ""))
+                bad |= not killed
+            total = len(mutants)
+            tags = ([f"slice {slice_[0]}/{slice_[1]}"] if slice_ else []) + (
+                [f"first {total} of {selected}"] if first is not None else [])
+            tag = ", ".join(tags) + ": " if tags else ""
             if baseline_only:
-                continue
-            target.write_text(mutated)
-            rc, output, timed_out = suite(limit)
-            target.write_text(original)
-            if timed_out:
-                timeouts += 1
-                bad = 1
-                say(f"  TIMEOUT      {m['name']} ({limit} s)")
-                continue
-            killed = rc != 0
-            by = first_failing(output) if killed else None
-            say(("  killed       " if killed else "  SURVIVED     ") + m["name"] + (f"  [by: {by}]" if by else ""))
-            bad |= not killed
-        total = len(mutants)
-        tag = f"slice {slice_[0]}/{slice_[1]}: " if slice_ else ""
-        if baseline_only:
-            say("  a mutant did not apply or was invalid" if bad else f"  baseline passes; all {total} mutants apply")
-        elif bad:
-            note = f" ({timeouts} timed out)" if timeouts else ""
-            say(f"  {tag}a mutant survived, timed out, did not apply or was invalid{note}")
-        else:
-            say(f"  {tag}all {total} mutants killed")
+                say("  a mutant did not apply or was invalid" if bad else f"  baseline passes; all {total} mutants apply")
+            elif bad:
+                note = f" ({timeouts} timed out)" if timeouts else ""
+                say(f"  {tag}a mutant survived, timed out, did not apply or was invalid{note}")
+            else:
+                say(f"  {tag}all {total} mutants killed")
+            say(timing_line(baseline_secs, durations, baseline_only))
+        except SystemExit as e:
+            # A handled signal (on_signal, run_suite) ends the run with 128 + N, here or anywhere after the
+            # baseline up to the timing line: keep the measurement of the mutants that finished (the one
+            # running is not counted). The exit status is unchanged, so a failed print (a closed pipe) is
+            # ignored and its output sent to /dev/null.
+            if not baseline_only and isinstance(e.code, int) and e.code > 128:
+                try:
+                    say(timing_line(baseline_secs, durations, False) + f"; cut short by signal {e.code - 128}")
+                except OSError:
+                    # The bytes that failed to go out stay in stdout's buffer and the flush at shutdown
+                    # fails again (exit 120): send fd 1 to /dev/null so the exit stays 128 + N.
+                    try:
+                        null = os.open(os.devnull, os.O_WRONLY)
+                        try:
+                            os.dup2(null, sys.stdout.fileno())
+                        finally:
+                            os.close(null)
+                    except (OSError, ValueError):
+                        pass
+            raise
         return bad
     finally:
-        shutil.rmtree(tree, ignore_errors=True)
+        try:
+            shutil.rmtree(tree, ignore_errors=True)
+        finally:
+            if cache_root is not None:
+                shutil.rmtree(cache_root, ignore_errors=True)
 
 
 def main(argv):
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)  # an ignored SIGCHLD makes subprocess read every result as 0
     if not argv or any(a in ("-h", "--help") for a in argv):
         print(__doc__.strip(), file=sys.stderr if not argv else sys.stdout)
         return 2 if not argv else 0
     try:
-        slice_, baseline_only, specs = parse_args(argv)
+        slice_, baseline_only, first, specs = parse_args(argv)
     except UsageError as e:
         print(f"mutate.py: {e}", file=sys.stderr)
         return 2
@@ -475,9 +625,19 @@ def main(argv):
     if not heavy_lock.proof():
         print(heavy_lock.refusal("mutate.py", "python3 tools/mutate.py SPEC.json"), file=sys.stderr)
         return 1
+    reason = signal_scope.refusal_reason()
+    if reason is not None:
+        print(f"mutate.py: refusing to run: {reason}", file=sys.stderr)
+        return 1
     root = pathlib.Path(subprocess.run(["git", "rev-parse", "--show-toplevel"],
                                        capture_output=True, text=True, check=True).stdout.strip())
-    return max(run_spec(root, pathlib.Path(a), test_timeout, slice_, baseline_only) for a in specs)
+    try:
+        return max(run_spec(root, pathlib.Path(a), test_timeout, slice_, baseline_only, first) for a in specs)
+    except LaunchError as e:
+        again = signal_scope.refusal_reason()  # the likely reason: Popen reports only "preexec_fn"
+        why = "no reason found on a second check" if again is None else again
+        print(f"mutate.py: the suite could not be started, the run is stopped: {e} ({why})", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

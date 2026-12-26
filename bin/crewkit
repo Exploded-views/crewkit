@@ -5,17 +5,31 @@
 #   crewkit init | join | status | open | ask | doctor [args]
 #   crewkit registry move [args]
 #   crewkit watchline repo | log | check [args]
+#   crewkit crewline check | append | switch | scan | share [args]
+#   crewkit staterow check | waits [args]
+#   crewkit fileroute add | run | list [args]
+#   crewkit hands check | start [args]
+#   crewkit wake run [--once] | check
+#   crewkit bus listen start --session-id ID | mode
 #   crewkit node report | join | drill | authorize | take-registry [args]
 #   crewkit outbox add [args]
 #   crewkit owner send [args]
 #   crewkit holder tokens [args]
+#   crewkit tokens [--hours N] [--json]
+#   crewkit net policy --model FILE
+#   crewkit net client --model FILE --node NAME
+#   crewkit net join --mode MODE --node NAME --model FILE (--key-file FILE | --key-env NAME) [--dry-run]
+#   crewkit node stack render [--pins FILE] [--template FILE]
+#   crewkit node stack check [--pins FILE]
+#   crewkit node up [--pins FILE] [--template FILE] [--dry-run]
+#   crewkit node down [--purge] [--dry-run]
 #
 # This dispatcher only picks the script: `<tree>/libexec/crewkit-<verb>[-<sub>]`, and runs it from
 # $HOME (so no project's .claude/crewkit.md ever applies) with CK_ROOT set to the tree as it was
 # reached (a link to this file is followed, but the tree is not resolved with pwd -P). A verb word
 # must be lowercase words joined by hyphens (the first word without hyphens), and nothing else
 # from argv ever becomes part of a path. A verb is whatever script the tree has: registry, node,
-# holder and owner take a second word. Settings and the shared helpers are the verbs' business
+# holder, owner, net and bus take a second word. Settings and the shared helpers are the verbs' business
 # (lib/settings.sh, libexec/ck/common.sh).
 #
 # Exit (docs/exit-codes.md): the verb's own code; 64 = usage or no such verb; 78 = bash older
@@ -48,9 +62,23 @@ usage: crewkit --version
        crewkit init | join | status | open | ask | outbox | doctor [args]
        crewkit owner send [args]
        crewkit holder tokens [args]
+       crewkit tokens [--hours N] [--json]
        crewkit registry move [args]
        crewkit watchline repo | log | check [args]
+       crewkit crewline check | append | switch | scan | share [args]
+       crewkit staterow check | waits [args]
+       crewkit fileroute add | run | list [args]
+       crewkit hands check | start [args]
+       crewkit wake run [--once] | check
+       crewkit bus listen start --session-id ID | mode
        crewkit node report | join | drill | authorize | take-registry [args]
+       crewkit net policy --model FILE
+       crewkit net client --model FILE --node NAME
+       crewkit net join --mode MODE --node NAME --model FILE (--key-file FILE | --key-env NAME) [--dry-run]
+       crewkit node stack render [--pins FILE] [--template FILE]
+       crewkit node stack check [--pins FILE]
+       crewkit node up [--pins FILE] [--template FILE] [--dry-run]
+       crewkit node down [--purge] [--dry-run]
 USAGE
   exit 64
 }
@@ -85,7 +113,7 @@ ck_word "$1" || ck_usage
 case $1 in *-*) ck_usage ;; esac   # node-report is `node report`, never a one-word verb
 script=crewkit-$1
 case $1 in
-  registry|node|holder|owner)
+  registry|node|holder|owner|net|bus)
     { [ $# -ge 2 ] && ck_word "$2"; } || ck_usage
     script=$script-$2
     shift 2 ;;

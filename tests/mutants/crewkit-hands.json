@@ -1,0 +1,165 @@
+{
+  "target": "libexec/crewkit-hands",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-hands.bats"
+  ],
+  "mutants": [
+    {
+      "name": "a missing flag passes",
+      "old": "    ((found)) || out+=(\"missing-flag --$n\")\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "flags after -- count",
+      "old": "      [[ $a != -- ]] || break\n",
+      "new": ""
+    },
+    {
+      "name": "a flag prefix is enough",
+      "old": "[[ $a != \"--$n\" && $a != \"--$n=\"* ]] || found=1",
+      "new": "[[ $a != \"--$n\"* ]] || found=1"
+    },
+    {
+      "name": "a missing variable passes",
+      "old": "n=${VARS[i]} found=missing-env",
+      "new": "n=${VARS[i]} found=''"
+    },
+    {
+      "name": "any value passes",
+      "old": "[[ ${a#*=} != \"${VAR_VALUES[i]}\" ]] || found=''",
+      "new": "found=''"
+    },
+    {
+      "name": "a forbidden variable passes",
+      "old": "{ out+=(\"forbidden-env $n\"); break; }",
+      "new": "break"
+    },
+    {
+      "name": "GITHUB_TOKEN not built in",
+      "old": "printf '%s\\n' GH_TOKEN GITHUB_TOKEN;",
+      "new": "printf '%s\\n' GH_TOKEN;"
+    },
+    {
+      "name": "a wrong value is printed",
+      "old": "out+=(\"$found $n\")",
+      "new": "out+=(\"$found $n ${a-}\")"
+    },
+    {
+      "name": "a process with an unreadable folder is skipped",
+      "old": "      HPID+=(\"$pid\") HCWD+=('') HBAD+=(\"$(unreadable \"$pid\" \"working folder\")\")\n",
+      "new": ""
+    },
+    {
+      "name": "unreadable variables pass",
+      "old": "{ unreadable \"$pid\" variables; return; }",
+      "new": "true"
+    },
+    {
+      "name": "our own process is called another user's",
+      "old": "    if [[ $uid != \"$me\" ]]; then\n",
+      "new": "    if true; then\n"
+    },
+    {
+      "name": "a name that cannot be found or is unsafe is not replaced by uid N",
+      "old": "      [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || name=\"uid $uid\"\n",
+      "new": ""
+    },
+    {
+      "name": "an owner that cannot be found is called another user's",
+      "old": "  if [[ ${uid-} =~ ^[0-9]+$ && $me =~ ^[0-9]+$ ]]; then\n",
+      "new": "  if true; then\n"
+    },
+    {
+      "name": "argv[0] not looked at",
+      "old": "      is_name \"${argv[0]##*/}\" || continue\n",
+      "new": "      continue\n"
+    },
+    {
+      "name": "a sibling folder with the same prefix is under the root",
+      "old": "[[ $cwd == \"$ROOT\" || $cwd == \"$ROOT\"/* ]] || continue",
+      "new": "[[ $cwd == \"$ROOT\"* ]] || continue"
+    },
+    {
+      "name": "a failed hand exits 0",
+      "old": "      failed=$((failed + 1))\n      rc=1\n",
+      "new": "      failed=$((failed + 1))\n"
+    },
+    {
+      "name": "a filled empty_dirs entry passes",
+      "old": "|| [[ -n $left ]]; then",
+      "new": "; then"
+    },
+    {
+      "name": "nothing required is accepted",
+      "old": "  ((${#FLAGS[@]} + ${#VARS[@]})) || config",
+      "new": "  true || config"
+    },
+    {
+      "name": "required and forbidden accepted",
+      "old": "    [[ \" ${FORBIDDEN[*]} \" != *\" $n \"* ]] || config \"$n is both required and forbidden\"\n",
+      "new": ""
+    },
+    {
+      "name": "another system passes",
+      "old": "[[ ${CK_UNAME:-$(uname -s)} == Linux && -r /proc/self/environ ]] ||",
+      "new": "true ||"
+    },
+    {
+      "name": "start goes on while the check fails",
+      "old": "check || { echo \"crewkit: hands: the check fails, so nothing was started; fix or close what it names\" >&2; exit 1; }",
+      "new": "check || true"
+    },
+    {
+      "name": "start without --yes starts",
+      "old": "  if ((!yes)); then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "an old hand counts as the new one",
+      "old": "&& $2 != *\" ${HPID[i]} \"* ]] && return 0",
+      "new": "]] && return 0"
+    },
+    {
+      "name": "the new hand is not checked",
+      "old": "check || { echo \"crewkit: hands: the new hand or another fails the check; close it (pane $pane)\" >&2; exit 1; }",
+      "new": "check || true"
+    },
+    {
+      "name": "herdr's output is passed on",
+      "old": "--no-focus 2>/dev/null)",
+      "new": "--no-focus)"
+    },
+    {
+      "name": "a worktree outside the root starts",
+      "old": "    [[ $dir != \"$ROOT\" && $dir != \"$ROOT\"/* ]]; then",
+      "new": "    false; then"
+    },
+    {
+      "name": "the override does not stop a pass",
+      "old": "  [[ -z ${CK_HANDS_PROC_ROOT:-} || $rc -ne 0 ]] || { echo \"FAIL: the proc root is overridden (a test setting)\"; rc=1; }\n",
+      "new": ""
+    },
+    {
+      "name": "a relative proc root accepted",
+      "old": "  [[ $PROC == /* ]] || config \"CK_HANDS_PROC_ROOT must be an absolute path (a test setting)\"\n",
+      "new": ""
+    },
+    {
+      "name": "start goes on while the proc root is overridden",
+      "old": "  [[ -z ${CK_HANDS_PROC_ROOT:-} ]] || { echo \"FAIL: the proc root is overridden (a test setting); nothing was started\"; exit 1; }\n",
+      "new": ""
+    },
+    {
+      "name": "an unset proc root is not /proc",
+      "old": "PROC=${CK_HANDS_PROC_ROOT:-/proc}\n",
+      "new": "PROC=${CK_HANDS_PROC_ROOT-}\n"
+    },
+    {
+      "name": "hands.models ignored",
+      "old": "[[ \" ${models[*]} \" != *\" $model \"* ]]; then",
+      "new": "false; then"
+    }
+  ]
+}

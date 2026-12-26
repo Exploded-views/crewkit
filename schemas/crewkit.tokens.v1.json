@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "token counts for one window, crewkit.tokens/v1",
+  "type": "object",
+  "required": ["schema", "generated_at", "since", "hours", "total", "input", "cache_write", "output", "cache_read", "turns", "unreadable"],
+  "properties": {
+    "schema": {"const": "crewkit.tokens/v1"},
+    "generated_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
+    "since": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"},
+    "hours": {"type": "integer", "minimum": 1},
+    "total": {"type": "integer", "minimum": 0},
+    "input": {"type": "integer", "minimum": 0},
+    "cache_write": {"type": "integer", "minimum": 0},
+    "output": {"type": "integer", "minimum": 0},
+    "cache_read": {"type": "integer", "minimum": 0},
+    "turns": {"type": "integer", "minimum": 0},
+    "unreadable": {"type": "integer", "minimum": 0}
+  },
+  "additionalProperties": false
+}

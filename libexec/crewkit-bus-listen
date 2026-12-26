@@ -1,0 +1,393 @@
+#!/usr/bin/env bash
+# crewkit bus listen start --session-id ID | mode
+#
+# The per-claude-process delivery agent of the socket-first bus wake (Linux only for now). It has no
+# bus access: the waker (crewkit wake) decides and drops one request into this listener's spool; the
+# listener writes that one notice to its own claude process's messaging socket through
+# libexec/crewkit-sockwrite, and answers with a receipt.
+#
+#   start --session-id ID   the SessionStart hook. Does nothing, and exits 0 (a hook never fails),
+#                           unless wake.listen is `on`, the host is Linux and a claude process is
+#                           among its ancestors. Then: write ID to <home>/sid (atomic, stamped), try
+#                           to take <home>/lock, and if it is free fork one detached listener
+#                           (setsid, stdio closed). If the lock is held, the live listener reads sid
+#                           on its next poll (the /clear and resume case) and nothing is forked.
+#   mode                    a hook that carries permission_mode (UserPromptSubmit, Stop): reads the
+#                           hook JSON on stdin and writes the mode to <home>/mode. Prints nothing,
+#                           exits 0.
+#
+# Home: <state_dir>/listen/<claude pid>-<claude start>/
+#   sid        "<stamp> <session id>"; an older stamp never overwrites a newer one (a tie: the later
+#              write wins)
+#   lock       flock'ed by the listener for its life, released by the kernel when it dies
+#   mode       the last permission mode a hook saw (advisory; only bypassPermissions holds a notice)
+#   reg.json   {pid, start, claude_pid, claude_start, claude_version, session_id, socket, contract},
+#              no secret; contract is ok | unpinned | failed | no-socket | held-setting
+#   spool/     <offer>.req (the notice text) -> <offer>.taking -> <offer>.rcpt
+#              ({offer_id, result, at, frame}); spool/late/ is the waker's
+#
+# The listener's order for one request (oldest first, one at a time): rename .req to .taking (on
+# ENOENT the waker took it back: skip), check the mode file (bypassPermissions: receipt held-mode,
+# nothing written), run the writer, write .rcpt (tmp file, then rename), remove .taking. So at every
+# moment one of .req, .taking and .rcpt exists for an offer the listener holds.
+#
+# Secrets: the messaging token and socket are moved into unexported variables at start and exported
+# only into the writer's process. No YH_* variable survives into the listener, and it never calls the
+# bus. Nothing secret is on any argv, in any file or in any output.
+#
+# Tests-only env: CK_PROC_ROOT (a fake /proc, exclusive when set), CK_LISTEN_FROM_PID (where the
+# ancestor walk starts), CK_LISTEN_POLL (the poll interval), CK_UNAME (replaces `uname -s`),
+# CK_MANAGED_SETTINGS (the managed settings file), and CK_SOCKWRITE_* (passed on to the writer).
+#
+# Exit (docs/exit-codes.md): 0 always for the hooks (start, mode), 64 usage.
+set -uo pipefail
+: "${CK_ROOT:?crewkit bus listen is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+
+LC_ALL=C
+umask 077
+# The bus credentials never exist in the listener.
+for bl_v in $(compgen -v YH_ || true); do unset "$bl_v"; done
+unset bl_v
+
+bl_proc=${CK_PROC_ROOT:-/proc}
+
+bl_usage() { ck_die 64 "usage: crewkit bus listen start --session-id ID | mode"; }
+
+# bl_x CMD...: run CMD without the lock descriptor, so a child that outlives the listener (a killed
+# listener's last command) never keeps the lock held.
+bl_x() { "$@" 8>&-; }
+
+bl_now() {
+  local n=${CK_NOW:-}
+  [[ $n =~ ^[0-9]+$ ]] || n=$(printf '%(%s)T' -1)
+  printf '%s' "$n"
+}
+
+# bl_stat PID: BL_PPID and BL_START (field 22) of PID from <proc>/PID/stat; 1 when it is gone or
+# malformed. The command name (field 2) may hold ")", so the fields are counted from the last one.
+bl_stat() {
+  local s rest
+  local -a f
+  BL_PPID='' BL_START=''
+  [[ ${1-} =~ ^[1-9][0-9]*$ ]] || return 1
+  { IFS= read -r s < "$bl_proc/$1/stat"; } 2> /dev/null || return 1
+  [[ $s == *')'* ]] || return 1
+  rest=${s##*)}
+  read -r -a f <<< "$rest" || true
+  [[ ${f[1]-} =~ ^[0-9]+$ && ${f[19]-} =~ ^[0-9]+$ ]] || return 1
+  BL_PPID=${f[1]} BL_START=${f[19]}
+}
+
+# bl_find_claude FROM_PID: walk the ancestors from FROM_PID and take the first whose exe is under
+# .../claude/versions/<v>. Sets BL_CPID BL_CSTART BL_CVER BL_CEXE and BL_CDEL (1 when the exe path
+# ends in " (deleted)"). The version comes from the path, never from running claude.
+bl_find_claude() {
+  local pid=${1-} i exe next re='/claude/versions/([^/ ]+)'
+  BL_CPID='' BL_CSTART='' BL_CVER='' BL_CEXE='' BL_CDEL=0
+  for ((i = 0; i < 64; i++)); do
+    [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+    bl_stat "$pid" || return 1
+    next=$BL_PPID
+    exe=$(readlink "$bl_proc/$pid/exe" 2> /dev/null) || exe=''
+    if [[ $exe =~ $re ]]; then
+      BL_CVER=${BASH_REMATCH[1]}
+      [[ $BL_CVER =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || return 1
+      BL_CPID=$pid BL_CSTART=$BL_START
+      if [[ $exe == *' (deleted)' ]]; then
+        BL_CDEL=1
+        exe=${exe%' (deleted)'}
+      fi
+      BL_CEXE=$exe
+      return 0
+    fi
+    pid=$next
+  done
+  return 1
+}
+
+# bl_write_sid HOME SID: <home>/sid = "<stamp> <sid>", unless it holds a newer stamp. The read, the
+# comparison and the rename are one step under sid.lock, so racing starts leave the newest.
+bl_write_sid() {
+  local home=$1 sid=$2 stamp
+  stamp=$(bl_now)
+  (
+    flock -w 5 7 || exit 1
+    cur=''
+    { IFS= read -r cur < "$home/sid"; } 2> /dev/null || true
+    cs=${cur%% *}
+    if [[ $cs =~ ^[0-9]+$ ]] && ((10#$cs > 10#$stamp)); then exit 0; fi
+    printf '%s %s\n' "$stamp" "$sid" > "$home/sid.tmp.$$" && mv -f -- "$home/sid.tmp.$$" "$home/sid"
+  ) 7> "$home/sid.lock"
+}
+
+# ---- start ---------------------------------------------------------------------------------------
+bl_start() {
+  local sid state home want
+  [[ $# -eq 2 && $1 == --session-id ]] || bl_usage
+  sid=$2
+  # Linux only for now: on anything else nothing is written and nothing runs.
+  [[ ${CK_UNAME:-$(uname -s 2> /dev/null)} == Linux ]] || exit 0
+  [[ $sid =~ ^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$ ]] || {
+    echo "crewkit bus listen: not a session id, nothing started" >&2
+    exit 0
+  }
+  # Anything but `on` is off.
+  want=$(crew_setting wake.listen off 2> /dev/null) || want=off
+  [[ $want == on ]] || exit 0
+  type -P jq flock setsid > /dev/null 2>&1 || exit 0
+  bl_find_claude "${CK_LISTEN_FROM_PID:-$PPID}" || exit 0
+  state=$(ck_state_dir 2> /dev/null) || exit 0
+  home=$state/listen/$BL_CPID-$BL_CSTART
+  mkdir -p "$home" 2> /dev/null || exit 0
+  bl_write_sid "$home" "$sid" || exit 0
+  # Take the lock here and hand the descriptor to the listener (the same open file description, so
+  # the lock stays held, with no gap, until the listener dies). Held already: the live listener reads
+  # sid on its next pass, and nothing is forked.
+  exec 8> "$home/lock" || exit 0
+  flock -n 8 || exit 0
+  setsid -f "$BASH" "$0" --serve "$home" "$BL_CPID" "$BL_CSTART" "$BL_CVER" "$BL_CEXE" "$BL_CDEL" \
+    < /dev/null > /dev/null 2>&1 || true
+  exit 0
+}
+
+# ---- mode ----------------------------------------------------------------------------------------
+bl_mode() {
+  local input='' mode state home
+  [[ $# -eq 0 ]] || bl_usage
+  IFS= read -r -d '' input || true
+  [[ ${CK_UNAME:-$(uname -s 2> /dev/null)} == Linux ]] || exit 0
+  type -P jq > /dev/null 2>&1 || exit 0
+  mode=$(jq -r '(.permission_mode? // empty) | strings' <<< "$input" 2> /dev/null) || exit 0
+  [[ $mode =~ ^[A-Za-z][A-Za-z0-9_-]{0,31}$ ]] || exit 0
+  [[ $(crew_setting wake.listen off 2> /dev/null) == on ]] || exit 0
+  bl_find_claude "${CK_LISTEN_FROM_PID:-$PPID}" || exit 0
+  state=$(ck_state_dir 2> /dev/null) || exit 0
+  home=$state/listen/$BL_CPID-$BL_CSTART
+  [[ -d $home ]] || exit 0
+  printf '%s\n' "$mode" > "$home/mode.tmp.$$" && mv -f -- "$home/mode.tmp.$$" "$home/mode"
+  exit 0
+}
+
+# ---- the listener --------------------------------------------------------------------------------
+
+# bl_held_setting: 0 when this claude is known to hold a socket notice: a bypass flag in its argv, a
+# settings file (user, project, project-local, managed) with defaultMode bypassPermissions, or a
+# crossSessionInbound other than unset, null or accept (false included). The user file is
+# ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json. Read once, at start.
+bl_held_setting() {
+  local a prev='' f out managed
+  local -a args=()
+  if [[ -r $bl_proc/$BL_CPID/cmdline ]]; then
+    mapfile -d '' -t args < "$bl_proc/$BL_CPID/cmdline" 2> /dev/null || args=()
+  fi
+  for a in ${args[@]+"${args[@]}"}; do
+    case $a in
+      --dangerously-skip-permissions | --allow-dangerously-skip-permissions | --permission-mode=bypassPermissions) return 0 ;;
+    esac
+    if [[ $prev == --permission-mode && $a == bypassPermissions ]]; then return 0; fi
+    prev=$a
+  done
+  if [[ -n ${CK_MANAGED_SETTINGS+x} ]]; then managed=$CK_MANAGED_SETTINGS; else managed=/etc/claude-code/managed-settings.json; fi
+  # claude resolves a relative CLAUDE_CONFIG_DIR from its own directory, which is not ours: the
+  # settings file can't be found as claude finds it, so it is held.
+  if [[ -n ${CLAUDE_CONFIG_DIR:-} && $CLAUDE_CONFIG_DIR != /* ]]; then return 0; fi
+  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" \
+    "${CLAUDE_PROJECT_DIR:+$CLAUDE_PROJECT_DIR/.claude/settings.json}" \
+    "${CLAUDE_PROJECT_DIR:+$CLAUDE_PROJECT_DIR/.claude/settings.local.json}" \
+    "$managed"; do
+    [[ -n $f && -f $f && -r $f ]] || continue
+    # jq decides and prints one word: a value with a newline in it can't be cut short by a read.
+    out=$(bl_x jq -r 'if ((.permissions? | objects | .defaultMode? | strings) // "") == "bypassPermissions"
+      or (type == "object" and has("crossSessionInbound") and .crossSessionInbound != null
+          and .crossSessionInbound != "accept")
+      then "held" else "ok" end' "$f" 2> /dev/null) || continue
+    [[ $out == ok ]] || return 0
+  done
+  return 1
+}
+
+# bl_contract: BL_CONTRACT = ok | failed | unpinned for the claude exe, cached by its sha256. Each
+# frame shape and both env names must be found, whole, by grep -a or in strings -e l (UTF-16).
+bl_contract() {
+  local exe=$BL_CEXE out sha cache cdir strf='' s rc found res=ok
+  local -a shapes=('{"type":"auth","token":"' '{"type":"user","message":{"role":"user","content":"'
+    CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN)
+  BL_CONTRACT=unpinned
+  [[ -f $exe && -r $exe ]] || return 0
+  if type -P sha256sum > /dev/null 2>&1; then out=$(bl_x sha256sum "$exe" 2> /dev/null) || return 0
+  elif type -P shasum > /dev/null 2>&1; then out=$(bl_x shasum -a 256 "$exe" 2> /dev/null) || return 0
+  else return 0; fi
+  sha=${out%% *}
+  [[ $sha =~ ^[0-9a-f]{64}$ ]] || return 0
+  cdir=${BL_HOME%/listen/*}/listen-contract
+  cache=$cdir/$sha
+  if [[ -f $cache ]]; then
+    out=''
+    { IFS= read -r out < "$cache"; } 2> /dev/null || true
+    case $out in ok | failed) BL_CONTRACT=$out; return 0 ;; esac
+  fi
+  if type -P strings > /dev/null 2>&1; then
+    strf=$BL_HOME/strings.$$
+    bl_x strings -e l "$exe" > "$strf" 2> /dev/null || true
+  fi
+  for s in "${shapes[@]}"; do
+    found=0
+    bl_x grep -aqF -e "$s" "$exe" 2> /dev/null
+    rc=$?
+    if ((rc == 0)); then found=1
+    elif ((rc != 1)); then rm -f -- "$strf"; return 0   # grep itself failed: no verdict
+    elif [[ -n $strf ]] && bl_x grep -qF -e "$s" "$strf" 2> /dev/null; then found=1; fi
+    if ((found == 0)); then res=failed; break; fi
+  done
+  [[ -z $strf ]] || rm -f -- "$strf"
+  BL_CONTRACT=$res
+  if mkdir -p "$cdir" 2> /dev/null; then
+    # shellcheck disable=SC2015  # the rm runs when either the write or the move fails
+    printf '%s\n' "$res" > "$cache.tmp.$$" 2> /dev/null && mv -f -- "$cache.tmp.$$" "$cache" 2> /dev/null || rm -f -- "$cache.tmp.$$"
+  fi
+  return 0
+}
+
+bl_write_reg() {
+  local tmp=$BL_HOME/reg.json.tmp.$$
+  # shellcheck disable=SC2015,SC2016  # jq program; the rm runs when either jq or the move fails
+  bl_x jq -cn --argjson pid "$$" --arg start "$BL_OWN_START" --argjson cpid "$BL_CPID" --arg cstart "$BL_CSTART" \
+    --arg ver "$BL_CVER" --arg sid "$BL_SID" --arg sock "$BL_MSG_SOCK" --arg contract "$BL_CONTRACT" \
+    '{pid: $pid, start: $start, claude_pid: $cpid, claude_start: $cstart, claude_version: $ver,
+      session_id: $sid, socket: $sock, contract: $contract}' > "$tmp" 2> /dev/null &&
+    mv -f -- "$tmp" "$BL_HOME/reg.json" || rm -f -- "$tmp"
+}
+
+# A clean exit removes the registration (a no-socket one stays: it is the whole record of that claude).
+bl_cleanup() {
+  if [[ ${BL_CONTRACT-} != no-socket ]]; then rm -f -- "$BL_HOME/reg.json" "$BL_HOME/reg.json.tmp.$$"; fi
+}
+
+# bl_oldest: BL_OFFER = the offer id of the oldest <offer>.req in the spool (by mtime); 1 if none.
+bl_oldest() {
+  local f best=''
+  for f in "$BL_HOME/spool/"*.req; do
+    [[ -f $f && ! -L $f ]] || continue
+    [[ ${f##*/} =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.req$ ]] || continue
+    if [[ -z $best || $best -nt $f ]]; then best=$f; fi
+  done
+  [[ -n $best ]] || return 1
+  BL_OFFER=${best##*/}
+  BL_OFFER=${BL_OFFER%.req}
+}
+
+# bl_handle OFFER: the listener's order. 1 only when it could not take the request.
+bl_handle() {
+  local off=$1 req tk rc mode='' out='' forced='' now body wrc
+  local -a tmo=()
+  req=$BL_HOME/spool/$off.req tk=$BL_HOME/spool/$off.taking rc=$BL_HOME/spool/$off.rcpt
+  # 1. take it; on ENOENT the waker took it back
+  bl_x mv -- "$req" "$tk" 2> /dev/null || return 1
+  # 2. the mode file: only bypassPermissions holds a notice
+  { IFS= read -r mode < "$BL_HOME/mode"; } 2> /dev/null || mode=''
+  if [[ $mode == bypassPermissions ]]; then
+    forced=held-mode
+  else
+    # an outer limit on the writer (its own 5 s limit lives inside python): a stalled one is killed
+    wrc=0
+    tmo=()
+    if type -P timeout > /dev/null 2>&1; then tmo=(timeout -k 2 8); fi
+    out=$(CLAUDE_CODE_MESSAGING_SOCKET=$BL_MSG_SOCK CLAUDE_CODE_MESSAGING_TOKEN=$BL_MSG_TOK \
+      ${tmo[@]+"${tmo[@]}"} python3 -I "$CK_ROOT/libexec/crewkit-sockwrite" < "$tk" 8>&- 2> /dev/null) || wrc=$?
+    # killed by the timeout: no verdict from the writer, so the receipt is an error
+    if ((wrc == 124 || wrc == 137)); then out=''; fi
+  fi
+  # 3. the receipt, atomically; the writer's frame is only a type and a reason class
+  now=$(bl_now)
+  # shellcheck disable=SC2016  # jq program
+  body=$(bl_x jq -cn --arg off "$off" --argjson at "$now" --arg forced "$forced" --arg raw "$out" '
+    def w: if type == "string" and test("^[a-z][a-z-]{0,23}$") then . else "other" end;
+    ($raw | try fromjson catch null) as $o
+    | (if ($o | type) == "object" then $o else {} end) as $p
+    | (if $forced != "" then null
+       else ($p.frame | if type == "object" then {type: (.type | w), class: (.class | w)} else null end) end) as $f
+    | (if $forced != "" then $forced
+       else ($p.result | if . == "ok" or . == "refused" or . == "no-socket" or . == "error" then . else "error" end) end) as $r
+    | {offer_id: $off, result: (if $r == "refused" and ($f.class? // "") == "held" then "held-mode" else $r end),
+       at: $at, frame: $f}' 2> /dev/null) || body=''
+  if [[ -z $body ]]; then
+    body=$(printf '{"offer_id":"%s","result":"%s","at":%s,"frame":null}' "$off" "${forced:-error}" "$now")
+  fi
+  printf '%s\n' "$body" > "$rc.tmp" && mv -f -- "$rc.tmp" "$rc" || return 0
+  # 4. and only then .taking goes
+  rm -f -- "$tk"
+  return 0
+}
+
+bl_serve() {
+  local sid poll own
+  [[ $# -eq 6 ]] || exit 0
+  BL_HOME=$1 BL_CPID=$2 BL_CSTART=$3 BL_CVER=$4 BL_CEXE=$5 BL_CDEL=$6
+  [[ -d $BL_HOME && $BL_CPID =~ ^[1-9][0-9]*$ && $BL_CSTART =~ ^[0-9]+$ ]] || exit 0
+  BL_CONTRACT=ok BL_SID='' BL_OFFER=''
+  # The messaging pair moves into unexported variables; only the writer's process gets it back.
+  BL_MSG_SOCK=${CLAUDE_CODE_MESSAGING_SOCKET-} BL_MSG_TOK=${CLAUDE_CODE_MESSAGING_TOKEN-}
+  unset CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN
+  # Only `start` makes a listener, and it hands this process the lock: if the lock is free, nobody did.
+  exec 6< "$BL_HOME/lock" || exit 0
+  if flock -n 6; then exit 0; fi
+  exec 6<&-
+  { IFS= read -r own < /proc/$$/stat; } 2> /dev/null || exit 0
+  BL_OWN_START=$(ck_stat_start "$own") || exit 0
+  poll=${CK_LISTEN_POLL:-1}
+  [[ $poll =~ ^[0-9]+(\.[0-9]+)?$ ]] || poll=1
+  if [[ $poll =~ ^0+(\.0+)?$ ]]; then poll=0.05; fi
+  trap 'bl_cleanup; exit 0' TERM INT HUP
+  # We hold the lock, so any registration here is a dead listener's. It is left in place and replaced
+  # atomically by bl_write_reg below (temp then mv): removing it first would leave a window with no
+  # registration at all while the contract check runs. Readers already treat a dead pid as gone.
+  mkdir -p "$BL_HOME/spool/late" || exit 0
+  # Housekeeping: late/ files older than a day, and *.req.tmp files left by a waker that died.
+  bl_x find "$BL_HOME/spool/late" -maxdepth 1 -type f -mmin +1440 -delete 2> /dev/null || true
+  bl_x find "$BL_HOME/spool" -maxdepth 1 -type f -name '*.req.tmp' -mmin +60 -delete 2> /dev/null || true
+
+  BL_SID=$(bl_sid_read) || BL_SID=''
+  # The contract. A claude with no socket (the gate was off) is registered and the listener leaves.
+  if [[ -z $BL_MSG_SOCK || -z $BL_MSG_TOK || ! -S $BL_MSG_SOCK ]]; then BL_CONTRACT=no-socket
+  elif [[ $BL_CDEL == 1 ]]; then BL_CONTRACT=unpinned
+  elif bl_held_setting; then BL_CONTRACT=held-setting
+  else bl_contract; fi
+  bl_write_reg
+  [[ $BL_CONTRACT != no-socket ]] || exit 0
+
+  while :; do
+    # liveness: the claude pid with the same start time, and the socket path
+    bl_stat "$BL_CPID" && [[ $BL_START == "$BL_CSTART" ]] || break
+    [[ -S $BL_MSG_SOCK ]] || break
+    # /clear and resume: another start wrote a new session id
+    sid=$(bl_sid_read) || sid=''
+    if [[ -n $sid && $sid != "$BL_SID" ]]; then
+      BL_SID=$sid
+      bl_write_reg
+    fi
+    if bl_oldest && bl_handle "$BL_OFFER"; then continue; fi
+    bl_x sleep "$poll"
+  done
+  bl_cleanup
+  exit 0
+}
+
+# bl_sid_read: the session id in <home>/sid, printed; 1 when there is none.
+bl_sid_read() {
+  local line=''
+  { IFS= read -r line < "$BL_HOME/sid"; } 2> /dev/null || return 1
+  line=${line#* }
+  [[ $line =~ ^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$ ]] || return 1
+  printf '%s' "$line"
+}
+
+case ${1-} in
+  start) shift; bl_start "$@" ;;
+  mode) shift; bl_mode "$@" ;;
+  --serve) shift; bl_serve "$@" ;;
+  *) bl_usage ;;
+esac

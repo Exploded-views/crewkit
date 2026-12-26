@@ -1,4 +1,4 @@
-Issue 80: registry node check (N6, N7) and ck_reg_commit rename parsing, before the fix.
+registry node check (N6, N7) and ck_reg_commit rename parsing, before the fix.
 
 not ok 1 i80 N6: an object key nested in a report value holds a control character: 65, nothing written
 #   `[ "$status" -eq 65 ]' failed

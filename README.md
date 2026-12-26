@@ -1,15 +1,16 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/crewkit-dark.svg">
-    <img alt="crewkit: run a crew of Claude Code sessions on one host, with one main per repo." src="docs/assets/crewkit-light.svg">
+    <img alt="crewkit: run a crew of Claude Code sessions with one main per repo." src="docs/assets/crewkit-light.svg">
   </picture>
 </h1>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Practices, plugins and a checksum-verifying installer for running a crew of Claude Code sessions
-on one host, with one `main` per repo and one session (the Orchestrator) coordinating the
-rest.
+crewkit is a meta harness: the layer that runs crews of agent harnesses (crew leads and hands)
+with their gates and approvals, on any host. It brings practices, plugins and a checksum-verifying installer
+for a crew of Claude Code sessions, with one `main` per repo and one session (the crew lead)
+coordinating the rest.
 
 To install it, see [Quickstart](#quickstart): clone a tagged release, look at the dry-run plan,
 then run `install.sh --yes`. The installer pins and checksums every tool it fetches.
@@ -18,19 +19,29 @@ then run `install.sh --yes`. The installer pins and checksums every tool it fetc
 
 | Noun | What it is | Also called in these docs |
 |---|---|---|
-| **Fleet** | Everything crewkit runs for one owner: all the crews, on all the hosts. | |
-| **Crew** | A group of hands bound to one host: they share its finite pool of resources and one administration layer (the crew lead, gates, secrets, approvals), and work across as many repos as needed. Led by a crew lead. | |
-| **Hand** | One Claude Code session doing work in a crew. | session (a Claude Code session; a lane is one), worker; agent, when it means such a session (elsewhere in these docs an agent is a CLI, such as Claude Code or Codex) |
-| **Crew lead** | The hand that orchestrates a crew. It hands out work, tracks status, reviews and lands, and reports up. | the Orchestrator (the `crew-orchestrator` plugin), the coordinating session |
+| **Meta harness** | What crewkit is: the layer above single agent harnesses. It runs crews of them, with their leads, gates and approvals, on any host. | |
+| **Fleet** | Crews working under one mission control: everything crewkit runs for one owner, all the crews on all the hosts. | |
+| **Crew** | Hands working together, under a crew lead. Its hands may sit on any hosts. They share one administration layer, per crew (the crew lead, the gates, the approvals); each lane has its own secrets. A crew works across as many repos as needed. | |
+| **Hand** | One agent harness session (for example a Claude Code session) doing work in a crew. | session (a Claude Code session; a lane is one), worker; agent, when it means such a session (elsewhere in these docs an agent is a CLI, such as Claude Code or Codex) |
+| **Crew lead** | The hand that leads a crew. It hires hands, hands out work, tracks status, reviews and lands, and reports up. "Orchestrator" is the older name for the same role. | the Orchestrator (the older name; the `crew-orchestrator` plugin and the `orchestrator` skill keep it), the coordinating session |
 | **Subagent** | A short-lived helper a hand starts for one task. It reports back to that hand and never messages anyone else. | |
 | **Mission control (MC)** | The hand that runs the fleet for the owner. It talks to every crew lead, carries the owner's decisions, and keeps the owner's to-do list and brief. | |
 | **Bridge** | The hand on each host that carries messages between hosts. Only bridges cross hosts; inside its host, a bridge routes to the right hand. | |
-| **Host** | A machine that runs hands: a laptop, a Pi, a VM. A host is where hands run and the pool of resources they share; authority comes from the owner, not from the host. | machine; node (as in `crewkit node …` and the registry) |
+| **Host** | A machine that runs hands: any machine you control, your own (a laptop, a Pi) or a provider VM. Its pool of resources (CPU, memory, heavy-job slots) is per host, shared by every hand on it, from any crew. Authority comes from the owner, not from the host. | machine; node (as in `crewkit node …` and the registry) |
 | **Owner** | The human the fleet works for. Only the owner approves the high-risk tier. | |
 
-One crew runs on one host and lands work in one or more repos; fleet, bridge and mission control
-matter once you run several crews or hosts. A *lead pane* belongs to a host: the herdr pane where that host's main hand
-works, which is not always a crew lead.
+A crew runs on one host or several and lands work in one or more repos; fleet, bridge and mission
+control matter once you run several crews or hosts. A *lead pane* belongs to a host, one per host
+whichever crews run there: the herdr pane where that host's main hand works, which is not always a
+crew lead.
+
+How a fleet grows:
+
+- Mission control hires crews: a crew lead to run each one.
+- A crew lead hires hands for its crew.
+- So a project can start as one hand and grow into a crew over time, and a fleet adds crews as
+  the work needs them.
+- Hiring does not change who approves what: the owner's approvals and the gates stay as they are.
 
 ## Why crewkit
 
@@ -41,8 +52,8 @@ memory. crewkit came out of running a team like that day to day. It packages wha
 working:
 
 - **Practice, written for Claude.** Skills and an always-on rules fragment for messaging and
-  approvals, the Orchestrator, landing, independent review, host safety, secret-safe checks
-  and crash recovery.
+  approvals, the crew lead (the `orchestrator` skill), landing, independent review, host
+  safety, secret-safe checks and crash recovery.
 - **Tools that enforce it.** Lane worktrees, review verdicts bound to an exact head commit, and
   landers that refuse to merge on anything less (previews, below).
 - **The pieces around it, pinned.** [bitc](https://github.com/Exploded-views/bitc) queues heavy
@@ -103,7 +114,7 @@ it needs, either as a pause (the installer prints "install.sh: bootstrap paused:
 Do what it says, then re-run." and exits 3) or as a failure (exit 1). To finish, add the flags it
 names to `BOOTSTRAP_FLAGS`, then run `crewkit_install --yes --only memsync`.
 Then [docs/getting-started.md](docs/getting-started.md) walks through a first crew: set your values,
-start the Orchestrator, start a worker.
+start the crew lead, start a worker.
 
 To install only the plugins, without the installer, from the same clone:
 
@@ -128,6 +139,10 @@ Then include the rules fragment as [docs/getting-started.md](docs/getting-starte
 - **The binary must say it is the pin.** `bitc version --json` must report the pinned version
   with `"release":true`, and claude-memsync, herdr and rtk their pinned versions, before
   anything is replaced or the bootstrap runs.
+- **No silent downgrade.** Before a step replaces bitc, gitleaks, claude-memsync, herdr or rtk, it
+  asks the installed one its version. A newer one, or one that gives no version, fails the step
+  unless you pass `--allow-downgrade`. So a dry run does run those installed version commands,
+  and it exits 1 when one of them would be refused.
 - **Safe unpacking, user scope only.** https only, no absolute paths, `..` parts or links in an
   archive, pin files parsed and never sourced. No admin rights. It writes under `~/.claude`,
   `~/.local/bin` and `~/.config`, and `herdr integration install` also writes the config
@@ -164,13 +179,13 @@ flowchart TD
     inst --> plug["Add the crewkit marketplace,<br/>install the plugins,<br/>copy the rules fragment"]
 ```
 
-### A crew on one host
+### A crew on a host
 
 ```mermaid
 flowchart TB
     owner(["You, the owner"])
-    subgraph host ["One host"]
-        orch["Orchestrator session<br/>agent-practice, crew-orchestrator"]
+    subgraph host ["One of the crew's hosts"]
+        orch["Crew lead session<br/>agent-practice, crew-orchestrator"]
         lanes["Lane sessions<br/>a worktree and branch each"]
         bitc["bitc slot pool"]
         memsync["claude-memsync"]
@@ -189,38 +204,53 @@ flowchart TB
     memrepo <-- "sync" --> others
 ```
 
-- The **Orchestrator** is one Claude Code session that holds the decisions log, starts and
+- The **crew lead** is one Claude Code session that holds the decisions log, starts and
   briefs the others, and lands their work. The `orchestrator` skill sets it up.
 - Each **lane** is a session with its own worktree and branch (crew-lanes). It opens a PR, and a
   different session reviews that PR's exact head before anything lands.
 
 ### The fleet
 
-A crew is bound to a host, not to a repo. The host is a finite pool of resources, CPU and memory
-plus a few heavy-job slots, and every hand in the crew shares that pool and one administration
-layer: the crew lead (the Orchestrator), the gates, the secrets and the approvals. A crew works
-across as many repos as it needs; the repos are where its work lands, not what defines the crew.
-A fleet is the set of crews and hosts, linked by MC as the hub and by relays between hosts.
+A crew is not bound to a host or to a repo. Its hands can run on any hosts, and a host is any
+machine you control: your own hardware, or a VM at a provider you choose. Administration is split:
 
-The example is a small fleet: three hosts, one crew per host, each crew working several repos.
+- The resource pool (CPU, memory and a few heavy-job slots) is per host, shared by every hand on
+  that host, from any crew.
+- The crew lead, the gates and the approvals are per crew, wherever its hands run.
+- Secrets are per lane, delivered to whichever host runs the hand.
 
-- **Crews.** A dev crew on `host-a`, an ops crew on `host-b` and a client crew on `host-c`. Each
-  has its own crew lead. Client work stays on the client crew's host.
-- **Hands.** The sessions inside a crew. They share its host's pool and its lead's rules. Most are
-  lane hands, one worktree and branch each; a few side hands sit outside any lane and answer to
-  the lead when asked. The dev crew has two: a research hand and a review hand.
+A crew works across as many repos as it needs; the repos are where its work lands, not what
+defines the crew. A fleet is the crews under one mission control and the hosts they run on,
+linked by MC as the hub and by relays between hosts.
+
+The example is a small fleet: three hosts and three crews, each crew working several repos. The
+dev crew's hands sit on two hosts.
+
+- **Crews.** A dev crew on `host-a` and `host-b`, an ops crew on `host-b` and a client crew on
+  `host-c`. Each has its own crew lead. A host that runs a client crew's hands runs no other client's work.
+- **Hands.** The sessions inside a crew. They share the pool of the host they run on and their
+  lead's rules. Most are lane hands, one worktree and branch each; a few side hands sit outside
+  any lane and answer to the lead when asked. The dev crew has two: a research hand and a review
+  hand.
 - **bitc.** The host's heavy-job pool is finite: a test suite, a build or a coverage run each
   start many processes, and hands that start them at once run the machine out of memory. Heavy
   commands go through [bitc](https://github.com/Exploded-views/bitc), which queues them on the
-  host's slot pool, so the hands of one crew share the pool instead of racing for it.
+  host's slot pool for every hand on that host, from any crew, so they share the pool instead of
+  racing for it. On `host-b` the dev and ops hands share one pool.
 - **Repos.** The targets. A hand opens PRs in whichever repo its brief names, and each repo has
   one `main`. Two crews can land work in the same repo; the crews are still separate, because
-  each has its own host, pool and administration layer.
+  each has its own lead, gates and approvals.
 - **Mission control (MC).** The hub: the hand the owner talks to. It runs on the host the owner
-  works from (`host-a` here, beside the dev crew), talks to every crew lead, carries the owner's
-  decisions and keeps the owner's to-do list and brief.
-- **Bridges.** One per host. Only bridges cross hosts, so MC reaches the leads on `host-b` and
-  `host-c` through their hosts' bridges.
+  works from (`host-a` here, beside the dev crew's lead), talks to every crew lead, carries the
+  owner's decisions and keeps the owner's to-do list and brief. Besides MC, crew leads also work with the owner directly on their crew's project.
+- **Bridges.** One per host.
+  Today, messages between hosts go through each host's bridge, and direct cross-host messaging within a crew is planned after v0.1.0.
+  So MC reaches the leads on `host-b` and `host-c`, and the dev lead reaches its hands on
+  `host-b`, through those hosts' bridges.
+
+Planned: a crew lead will reach its hands on other hosts over the bus (yo-human send and inbox).
+
+A tailnet is to carry crewkit's cross-host paths, with every host of a crew on one private network. Today `crewkit net` writes its configuration and joins a node to it, and `crewkit node up` starts the container stack once its images are pinned (none is yet). Planned: crewkit's own messaging between hosts will use the tailnet ([docs/net.md](docs/net.md)).
 
 ```mermaid
 flowchart TB
@@ -228,27 +258,30 @@ flowchart TB
     subgraph a ["host-a"]
         mc["MC (the hub)<br/>to-do list and brief"]
         bra["Bridge"]
+        bita["bitc slot pool<br/>for every hand on host-a"]
         subgraph dev ["Dev crew"]
             devlead["Crew lead"]
             devhands["Lane hands<br/>a worktree and branch each"]
             side["Side hands<br/>research, review"]
-            bita["bitc slot pool"]
         end
     end
     subgraph b ["host-b"]
         brb["Bridge"]
+        bitb["bitc slot pool<br/>for every hand on host-b"]
+        subgraph devb ["Dev crew, more hands"]
+            devhandsb["Lane hands"]
+        end
         subgraph ops ["Ops crew"]
             opslead["Crew lead"]
             opshands["Lane hands"]
-            bitb["bitc slot pool"]
         end
     end
     subgraph c ["host-c"]
         brc["Bridge"]
+        bitcc["bitc slot pool<br/>for every hand on host-c"]
         subgraph client ["Client crew"]
             clientlead["Crew lead"]
             clienthands["Lane hands"]
-            bitcc["bitc slot pool"]
         end
     end
     repos1[("Repos the dev crew<br/>lands work in")]
@@ -256,21 +289,26 @@ flowchart TB
     repos3[("Repos the client crew<br/>lands work in")]
 
     owner -- "decisions and approvals" --> mc
+    owner -- "works with directly" --> devlead
     mc -- "briefs" --> devlead
     devlead -- "briefs" --> devhands
     devlead -- "asks" --> side
     devhands -- "heavy commands" --> bita
+    devhandsb -- "heavy commands" --> bitb
     opslead -- "briefs" --> opshands
     opshands -- "heavy commands" --> bitb
     clientlead -- "briefs" --> clienthands
     clienthands -- "heavy commands" --> bitcc
     devhands -- "PRs, each reviewed<br/>at its exact head" --> repos1
+    devhandsb -- "PRs, each reviewed<br/>at its exact head" --> repos1
     opshands -- "PRs, each reviewed<br/>at its exact head" --> repos2
     clienthands -- "PRs, each reviewed<br/>at its exact head" --> repos3
     mc <-- "messages" --> bra
+    devlead <-- "messages" --> bra
     bra -- "relay" --> brb
     bra -- "relay" --> brc
     brb <-- "messages" --> opslead
+    brb <-- "messages" --> devhandsb
     brc <-- "messages" --> clientlead
     bra -. "pulls from the outbox" .-> brb
     bra -. "pulls from the outbox" .-> brc
@@ -307,11 +345,11 @@ How they connect:
 
 | Piece | What it is | Where | State |
 |---|---|---|---|
-| **agent-practice** | Claude Code plugin: skills plus an always-on rules fragment for messaging and approvals, the Orchestrator, landing, independent review, host safety, secret-safe checks, crash recovery, herdr and bitc. | [plugins/agent-practice](plugins/agent-practice/) | Draft, installed |
+| **agent-practice** | Claude Code plugin: skills plus an always-on rules fragment for messaging and approvals, the crew lead (the `orchestrator` skill), landing, independent review, host safety, secret-safe checks, crash recovery, herdr and bitc. | [plugins/agent-practice](plugins/agent-practice/) | Draft, installed |
 | **memory-notices** | Claude Code plugin: hooks for the shared memory index at session start and notices when a memory note changed on another machine, plus the `using-memsync` skill. Needs claude-memsync. | [plugins/memory-notices](plugins/memory-notices/) | Draft, installed |
 | **statusline-bridge** | Claude Code plugin: a `statusLine` command that chains your statusline unchanged and keeps a local event log of the rate-limit windows (five hour, seven day) Claude Code passes it. Report only; you add it to your settings by hand. | [plugins/statusline-bridge](plugins/statusline-bridge/) | Draft |
 | **claude-memsync** | Syncs Claude Code memory across machines through a private git repo. | [Exploded-views/claude-utils](https://github.com/Exploded-views/claude-utils), a fork of [MarimerLLC/claude-utils](https://github.com/MarimerLLC/claude-utils) | v0.3.0-ev.1 (pre-release), pinned |
-| **bitc** | Host slot pool runner: queues heavy commands, enforces a memory floor, optional remote providers with a spend cap. | [Exploded-views/bitc](https://github.com/Exploded-views/bitc) | v0.1.4, pinned. On macOS, local pools only. |
+| **bitc** | Host slot pool runner: queues heavy commands, enforces a memory floor, optional remote providers with a spend cap. | [Exploded-views/bitc](https://github.com/Exploded-views/bitc) | v0.1.8, pinned. On macOS, no built-in remote providers (exec plugins only). |
 | **crew-lanes** | Claude Code plugin: a worktree and branch per lane, campaign state, review verdicts, paced GitHub writes and a gated lander (`lane-land`). | [plugins/crew-lanes](plugins/crew-lanes/) | Preview, in development; not installed by `install.sh` |
 | **crew-orchestrator** | Claude Code plugin: the coordinating session's batch lander (`land-batch`) and the `landing-queue` skill for running it. | [plugins/crew-orchestrator](plugins/crew-orchestrator/) | Preview, in development; not installed by `install.sh` |
 | **crew-nodes** | Claude Code plugin: cross-node tooling over herdr; `pane-ask` sends one message from a machine's bridge to the bridge on another machine and waits for its reply (bridge to bridge only; on one machine, sessions use `SendMessage`). | [plugins/crew-nodes](plugins/crew-nodes/) | Preview, in development; installed (first) by `install.sh` |
@@ -366,8 +404,9 @@ on its [Releases](https://github.com/Exploded-views/yo-human/releases) page (lat
 | Page | What's in it |
 |---|---|
 | [docs/install.md](docs/install.md) | Every installer step, flag, refusal and exit code, the pin format, and cloud sessions. |
-| [docs/getting-started.md](docs/getting-started.md) | A first crew: your values, the rules fragment, the Orchestrator and a worker. |
+| [docs/getting-started.md](docs/getting-started.md) | A first crew: your values, the rules fragment, the crew lead and a worker. |
 | [docs/crewkit.md](docs/crewkit.md) | The `crewkit` command: each verb, what it changes, and the content-free watcher. |
+| [docs/net.md](docs/net.md) | `crewkit net` and the node stack: the net model and walls, `net policy`, `net client`, `net join`, `node up` and `node down`. |
 | [docs/settings.md](docs/settings.md) | Every setting every crewkit script reads, and where it may be set. |
 | [docs/exit-codes.md](docs/exit-codes.md) | One exit-code table for every crewkit script. |
 | [docs/review-verdicts.md](docs/review-verdicts.md) | What counts as an independent verdict, and the rules a lander applies. |

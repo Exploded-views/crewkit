@@ -158,23 +158,28 @@
     },
     {
       "name": "nodes.* not user-only (a project could change the lead list or host)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
-      "new": "CREW_USER_ONLY='registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
+    },
+    {
+      "name": "tokens.* not user-only (a project could hide sessions from the count)",
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.*'"
     },
     {
       "name": "registry.* not user-only (a project could redirect the sync repo or its key)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
-      "new": "CREW_USER_ONLY='nodes.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
     },
     {
       "name": "limits.* not user-only (a project could raise the host's session cap)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
     },
     {
       "name": "push_gate.* not user-only (a project could point the gate at an empty denylist)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* heavy_lock watch.trusted_authors owner_api.*'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
     },
     {
       "name": "crew_setting reads a user-only key from every file",
@@ -198,8 +203,8 @@
     },
     {
       "name": "heavy_lock not user-only (a project could redirect the heavy lock)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* watch.trusted_authors owner_api.*'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
     },
     {
       "name": "a failed awk read is swallowed (no error, the miss path runs)",
@@ -253,8 +258,13 @@
     },
     {
       "name": "owner_api.* is not user-only",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
+    },
+    {
+      "name": "checkin.* not user-only (a project could silence the check-in reminder)",
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* net.* fileroute.* hands.* tokens.*'"
     }
   ]
 }

@@ -1,0 +1,187 @@
+{
+  "target": "tools/signal_scope.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "-f",
+    "tests.test_signal_scope"
+  ],
+  "mutants": [
+    {
+      "name": "ABI 5 accepted (killed by the abi 5 test)",
+      "old": "    if found < _NEEDED:\n",
+      "new": "    if found < _NEEDED - 1:\n"
+    },
+    {
+      "name": "a parent that is not an int accepted (killed by the not-a-real-int parent test)",
+      "old": "    if type(parent) is not int:\n        raise ScopeError(\"the parent pid is not an integer\")\n",
+      "new": ""
+    },
+    {
+      "name": "parent 1 accepted (killed by the not-a-real-int parent test)",
+      "old": "    if parent <= 1:",
+      "new": "    if parent < 1:"
+    },
+    {
+      "name": "a pid that is not the parent accepted (killed by the not-a-real-int parent test)",
+      "old": "    if parent != os.getppid():",
+      "new": "    if False:"
+    },
+    {
+      "name": "the first signal 0 to the parent dropped (killed by the parent that cannot be signalled test)",
+      "old": "    try:\n        os.kill(parent, 0)\n    except OSError as e:\n        raise ScopeError(f\"the parent {parent} cannot",
+      "new": "    try:\n        pass\n    except OSError as e:\n        raise ScopeError(f\"the parent {parent} cannot"
+    },
+    {
+      "name": "a failed ruleset unchecked (killed by the ruleset failure test)",
+      "old": "    if fd < 0:\n        raise _step(\"landlock_create_ruleset\")\n",
+      "new": ""
+    },
+    {
+      "name": "the ruleset scopes abstract unix sockets, not signals (killed by the good confine test)",
+      "old": "_SCOPE_SIGNAL = 1 << 1",
+      "new": "_SCOPE_SIGNAL = 1 << 0"
+    },
+    {
+      "name": "no_new_privs not set (killed by the good confine test)",
+      "old": "        if libc.prctl(ctypes.c_ulong(_PR_SET_NO_NEW_PRIVS), ctypes.c_ulong(1), ctypes.c_ulong(0),\n                      ctypes.c_ulong(0), ctypes.c_ulong(0)) != 0:\n            raise _step(\"PR_SET_NO_NEW_PRIVS\")\n",
+      "new": ""
+    },
+    {
+      "name": "the restrict call dropped (killed by the good confine test and the confined child test)",
+      "old": "        if libc.syscall(_RESTRICT, ctypes.c_int(fd), ctypes.c_uint32(0)) != 0:\n            raise _step(\"landlock_restrict_self\")\n",
+      "new": "        pass\n"
+    },
+    {
+      "name": "a failed restrict unchecked (killed by the restrict failure test)",
+      "old": "            raise _step(\"landlock_restrict_self\")",
+      "new": "            pass"
+    },
+    {
+      "name": "the ruleset descriptor left open (killed by the good confine test)",
+      "old": "    finally:\n        os.close(fd)\n",
+      "new": "    finally:\n        pass\n"
+    },
+    {
+      "name": "the proof after restricting always passes (killed by the restrict that does nothing test)",
+      "old": "    raise ScopeError(\"the scope is not in force: signal 0 to the parent still works after restricting\")",
+      "new": "    return"
+    },
+    {
+      "name": "any error in the proof counts as the scope (killed by the proof that fails another way test)",
+      "old": "    except PermissionError:\n        return\n",
+      "new": "    except OSError:\n        return\n"
+    },
+    {
+      "name": "a check child that reports nothing counts as containment (killed by the silent child test)",
+      "old": "    if data == b\"ok\":\n        return None\n",
+      "new": "    if data == b\"ok\" or not data:\n        return None\n"
+    },
+    {
+      "name": "the check child's reason dropped (killed by the reason when confine fails test)",
+      "old": "        return data[3:].decode(\"utf-8\", \"replace\") or \"the check failed with no reason\"",
+      "new": "        return None"
+    },
+    {
+      "name": "preexec confines to the wrong pid (killed by the preexec pid test)",
+      "old": "    runner = os.getpid()",
+      "new": "    runner = os.getppid()"
+    },
+    {
+      "name": "the refusal exit is 125, timeout's own code (killed by the not contained tests)",
+      "old": "NOT_CONTAINED = 97",
+      "new": "NOT_CONTAINED = 125"
+    },
+    {
+      "name": "the command is exec'd with os.environ, LC_CTYPE added (killed by the environment test)",
+      "old": "        env = start_environment()\n",
+      "new": "        env = {os.fsencode(k): os.fsencode(v) for k, v in os.environ.items()}\n"
+    },
+    {
+      "name": "the environment is read before the scope is set: a Mac gets the no-/proc reason (killed by the platform reason comes first test)",
+      "old": "        confine(os.getppid())  # first: a Mac gets the macOS reason, not \"no /proc\"\n        env = start_environment()\n",
+      "new": "        env = start_environment()\n        confine(os.getppid())\n"
+    },
+    {
+      "name": "a stderr that cannot be written lets an OSError out of the refusal (killed by the stderr full or closed test)",
+      "old": "    except (OSError, ValueError):\n        pass\n\n\ndef not_contained",
+      "new": "    except ZeroDivisionError:\n        pass\n\n\ndef not_contained"
+    },
+    {
+      "name": "the refusal line goes through a buffered print: an unflushable buffer turns the exit into 120 (killed by the stderr full or closed test)",
+      "old": "        os.write(2, (text + \"\\n\").encode(\"utf-8\", \"replace\"))\n",
+      "new": "        print(text, file=sys.stderr)\n"
+    },
+    {
+      "name": "an unexpected error before the exec is not a refusal (killed by the unexpected error test)",
+      "old": "    except Exception as e:  # noqa: BLE001  (an unexpected error before the exec",
+      "new": "    except ZeroDivisionError as e:  # noqa: BLE001  (an unexpected error before the exec"
+    },
+    {
+      "name": "the launcher's own line can die of SIGPIPE: only SIGXFSZ is ignored while it is written (killed by the closed pipe test)",
+      "old": "_SAY_IGNORES = (\"SIGPIPE\", \"SIGXFSZ\")",
+      "new": "_SAY_IGNORES = (\"SIGXFSZ\",)"
+    },
+    {
+      "name": "the launcher's own line can die of SIGXFSZ: only SIGPIPE is ignored while it is written (killed by the file size limit test)",
+      "old": "_SAY_IGNORES = (\"SIGPIPE\", \"SIGXFSZ\")",
+      "new": "_SAY_IGNORES = (\"SIGPIPE\",)"
+    },
+    {
+      "name": "a failing import of ctypes or lookup of libc is not a refusal: the launcher ends in a traceback (killed by the ctypes import failure tests)",
+      "old": "except Exception as e:  # noqa: BLE001  (a Python built without _ctypes",
+      "new": "except ZeroDivisionError as e:  # noqa: BLE001  (a Python built without _ctypes"
+    },
+    {
+      "name": "a libc that could not be loaded reaches abi() instead of being reported (killed by the libc could not be loaded tests)",
+      "old": "    if libc is None and sys.platform == \"linux\":",
+      "new": "    if False:"
+    },
+    {
+      "name": "a check child reaped by the kernel (SIGCHLD ignored) makes --check exit 97 instead of 0 (killed by the SIGCHLD ignored test)",
+      "old": "    except ChildProcessError:",
+      "new": "    except ZeroDivisionError:"
+    },
+    {
+      "name": "a silent check child that the kernel reaped is not a refusal (killed by the silent child reaped by the kernel test)",
+      "old": "    if wait is None:\n        return \"the check process ended without reporting a result\"\n",
+      "new": ""
+    },
+    {
+      "name": "an unexpected error in --check is not a refusal (killed by the unexpected error in check test)",
+      "old": "        except Exception as e:  # noqa: BLE001  (an unexpected error in --check",
+      "new": "        except ZeroDivisionError as e:  # noqa: BLE001  (an unexpected error in --check"
+    },
+    {
+      "name": "SIGPIPE and SIGXFSZ stay ignored in the command (killed by the sigpipe or sigxfsz ignored test)",
+      "old": "            signal.signal(sig, signal.SIG_DFL)\n",
+      "new": "            pass\n"
+    },
+    {
+      "name": "a refusal still runs the command (killed by the refusal test, whose command writes a marker)",
+      "old": "    except ScopeError as e:\n        return not_contained(str(e))\n",
+      "new": "    except ScopeError as e:\n        env = {}\n"
+    },
+    {
+      "name": "126 and 127 swapped (killed by the not found and not executable tests)",
+      "old": "    return NOT_EXECUTABLE if denied else NOT_FOUND",
+      "new": "    return NOT_FOUND if denied else NOT_EXECUTABLE"
+    },
+    {
+      "name": "-- with no command runs (killed by the usage test)",
+      "old": "    if argv[:1] == [\"--\"] and len(argv) >= 2:",
+      "new": "    if argv[:1] == [\"--\"]:"
+    },
+    {
+      "name": "--check always passes (killed by the check refused test)",
+      "old": "        return 0 if reason is None else not_contained(reason)",
+      "new": "        return 0"
+    },
+    {
+      "name": "--help prints nothing (killed by the help test)",
+      "old": "        print(__doc__.strip())\n",
+      "new": ""
+    }
+  ]
+}

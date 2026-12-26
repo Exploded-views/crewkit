@@ -3,9 +3,18 @@
 ## Before your first commit
 
 - Run `tools/install-hooks.sh` (or `pre-commit install`) once, from the clone or any of its
-  worktrees: the hook is shared by all of them. It refuses when this clone sets its own
+  worktrees: the hook is shared by all of them. Both routes run `tools/check-staged.sh` on the
+  content being committed, for commits and merge commits (framework users add
+  `pre-commit install --hook-type pre-merge-commit`). It refuses when this clone sets its own
   `core.hooksPath` (`git config --local`); a global one, such as the push-gate dispatcher,
   chains to the clone's hooks.
+- `tools/install-hooks.sh` also writes a commit-msg hook. It does nothing unless the clone sets
+  `crewkit.mergeTrailer` to a trailer key (`git config crewkit.mergeTrailer Co-Authored-By`);
+  then a merge commit, including one finished with `git commit` after a conflict, is refused
+  unless its closing trailer block holds a trailer with that key. Write a merge's message to a
+  file and use `git merge -F`. `tools/install-hooks.sh --only commit-msg` writes that hook
+  alone and leaves every other hook as it is, for a clone that runs `tools/check-staged.sh`
+  through the pre-commit framework.
 - The hook runs markdownlint-cli2 (pinned, with the repo's config) on staged Markdown through
   `npx`, so contributors who change docs need Node.js. Without `npx`, a commit with staged
   Markdown is refused; one without Markdown doesn't need it.
@@ -50,7 +59,7 @@
 | `docs/campaign-state.md`, `tests/fixtures/` | The lanes' shared state schema, and fixtures shared by the writers' and readers' tests. |
 | `lib/settings.sh`, `docs/settings.md` | The one settings reader every script sources, and its schema. See [docs/settings.md](docs/settings.md). |
 | `tools/check-workflows.py` | Workflow lint: GitHub-hosted runners only, no `pull_request_target`, actions pinned by SHA, macOS jobs guarded off while the repo is private. One self-contained file other repos can vendor. |
-| `.pre-commit-config.yaml`, `tools/install-hooks.sh` | Two ways to run the scrub, the lint and markdownlint (`tools/lint-markdown.sh`) before each commit. |
+| `.pre-commit-config.yaml`, `tools/install-hooks.sh` | Two ways to run `tools/check-staged.sh` (the scrub, the lint and markdownlint) on the content being committed, for commits and merge commits. |
 | `.github/workflows/ci.yml` | CI: scrub (secret rules), gitleaks over every commit (`tools/secrets-scan.sh`, the pinned build), lint, markdown lint, shellcheck, an installer dry run, tests, mutation check, coverage ratchet. |
 
 See also [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).

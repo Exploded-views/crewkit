@@ -1,0 +1,65 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "block scan: no lead-in (a message with magic at byte 257 turns it off)",
+      "old": "if ((rc == 0)); then { leadin; { printf",
+      "new": "if ((rc == 0)); then { { printf"
+    },
+    {
+      "name": "blocks: lines of only spaces, tabs or CRs kept",
+      "old": "    function keep(x) { L[++m] = (x ~ /^[ \\t\\r]*$/ ? \".\" : x) }\n",
+      "new": "    function keep(x) { L[++m] = x }\n"
+    },
+    {
+      "name": "blocks: only empty lines replaced",
+      "old": "    function keep(x) { L[++m] = (x ~ /^[ \\t\\r]*$/ ? \".\" : x) }\n",
+      "new": "    function keep(x) { L[++m] = (x == \"\" ? \".\" : x) }\n"
+    },
+    {
+      "name": "blocks: messages not in the blocks",
+      "old": "    st == \"msg\" { keep(substr($0, 1, 4) == \"    \" ? substr($0, 5) : $0); next }\n",
+      "new": "    st == \"msg\" { next }\n"
+    },
+    {
+      "name": "block scan: the tags not in the blocks",
+      "old": "{ printf '%s' \"$tags\"; cat \"$gsf\"; } | blocks",
+      "new": "blocks <\"$gsf\""
+    },
+    {
+      "name": "length check: in the caller's locale",
+      "old": "    if LC_ALL=C awk -v W=\"$LINE_MAX\" 'length($0) > W",
+      "new": "    if awk -v W=\"$LINE_MAX\" 'length($0) > W"
+    },
+    {
+      "name": "blocks: a window that holds no whole line never moves on",
+      "old": "        if (e == s) e = s + 1\n",
+      "new": ""
+    },
+    {
+      "name": "blocks: the overlap may go back to the window's start",
+      "old": "while (i - 1 > s && t + length(L[i - 1]) + 1 <= W / 2)",
+      "new": "while (i > s && t + length(L[i - 1]) + 1 <= W / 2)"
+    },
+    {
+      "name": "line scan: no lead-in (a message with magic at byte 257 turns it off)",
+      "old": "      { leadin; lines <\"$txt\"; } | gl_scan; rc=$?\n",
+      "new": "      lines <\"$txt\" | gl_scan; rc=$?\n"
+    },
+    {
+      "name": "lead-in: only 100,000 bytes (a chunk can reach past it)",
+      "old": "    while (t <= 125000) { print l; print \"\"; t += length(l) + 2 } }'\n",
+      "new": "    while (t <= 100000) { print l; print \"\"; t += length(l) + 2 } }'\n"
+    },
+    {
+      "name": "blocks: a \".\" line counted as an empty one (windows print past their size)",
+      "old": "        while (e <= m && t + length(L[e]) + 1 <= W) { t += length(L[e]) + 1; e++ }\n",
+      "new": "        while (e <= m && t + (L[e] == \".\" ? 0 : length(L[e])) + 1 <= W) { t += (L[e] == \".\" ? 0 : length(L[e])) + 1; e++ }\n"
+    }
+  ]
+}

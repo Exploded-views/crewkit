@@ -198,8 +198,8 @@ _ck_owner_add() {
   if ((CK_JSON != 1)); then ck_owner_step "on $2 run: $_ck_cmd ($_ck_why)"; fi
 }
 
-# _ck_json_array [JSON...]: a JSON array of those documents.
-_ck_json_array() { printf '%s\n' "$@" | jq -cs .; }
+# _ck_json_list [JSON...]: a JSON array of those documents.
+_ck_json_list() { printf '%s\n' "$@" | jq -cs .; }
 
 # --- a dry run ----------------------------------------------------------------------------------
 
@@ -225,8 +225,8 @@ ck_plan_end() {
   local i doc at steps owners
   if ((CK_JSON == 1)); then
     at=$(ck_json_now) || ck_die 1 "json: no time"
-    steps=$(_ck_json_array "${_ck_steps[@]}") || ck_die 1 "json: jq failed (the steps)"
-    owners=$(_ck_json_array "${_ck_owners[@]}") || ck_die 1 "json: jq failed (the owner steps)"
+    steps=$(_ck_json_list "${_ck_steps[@]}") || ck_die 1 "json: jq failed (the steps)"
+    owners=$(_ck_json_list "${_ck_owners[@]}") || ck_die 1 "json: jq failed (the owner steps)"
     doc=$(jq -cn --arg verb "$_ck_verb" --arg at "$at" --argjson steps "$steps" --argjson owners "$owners" \
       '{schema: "crewkit.plan/v1", verb: $verb, generated_at: $at, steps: $steps, owner_steps: $owners}') || ck_die 1 "json: jq failed (the plan)"
     printf '%s\n' "$doc"
@@ -375,7 +375,7 @@ _ck_result_doc() {
   local at sdone owners doc
   at=$(ck_json_now) || return 1
   sdone=$(jq -cn '$ARGS.positional' --args "${_ck_done[@]}") || return 1
-  owners=$(_ck_json_array "${_ck_owners[@]}") || return 1
+  owners=$(_ck_json_list "${_ck_owners[@]}") || return 1
   doc=$(jq -cn --arg verb "$_ck_verb" --arg at "$at" --arg outcome "$1" --arg failed "$2" \
     --argjson sdone "$sdone" --argjson owners "$owners" \
     '{schema: "crewkit.result/v1", verb: $verb, generated_at: $at, outcome: $outcome, steps_done: $sdone,

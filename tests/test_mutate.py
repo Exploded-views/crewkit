@@ -1,10 +1,12 @@
 """Tests for tools/mutate.py, the generic mutation runner."""
 import fcntl
 import contextlib
+import importlib.util
 import io
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,6 +18,34 @@ from unittest import mock
 SCRIPT = pathlib.Path(__file__).resolve().parent.parent / "tools" / "mutate.py"
 sys.path.insert(0, str(SCRIPT.parent))
 import mutate  # noqa: E402  (the pure helpers are tested directly)
+import signal_scope  # noqa: E402  (patched where a test needs a refusal; never confined in this process)
+import safe_kill  # noqa: E402  (the guarded signal helper mutate.py sends through)
+
+# Run a script as if this machine could not confine (libc has no call to make): argv is SCRIPT ARGS...
+NOSCOPE = """
+import ctypes, runpy, sys
+class Dead:
+    def syscall(self, *a):
+        ctypes.set_errno(38)
+        return -1
+    def prctl(self, *a):
+        ctypes.set_errno(1)
+        return -1
+ctypes.CDLL = lambda *a, **k: Dead()
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+# A suite that records, outside the tree, whether it may signal its parent and a process the test started.
+SCOPE_SUITE = """import os
+def p(pid):
+    try:
+        os.kill(pid, 0)
+        return 'allowed'
+    except PermissionError:
+        return 'refused'
+with open(RECORD, 'a') as fh:
+    fh.write(p(os.getppid()) + ' ' + p(int(os.environ['OUTSIDE_PID'])) + '\\n')
+"""
 
 TARGET = """#!/usr/bin/env bash
 check() { [[ $1 -gt 10 ]] || return 1; echo ok; }
@@ -73,7 +103,7 @@ class Mutate(unittest.TestCase):
         r = self.run_tool(d, spec, hold=False)
         self.assertEqual(r.returncode, 1)
         self.assertIn("heavy lock", r.stderr)
-        self.assertIn("crew-heavy", r.stderr)
+        self.assertIn("heavyq.sh", r.stderr)
         self.assertNotIn("killed", r.stdout)
 
     def test_ci_is_no_way_round_a_guarded_host(self):
@@ -91,6 +121,358 @@ class Mutate(unittest.TestCase):
         r = self.run_tool(d, spec)
         self.assertEqual(r.returncode, 1)
         self.assertIn("SURVIVED", r.stdout)
+
+    PINNED_MTIME_SUITE = """import os
+import sys
+
+# Pin the module's mtime BEFORE importing it, so every run sees the same whole second.
+os.utime(os.path.join("lib", "m.py"), (1000000000, 1000000000))
+sys.path.insert(0, "lib")
+import m
+
+sys.exit(1 if m.f() == 20 else 0)
+"""
+
+    def test_same_size_mutants_of_an_imported_module_do_not_share_cached_bytecode(self):
+        # The suite imports the target. Python reuses lib/__pycache__/m.*.pyc when the source's
+        # mtime (whole seconds) and size equal what the .pyc recorded, so two same-size mutants
+        # written in one second could share a .pyc: the second would run the first's code.
+        # The suite pins the mtime, so "the same second" holds on every run.
+        # Order, with the mtime pinned each time:
+        #   baseline  (return 1,  size S):   no .pyc yet; compiled and cached as (T, S); passes.
+        #   mutant 1  (return 20, size S+1): size differs from the cached S, so it is recompiled and
+        #             cached as (T, S+1); f() == 20, the suite rejects it: killed.
+        #   mutant 2  (return 30, size S+1): mtime and size match the cached .pyc, so a runner that
+        #             leaves the cache alone runs mutant 1's code, f() == 20, and wrongly reports it
+        #             killed. With the cache neutralised, f() == 30, which the suite accepts: SURVIVED.
+        # The original is deliberately a different size from the mutants, so the baseline's .pyc
+        # cannot be reused by mutant 1 and the only reuse left is between the two mutants.
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "lib").mkdir()
+        (d / "lib" / "m.py").write_text("def f():\n    return 1\n")
+        (d / "suite.py").write_text(self.PINNED_MTIME_SUITE)
+        subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+        subprocess.run(["git", "add", "."], cwd=d, check=True)
+        spec = d / "m.json"
+        spec.write_text(json.dumps({
+            "target": "lib/m.py", "suite": [sys.executable, "suite.py"],
+            "mutants": [{"name": "rejected value", "old": "return 1", "new": "return 20"},
+                        {"name": "accepted value", "old": "return 1", "new": "return 30"}]}))
+        # A caller's own bytecode settings would hide the bug.
+        clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+        with mock.patch.dict(os.environ, clean, clear=True):
+            r = self.run_tool(d, spec)
+        self.assertRegex(r.stdout, r"(?m)^  killed {7}rejected value$")
+        self.assertRegex(r.stdout, r"(?m)^  SURVIVED {5}accepted value$")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    ISOLATED_CHILD = """import os
+import sys
+
+# Pin the module's mtime BEFORE importing it, in the child that does the import, so every
+# run sees the same whole second. -I drops the script directory and PYTHONPATH, so the
+# module's directory is put on sys.path here.
+os.utime(os.path.join("lib", "m.py"), (1000000000, 1000000000))
+sys.path.insert(0, "lib")
+import m
+
+sys.exit(1 if m.f() == 20 else 0)
+"""
+
+    ISOLATED_SUITE = """import subprocess
+import sys
+
+# The check runs in a child started with -I, which ignores every PYTHON* variable.
+sys.exit(subprocess.run([sys.executable, "-I", "child.py"]).returncode)
+"""
+
+    def test_same_size_mutants_do_not_share_bytecode_with_a_suite_child_that_ignores_the_environment(self):
+        # Same arrangement as the same-size test above, but the suite's check runs in a child
+        # started with `python -I`. Such a child ignores PYTHONDONTWRITEBYTECODE and
+        # PYTHONPYCACHEPREFIX, so settings that reach the suite only through the environment do
+        # not reach it. It writes and reads the in-tree lib/__pycache__/m.*.pyc, keyed by mtime
+        # and size, so the second same-size mutant could run the first one's code. Expected:
+        # killed, then SURVIVED, exit 1; with shared bytecode it would be killed twice, exit 0.
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "lib").mkdir()
+        (d / "lib" / "m.py").write_text("def f():\n    return 1\n")
+        (d / "child.py").write_text(self.ISOLATED_CHILD)
+        (d / "suite.py").write_text(self.ISOLATED_SUITE)
+        subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+        subprocess.run(["git", "add", "."], cwd=d, check=True)
+        spec = d / "m.json"
+        spec.write_text(json.dumps({
+            "target": "lib/m.py", "suite": [sys.executable, "suite.py"],
+            "mutants": [{"name": "rejected value", "old": "return 1", "new": "return 20"},
+                        {"name": "accepted value", "old": "return 1", "new": "return 30"}]}))
+        clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+        with mock.patch.dict(os.environ, clean, clear=True):
+            r = self.run_tool(d, spec)
+        self.assertRegex(r.stdout, r"(?m)^  killed {7}rejected value$")
+        self.assertRegex(r.stdout, r"(?m)^  SURVIVED {5}accepted value$")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    CACHE_SUITE = """import json
+import os
+import pathlib
+import subprocess
+import sys
+
+record = pathlib.Path(sys.argv[1])
+earlier = [json.loads(l)["prefix"] for l in record.read_text().splitlines()] if record.exists() else []
+prefix = os.environ.get("PYTHONPYCACHEPREFIX")
+seen = {"prefix": prefix, "flag": os.environ.get("PYTHONDONTWRITEBYTECODE"),
+        # not the whole folder: this program has compiled its own imports into it by now
+        "start": len(list(pathlib.Path(prefix).rglob("m.*.pyc"))) if prefix else None,
+        "in_tree": bool(prefix) and pathlib.Path(prefix).resolve().is_relative_to(pathlib.Path.cwd().resolve()),
+        "earlier_left": [p for p in earlier if p and os.path.exists(p)]}
+# a program that the suite starts, as a bats suite starts the tool under test
+subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'lib'); import m"], check=True)
+seen["compiled"] = len(list(pathlib.Path(prefix).rglob("m.*.pyc"))) if prefix else None
+with record.open("a") as fh:
+    fh.write(json.dumps(seen) + "\\n")
+"""
+
+    def test_no_compiled_file_goes_from_one_suite_run_into_the_next(self):
+        # Each run (the baseline and every mutant) gets a cache folder of its own: outside the tree,
+        # with nothing of the target in it when the run starts, gone before the next one starts.
+        # Nothing compiled in one run can then stand in for a mutant of another. The folder may be
+        # written: a suite that starts many Python programs compiles each module once a run, not
+        # again at every start.
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        tree = d / "tree"
+        tree.mkdir()
+        record = d / "record.txt"  # outside the tree
+        (tree / "lib").mkdir()
+        (tree / "lib" / "m.py").write_text("def f():\n    return 1\n")
+        (tree / "suite.py").write_text(self.CACHE_SUITE)
+        subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
+        subprocess.run(["git", "add", "."], cwd=tree, check=True)
+        spec = tree / "m.json"
+        spec.write_text(json.dumps({
+            "target": "lib/m.py", "suite": [sys.executable, "suite.py", str(record)],
+            "mutants": [{"name": "first value", "old": "return 1", "new": "return 20"},
+                        {"name": "second value", "old": "return 1", "new": "return 30"}]}))
+        # The caller's own settings must not reach the suite: writing off, and a folder shared by all runs.
+        shared = d / "callers-cache"
+        shared.mkdir()
+        with mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(shared)}):
+            r = self.run_tool(tree, spec)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)  # the suite accepts both mutants
+        self.assertEqual(r.stdout.count("SURVIVED"), 2, r.stdout + r.stderr)
+        runs = [json.loads(line) for line in record.read_text().splitlines()]
+        self.assertEqual(len(runs), 3, runs)  # the baseline and two mutants
+        for run in runs:
+            self.assertIsNone(run["flag"], runs)
+            self.assertTrue(run["prefix"], runs)
+            self.assertNotEqual(run["prefix"], str(shared), runs)
+            self.assertFalse(run["in_tree"], runs)
+            self.assertEqual(run["start"], 0, runs)
+            self.assertEqual(run["compiled"], 1, runs)
+            self.assertEqual(run["earlier_left"], [], runs)
+        self.assertEqual(len({run["prefix"] for run in runs}), 3, runs)
+        self.assertFalse(os.path.exists(runs[-1]["prefix"]), "the last run's cache folder is left behind")
+
+    def test_the_check_workflows_runner_gives_each_suite_run_a_new_empty_cache_folder(self):
+        # tools/mutate-check-workflows.py has a fixed target, mutants and suite, and its tree is its
+        # own temp copy, so a same-size reuse cannot be arranged from outside. What can be checked
+        # without running the real suites is what each suite process gets: a cache folder of its own
+        # that is empty, may be written, and is gone before the next run.
+        path = SCRIPT.parent / "mutate-check-workflows.py"
+        loaded = importlib.util.spec_from_file_location("mutate_check_workflows_under_test", path)
+        runner = importlib.util.module_from_spec(loaded)
+        loaded.loader.exec_module(runner)
+        import heavy_lock
+        seen = []
+
+        def fake_run(argv, **kw):
+            env = kw.get("env")
+            self.assertIsNotNone(env, "the suite runs with the caller's environment unchanged")
+            prefix = env.get("PYTHONPYCACHEPREFIX")
+            self.assertTrue(prefix)
+            # not assertNotIn: on a failure it would print the whole environment into the log
+            self.assertFalse("PYTHONDONTWRITEBYTECODE" in env, "the caller's PYTHONDONTWRITEBYTECODE reaches the suite")
+            self.assertEqual(os.listdir(prefix), [], "the cache folder isn't empty when the run starts")
+            self.assertEqual([p for p in seen if os.path.exists(p)], [], "an earlier run's cache folder is still there")
+            pathlib.Path(prefix, "compiled.pyc").write_bytes(b"from this run")
+            seen.append(prefix)
+            # the unmutated baseline passes, every mutant "fails the suite" (is killed)
+            return mock.Mock(returncode=0 if len(seen) == 1 else 1)
+
+        with tempfile.TemporaryDirectory() as shared, \
+                mock.patch.object(heavy_lock, "proof", return_value=True), \
+                mock.patch.object(runner.subprocess, "run", side_effect=fake_run), \
+                mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": shared}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            runner.main()
+            self.assertNotIn(shared, seen)
+        self.assertGreaterEqual(len(seen), 3)
+        self.assertEqual(len(set(seen)), len(seen), "a cache folder is reused between suite runs")
+        self.assertFalse(os.path.exists(seen[-1]), "the last run's cache folder is left behind")
+
+    # Containment: a suite started by mutate.py cannot signal anything outside itself.
+    def scope_repo(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        record = pathlib.Path(tempfile.mkdtemp()) / "record.txt"  # outside the tree
+        self.addCleanup(shutil.rmtree, record.parent, True)
+        (d / "lib").mkdir()
+        (d / "lib" / "m.py").write_text("def f():\n    return 1\n")
+        (d / "suite.py").write_text(SCOPE_SUITE.replace("RECORD", repr(str(record))))
+        subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+        subprocess.run(["git", "add", "."], cwd=d, check=True)
+        spec = d / "m.json"
+        spec.write_text(json.dumps({"target": "lib/m.py", "suite": [sys.executable, "suite.py"],
+                                    "mutants": [{"name": "other value", "old": "return 1", "new": "return 20"}]}))
+        return d, spec, record
+
+    def outside_process(self):
+        sleeper = subprocess.Popen(["sleep", "120"])
+        self.addCleanup(lambda: (sleeper.kill(), sleeper.wait()))
+        return sleeper.pid
+
+    def run_held(self, d, argv, hold=True, preexec_fn=None, **extra):
+        lock = d / "heavy.lock"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT)
+        try:
+            if hold:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            return subprocess.run(argv, cwd=d, capture_output=True, text=True, timeout=120,
+                                  pass_fds=(fd,) if hold else (), env=self.env(lock, **extra),
+                                  preexec_fn=preexec_fn)
+        finally:
+            os.close(fd)
+
+    @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")
+    def test_the_baseline_and_every_mutant_run_in_a_scope_that_reaches_neither_the_runner_nor_anything_outside(self):
+        d, spec, record = self.scope_repo()
+        outside = self.outside_process()
+        r = self.run_tool(d, spec, OUTSIDE_PID=str(outside))
+        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+        self.assertEqual(record.read_text().splitlines(), ["refused refused"] * 2, r.stdout + r.stderr)  # baseline, mutant
+
+    @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")
+    def test_a_refusal_before_the_run_exits_1_with_the_reason_before_any_copy_and_runs_no_suite(self):
+        d, spec, record = self.scope_repo()
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        r = self.run_held(d, [sys.executable, "-I", "-c", NOSCOPE, str(SCRIPT), str(spec)],
+                          TMPDIR=str(tmp), OUTSIDE_PID=str(os.getpid()))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("mutate.py: refusing to run: ", r.stderr)
+        self.assertFalse(record.exists(), "a suite ran although the scope was refused")
+        self.assertNotIn("killed", r.stdout)
+        self.assertNotIn("SURVIVED", r.stdout)
+        self.assertEqual(list(tmp.iterdir()), [], "a copy was made before the refusal")
+
+    @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")
+    def test_a_failing_baseline_still_fails_when_sigchld_is_inherited_as_ignored(self):
+        # With SIGCHLD ignored the kernel reaps the children itself and subprocess reads every result as 0:
+        # a failing baseline would "pass" and every mutant "survive".
+        def ignore_children():
+            signal.signal(signal.SIGCHLD, signal.SIG_IGN)  # in the child only; it survives the exec
+        d, spec = self.repo([{"name": "bound removed", "old": "[[ $1 -gt 10 ]] || return 1", "new": "true"}],
+                            suite="exit 1\n")
+        r = self.run_held(d, [sys.executable, str(SCRIPT), str(spec)], preexec_fn=ignore_children)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("the unmutated suite fails", r.stdout)
+        self.assertNotIn("SURVIVED", r.stdout)
+        self.assertNotIn("killed", r.stdout)
+
+    @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")
+    def test_the_heavy_lock_refusal_comes_first(self):
+        d, spec, record = self.scope_repo()
+        r = self.run_held(d, [sys.executable, "-I", "-c", NOSCOPE, str(SCRIPT), str(spec)], hold=False,
+                          OUTSIDE_PID=str(os.getpid()))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("heavy lock", r.stderr)
+        self.assertNotIn("refusing to run", r.stderr)
+
+    def second_launch_fails(self, failure, checks=(None, None)):
+        """Run main() in-process with the second suite launch raising FAILURE; refusal_reason() answers
+        CHECKS in turn (the up-front check, then the second one after the failure). Returns
+        (rc, stdout, stderr, starts, tmp): tmp is the directory every temp tree was made in."""
+        d, spec = self.repo([{"name": "bound removed", "old": "[[ $1 -gt 10 ]] || return 1", "new": "true"}])
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        real = subprocess.Popen
+        starts = []
+
+        def popen(*a, **kw):
+            if kw.get("start_new_session"):  # a suite launch (git and bash -n are not)
+                starts.append(1)
+                if len(starts) == 2:
+                    raise failure
+            return real(*a, **kw)
+
+        sigs = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+        saved = {s: signal.getsignal(s) for s in sigs}
+        cwd = os.getcwd()
+
+        def restore():
+            os.chdir(cwd)
+            mutate._HANDLED.clear()
+            for s, h in saved.items():
+                signal.signal(s, h)
+        self.addCleanup(restore)
+        out, err = io.StringIO(), io.StringIO()
+        os.chdir(d)
+        with mock.patch.object(tempfile, "tempdir", str(tmp)), \
+                mock.patch.object(mutate.heavy_lock, "proof", return_value=True), \
+                mock.patch.object(signal_scope, "refusal_reason", side_effect=list(checks)), \
+                mock.patch.object(mutate.subprocess, "Popen", popen), \
+                mock.patch.object(safe_kill, "kill_group", wraps=safe_kill.kill_group), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = mutate.main([str(spec)])
+        return rc, out.getvalue(), err.getvalue(), starts, tmp
+
+    def test_a_launch_that_fails_on_the_second_suite_run_ends_the_run_with_no_kill_and_no_survivor(self):
+        rc, out, err, starts, tmp = self.second_launch_fails(subprocess.SubprocessError("preexec boom"))
+        self.assertEqual(rc, 1, out + err)
+        self.assertEqual(len(starts), 2)
+        self.assertNotIn("killed", out)
+        self.assertNotIn("SURVIVED", out)
+        self.assertIn("mutate.py: ", err)
+        self.assertIn("preexec boom", err)
+        self.assertIn("no reason found on a second check", err)
+        self.assertEqual(list(tmp.iterdir()), [], "the temp tree was left behind")
+
+    def test_a_launch_that_fails_with_an_os_error_ends_the_run_the_same_way(self):
+        rc, out, err, starts, tmp = self.second_launch_fails(FileNotFoundError(2, "suite binary gone"))
+        self.assertEqual(rc, 1, out + err)
+        self.assertEqual(len(starts), 2)
+        self.assertNotIn("killed", out)
+        self.assertNotIn("SURVIVED", out)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("mutate.py: the suite could not be started, the run is stopped: ", err)
+        self.assertIn("suite binary gone", err)
+        self.assertEqual(list(tmp.iterdir()), [], "a temp tree was left behind")
+
+    def test_stop_group_and_sweep_group_refuse_a_target_that_is_not_a_real_pgid_and_send_nothing(self):
+        # A mocked Popen has a mock for a pid, which counts as 1: that becomes kill(-1). os.kill and
+        # os.killpg are patched first, so even a failing test cannot signal anything.
+        proc_with = lambda pid: mock.Mock(pid=pid, **{"poll.return_value": None})
+        with mock.patch.object(os, "kill") as kill, mock.patch.object(os, "killpg") as killpg, \
+                mock.patch.object(mutate.time, "sleep"):
+            for label, pid in (("mock", mock.MagicMock()), ("one", 1), ("zero", 0), ("minus one", -1)):
+                with self.subTest(call="stop_group", pid=label):
+                    with self.assertRaises(safe_kill.UnsafeTarget):
+                        mutate.stop_group(proc_with(pid))
+                with self.subTest(call="sweep_group", pid=label):
+                    with self.assertRaises(safe_kill.UnsafeTarget):
+                        mutate.sweep_group(pid)
+            self.assertEqual(kill.call_count, 0, "os.kill was called")
+            self.assertEqual(killpg.call_count, 0, "os.killpg was called")
+
+    def test_a_refused_launch_names_the_likely_reason_from_a_second_check(self):
+        rc, out, err, _, _ = self.second_launch_fails(subprocess.SubprocessError("preexec boom"),
+                                                     checks=(None, "the scope went away, test"))
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn("the scope went away, test", err)
+        self.assertNotIn("no reason found", err)
 
     def test_an_old_string_that_isnt_unique_fails(self):
         d, spec = self.repo([{"name": "ambiguous", "old": "1", "new": "2"}])
@@ -225,10 +607,10 @@ timeout "${BATS_TEST_TIMEOUT:-60}" bash t.sh 11 >/dev/null
         except (OSError, ValueError):
             return False
         try:
-            os.kill(pid, 0)
+            safe_kill.kill_process(pid, 0)
         except ProcessLookupError:
             return False
-        os.kill(pid, signal.SIGKILL)
+        safe_kill.kill_process(pid, signal.SIGKILL)
         return True
 
     def test_a_mutant_that_outlasts_mutant_timeout_is_a_timeout_not_a_kill(self):
@@ -439,11 +821,11 @@ exit $a
         pid = int(pidfile.read_text())
         for _ in range(40):
             try:
-                os.kill(pid, 0)
+                safe_kill.kill_process(pid, 0)
             except ProcessLookupError:
                 return False
             time.sleep(0.05)
-        os.kill(pid, signal.SIGKILL)
+        safe_kill.kill_process(pid, signal.SIGKILL)
         return True
 
     def test_a_signal_during_a_hung_mutant_ends_the_suite_and_removes_the_tree(self):
@@ -544,9 +926,11 @@ exit $a
             started.append(real(*a, **kw))
             return started[-1]
 
+        # A spy, not a stand-in: the Popen wrapper starts a real suite and the real group kill is wanted.
+        spy = mock.patch.object(safe_kill, "kill_group", wraps=safe_kill.kill_group)
         mutate.subprocess.Popen = popen_hit_by_a_signal
         try:
-            with self.assertRaises(SystemExit) as cm:
+            with spy, self.assertRaises(SystemExit) as cm:
                 mutate.run_suite(["bash", str(d / "suite.sh")], d, dict(os.environ), 60)
         finally:
             mutate.subprocess.Popen = real
@@ -554,13 +938,13 @@ exit $a
         gone = False
         for _ in range(60):
             try:
-                os.killpg(started[0].pid, 0)
+                safe_kill.kill_group(started[0].pid, 0)
             except (ProcessLookupError, PermissionError):
                 gone = True
                 break
             time.sleep(0.05)
         if not gone:
-            os.killpg(started[0].pid, signal.SIGKILL)
+            safe_kill.kill_group(started[0].pid, signal.SIGKILL)
         self.assertTrue(gone, "the suite started by a signalled Popen was left running")
 
     # The kill grace ends in a finally, so a second signal there is survived either way; what the
@@ -657,15 +1041,20 @@ exit $a
 
         mutate.subprocess.Popen = failing_popen
         try:
-            with self.assertRaises(SystemExit) as cm:
+            # No suite starts here, so there is nothing to signal: a refused call is the failure.
+            with mock.patch.object(safe_kill, "kill_group") as kill_group, self.assertRaises(SystemExit) as cm:
                 mutate.run_suite(["nothing"], ".", dict(os.environ), 60)
         finally:
             mutate.subprocess.Popen = real
         self.assertEqual(cm.exception.code, 128 + signal.SIGHUP)
+        kill_group.assert_not_called()
 
     def test_a_failed_start_without_a_signal_still_raises_the_error(self):
-        with self.assertRaises(FileNotFoundError):
+        # Raised, not swallowed: a LaunchError that carries the original, which main() turns into its own line.
+        with self.assertRaises(mutate.LaunchError) as cm:
             mutate.run_suite(["/nonexistent/suite"], ".", dict(os.environ), 60)
+        self.assertIsInstance(cm.exception.__cause__, FileNotFoundError)
+        self.assertIn("/nonexistent/suite", str(cm.exception))
 
     # --slice K/N and --baseline.
     def seven(self, **spec_extra):
@@ -910,6 +1299,375 @@ exit $a
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("noisy-line", r.stdout)
         self.assertNotIn("exit code", r.stdout)
+
+    # The timing line and --first.
+    def timed(self, mutants, clock, suites, **kw):
+        """run_spec in this process with a stubbed clock and stubbed suite runs: the clock is read once
+        before the baseline, once after it, then twice (start, end) around each suite run of a mutant.
+        SUITES are the (rc, output, timed_out) of the baseline, then of each mutant that runs."""
+        d, spec = self.repo(mutants, **kw.pop("spec_extra", {}))
+        out = io.StringIO()
+        with mock.patch("mutate.time.monotonic", side_effect=list(clock)), \
+                mock.patch("mutate.run_suite", side_effect=list(suites)), contextlib.redirect_stdout(out):
+            rc = mutate.run_spec(d, spec, "45", **kw)
+        return rc, out.getvalue()
+
+    OK = (0, "", False)
+    KILL = (1, "FAIL: test_x (m.T.test_x)", False)
+    M = {"name": "m", "old": "echo ok", "new": "echo no"}
+
+    def three(self):
+        return [{"name": f"m{i}", "old": "echo ok", "new": f"echo {i}"} for i in range(3)]
+
+    def test_the_timing_line_follows_the_summary_with_exact_figures(self):
+        # baseline 12.34 s; mutants take 2.0, 4.0 and 3.0 s: 3 mutants in 9.0 s, 3.0 s a mutant, max 4.0 s.
+        clock = [100.0, 112.34, 113.0, 115.0, 116.0, 120.0, 121.0, 124.0]
+        rc, out = self.timed(self.three(), clock, [self.OK, self.KILL, self.KILL, self.KILL])
+        self.assertEqual(rc, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[-2], "  all 3 mutants killed")
+        self.assertEqual(lines[-1], "  timing: baseline 12.3 s; 3 mutants in 9.0 s, 3.0 s a mutant (max 4.0 s)")
+
+    def test_the_timing_figures_are_rounded_to_a_tenth(self):
+        clock = [0.0, 0.04, 1.0, 1.26, 2.0, 2.0 + 0.5]
+        rc, out = self.timed(self.three()[:2], clock, [self.OK, self.KILL, self.KILL])
+        # T = 0.26 + 0.5 = 0.76 -> 0.8; P = 0.38 -> 0.4; X = 0.5; baseline 0.04 -> 0.0
+        self.assertEqual(out.splitlines()[-1],
+                         "  timing: baseline 0.0 s; 2 mutants in 0.8 s, 0.4 s a mutant (max 0.5 s)")
+
+    def test_the_mutant_figures_round_up_so_a_rate_is_never_zero(self):
+        # One mutant took 0.01 s: the rate shows 0.1, not 0.0 (the baseline rounds to the nearest).
+        rc, out = self.timed([self.M], [0.0, 2.04, 3.0, 3.01], [self.OK, self.KILL])
+        self.assertEqual(out.splitlines()[-1],
+                         "  timing: baseline 2.0 s; 1 mutants in 0.1 s, 0.1 s a mutant (max 0.1 s)")
+
+    def test_a_float_wobble_does_not_push_a_figure_up_a_tenth(self):
+        # 10.3 - 10.0 is 0.3000000000000007 in floating point: the figure is 0.3, not 0.4.
+        rc, out = self.timed([self.M], [0.0, 2.0, 10.0, 10.3], [self.OK, self.KILL])
+        self.assertEqual(out.splitlines()[-1],
+                         "  timing: baseline 2.0 s; 1 mutants in 0.3 s, 0.3 s a mutant (max 0.3 s)")
+
+    def test_the_timing_line_is_printed_for_a_failing_run_too(self):
+        clock = [0.0, 5.0, 5.0, 7.0]
+        rc, out = self.timed([self.M], clock, [self.OK, self.OK])
+        self.assertEqual(rc, 1)
+        self.assertIn("SURVIVED", out)
+        self.assertEqual(out.splitlines()[-1],
+                         "  timing: baseline 5.0 s; 1 mutants in 2.0 s, 2.0 s a mutant (max 2.0 s)")
+
+    def test_k_counts_only_the_mutants_whose_suite_ran(self):
+        ms = [self.M, {"name": "gone", "old": "no such text", "new": "x"},
+              {"name": "broken", "old": "echo ok; }", "new": "echo ok; ( }"}]
+        clock = [0.0, 10.0, 10.0, 16.0]  # only one mutant reads the clock
+        rc, out = self.timed(ms, clock, [self.OK, self.KILL])
+        self.assertEqual(rc, 1)
+        self.assertIn("NOT APPLIED", out)
+        self.assertEqual(out.splitlines()[-1],
+                         "  timing: baseline 10.0 s; 1 mutants in 6.0 s, 6.0 s a mutant (max 6.0 s)")
+
+    def test_a_timeout_counts_at_its_limit(self):
+        # mutant_timeout 30: the TIMEOUT counts 30 s however long the clock says it took.
+        ms = self.three()[:2]
+        clock = [0.0, 4.0, 5.0, 99.0, 100.0, 102.0]
+        rc, out = self.timed(ms, clock, [self.OK, (None, "", True), self.KILL], spec_extra={"mutant_timeout": 30})
+        self.assertEqual(rc, 1)
+        self.assertIn("TIMEOUT", out)
+        self.assertEqual(out.splitlines()[-1],
+                         "  timing: baseline 4.0 s; 2 mutants in 32.0 s, 16.0 s a mutant (max 30.0 s)")
+
+    def test_no_mutant_run_says_so(self):
+        ms = [{"name": "gone", "old": "no such text", "new": "x"}]
+        rc, out = self.timed(ms, [0.0, 3.0], [self.OK])
+        self.assertEqual(rc, 1)
+        self.assertEqual(out.splitlines()[-1], "  timing: baseline 3.0 s; no mutants run")
+
+    # A signal that ends the run after the baseline still prints the timing of the finished mutants.
+    def timed_cut(self, mutants, clock, suites, **kw):
+        """Like timed, but the run ends with a SystemExit: returns (the exit code, the output, the repo)."""
+        d, spec = self.repo(mutants)
+        out = io.StringIO()
+        with mock.patch("mutate.time.monotonic", side_effect=list(clock)), \
+                mock.patch("mutate.run_suite", side_effect=list(suites)), contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                mutate.run_spec(d, spec, "45", **kw)
+        return cm.exception.code, out.getvalue(), d
+
+    def test_a_signal_after_k_mutants_prints_their_timing_and_the_cut(self):
+        # baseline 12.34 s; two mutants finish (2.0 s, 4.0 s); the third is running when SIGTERM arrives.
+        clock = [100.0, 112.34, 113.0, 115.0, 116.0, 120.0, 121.0]
+        code, out, d = self.timed_cut(self.three(), clock,
+                                      [self.OK, self.KILL, self.KILL, SystemExit(128 + signal.SIGTERM)])
+        self.assertEqual(code, 128 + signal.SIGTERM)
+        self.assertEqual(out.splitlines()[-1], "  timing: baseline 12.3 s; 2 mutants in 6.0 s, 3.0 s a mutant "
+                                               "(max 4.0 s); cut short by signal 15")
+
+    def test_the_mutant_running_at_the_signal_is_not_counted(self):
+        # One finished (2.0 s); the second hung for a long time before the signal: not in the figures.
+        clock = [0.0, 5.0, 5.0, 7.0, 7.0]
+        code, out, d = self.timed_cut(self.three()[:2], clock, [self.OK, self.KILL, SystemExit(130)])
+        self.assertEqual(code, 130)
+        self.assertEqual(out.splitlines()[-1], "  timing: baseline 5.0 s; 1 mutants in 2.0 s, 2.0 s a mutant "
+                                               "(max 2.0 s); cut short by signal 2")
+
+    def test_a_signal_in_the_first_mutant_says_no_mutants_run(self):
+        code, out, d = self.timed_cut(self.three(), [0.0, 3.0, 3.0], [self.OK, SystemExit(128 + signal.SIGHUP)])
+        self.assertEqual(code, 128 + signal.SIGHUP)
+        self.assertEqual(out.splitlines()[-1], "  timing: baseline 3.0 s; no mutants run; cut short by signal 1")
+
+    def test_a_signal_before_the_baseline_finished_prints_no_timing(self):
+        code, out, d = self.timed_cut(self.three(), [0.0], [SystemExit(128 + signal.SIGTERM)])
+        self.assertEqual(code, 128 + signal.SIGTERM)
+        self.assertNotIn("timing", out)
+        self.assertNotIn("cut short", out)
+
+    def test_a_closed_pipe_on_the_cut_line_keeps_the_signal_exit_in_a_real_run(self):
+        # Output piped to a reader that is gone (a tee a Ctrl-C killed too): the cut line's print fails with
+        # EPIPE, and the bytes left in stdout's buffer must not make the interpreter exit 120 at shutdown.
+        suite = ("if grep -q hangme t.sh; then echo $$ > %s; exec sleep 30; fi\n"
+                 "bash t.sh 11 >/dev/null && ! bash t.sh 5 >/dev/null\n")
+        pidfile = pathlib.Path(tempfile.mkdtemp()) / "pid"
+        d, spec = self.repo([{"name": "hangs", "old": "echo ok;", "new": "echo hangme;"}],
+                            suite=suite % pidfile, mutant_timeout=60)
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        errfile = d / "err.txt"
+        lock = d / "heavy.lock"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            with open(errfile, "w") as e:
+                p = subprocess.Popen([sys.executable, str(SCRIPT), str(spec)], cwd=d, stdout=subprocess.PIPE,
+                                     stderr=e, pass_fds=(fd,), env=self.env(lock, TMPDIR=str(tmp)))
+        finally:
+            os.close(fd)
+        try:
+            self.wait_for(pidfile)  # the baseline is done and the mutant hangs: the cut line is still to come
+            p.stdout.close()
+            p.send_signal(signal.SIGTERM)
+            p.wait(timeout=15)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        self.assertFalse(self.alive(pidfile))
+        self.assertEqual(p.returncode, 128 + signal.SIGTERM, errfile.read_text())
+        self.assertNotIn("Exception ignored", errfile.read_text())
+
+    def test_no_cut_line_is_printed_under_baseline(self):
+        with mock.patch("mutate.parses", side_effect=SystemExit(143)):
+            code, out, d = self.timed_cut(self.three(), [0.0, 3.0], [self.OK], baseline_only=True)
+        self.assertEqual(code, 143)
+        self.assertNotIn("timing", out)
+        self.assertNotIn("cut short", out)
+
+    def test_an_exit_that_is_no_signal_prints_no_cut_line(self):
+        code, out, d = self.timed_cut(self.three(), [0.0, 3.0, 3.0], [self.OK, SystemExit(1)])
+        self.assertEqual(code, 1)
+        self.assertNotIn("timing", out)
+        self.assertNotIn("cut short", out)
+
+    def test_a_signal_between_the_baseline_and_the_first_mutant_is_reported(self):
+        d, spec = self.repo(self.three())
+        out = io.StringIO()
+        with mock.patch("mutate.time.monotonic", side_effect=[0.0, 3.0]), \
+                mock.patch("mutate.default_mutant_timeout", side_effect=SystemExit(143)), \
+                mock.patch("mutate.run_suite", side_effect=[self.OK]), contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                mutate.run_spec(d, spec, "45")
+        self.assertEqual(cm.exception.code, 143)
+        self.assertEqual(out.getvalue().splitlines()[-1],
+                         "  timing: baseline 3.0 s; no mutants run; cut short by signal 15")
+
+    def test_a_signal_after_the_last_mutant_but_before_the_timing_line_is_reported(self):
+        real = mutate.say
+
+        def say(*args):
+            if args and args[0] == "  all 2 mutants killed":
+                raise SystemExit(143)
+            real(*args)
+        d, spec = self.repo(self.three()[:2])
+        out = io.StringIO()
+        with mock.patch("mutate.say", side_effect=say), \
+                mock.patch("mutate.time.monotonic", side_effect=[0.0, 5.0, 5.0, 7.0, 7.0, 10.0]), \
+                mock.patch("mutate.run_suite", side_effect=[self.OK, self.KILL, self.KILL]), \
+                contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit):
+                mutate.run_spec(d, spec, "45")
+        self.assertEqual(out.getvalue().splitlines()[-1], "  timing: baseline 5.0 s; 2 mutants in 5.0 s, "
+                                                          "2.5 s a mutant (max 3.0 s); cut short by signal 15")
+
+    def test_a_signal_while_a_runs_cache_folder_is_removed_ends_the_check_and_leaves_nothing(self):
+        real, own, left = shutil.rmtree, [], []
+
+        def rmtree(path, **kw):
+            if pathlib.Path(path).parent.name.startswith("mutate-pyc-"):  # a suite run's own cache folder
+                own.append(pathlib.Path(path))
+                if len(own) == 2:  # the first mutant's
+                    raise SystemExit(143)
+            else:
+                left.append(pathlib.Path(path))
+            return real(path, **kw)
+
+        with mock.patch("mutate.shutil.rmtree", side_effect=rmtree):
+            code, out, d = self.timed_cut(self.three(), [0.0, 5.0, 5.0, 7.0, 7.0, 9.0, 9.0, 11.0], [self.OK] + [self.KILL] * 3)
+        self.assertEqual(code, 143)
+        self.assertNotIn("killed", out)
+        self.assertEqual(out.splitlines()[-1], "  timing: baseline 5.0 s; no mutants run; cut short by signal 15")
+        self.assertIn(own[1].parent, left)  # the check's cache root, with that run's folder in it
+        self.assertEqual(len(left), 2, left)  # the tree and the cache root
+        self.assertEqual([p for p in own + left if p.exists()], [])
+
+    def test_a_signal_after_the_timing_line_prints_nothing_more(self):
+        real = shutil.rmtree
+
+        def rmtree(path, **kw):
+            if pathlib.Path(path).parent.name.startswith("mutate-pyc-"):  # a suite run's own cache folder
+                return real(path, **kw)
+            raise SystemExit(143)  # the signal comes in the clean-up at the end
+
+        d, spec = self.repo(self.three()[:1])
+        out = io.StringIO()
+        with mock.patch("mutate.time.monotonic", side_effect=[0.0, 5.0, 5.0, 7.0]), \
+                mock.patch("mutate.shutil.rmtree", side_effect=rmtree), \
+                mock.patch("mutate.run_suite", side_effect=[self.OK, self.KILL]), contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit):
+                mutate.run_spec(d, spec, "45")
+        self.assertEqual(out.getvalue().splitlines()[-1],
+                         "  timing: baseline 5.0 s; 1 mutants in 2.0 s, 2.0 s a mutant (max 2.0 s)")
+
+    def test_a_signal_during_a_mutant_prints_the_partial_timing_from_a_real_run(self):
+        suite = ("if grep -q hangme t.sh; then echo $$ > %s; exec sleep 30; fi\n"
+                 "bash t.sh 11 >/dev/null && ! bash t.sh 5 >/dev/null\n")
+        pidfile = pathlib.Path(tempfile.mkdtemp()) / "pid"
+        d, spec = self.repo([{"name": "bound removed", "old": "[[ $1 -gt 10 ]] || return 1", "new": "return 1"},
+                             {"name": "hangs", "old": "echo ok;", "new": "echo hangme;"}],
+                            suite=suite % pidfile, mutant_timeout=60)
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        outfile = d / "out.txt"
+        lock = d / "heavy.lock"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            with open(outfile, "w") as o:
+                p = subprocess.Popen([sys.executable, str(SCRIPT), str(spec)], cwd=d, stdout=o,
+                                     stderr=subprocess.DEVNULL, pass_fds=(fd,), env=self.env(lock, TMPDIR=str(tmp)))
+        finally:
+            os.close(fd)
+        try:
+            self.wait_for(pidfile)
+            p.send_signal(signal.SIGTERM)
+            p.wait(timeout=15)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        self.assertEqual(p.returncode, 128 + signal.SIGTERM)
+        self.assertFalse(self.alive(pidfile))
+        self.assertEqual(list(tmp.glob("crewkit-mutate-*")), [])
+        self.assertEqual((d / "t.sh").read_text(), TARGET)
+        lines = outfile.read_text().splitlines()
+        self.assertRegex(lines[-1], r"^  timing: baseline \d+\.\d s; 1 mutants in \d+\.\d s, \d+\.\d s a mutant "
+                                    r"\(max \d+\.\d s\); cut short by signal 15$")
+
+    def test_baseline_prints_only_the_baseline_time(self):
+        rc, out = self.timed(self.three(), [0.0, 7.25], [self.OK], baseline_only=True)
+        self.assertEqual(rc, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[-2], "  baseline passes; all 3 mutants apply")
+        self.assertEqual(lines[-1], "  timing: baseline 7.2 s")
+
+    def test_baseline_timing_through_the_command_line(self):
+        d, spec = self.seven()
+        r = self.run_tool(d, spec, args=("--baseline",))
+        self.assertRegex(r.stdout.splitlines()[-1], r"^  timing: baseline \d+\.\d s$")
+
+    def test_the_timing_line_comes_out_of_a_real_run(self):
+        d, spec = self.seven()
+        r = self.run_tool(d, spec)
+        self.assertRegex(r.stdout.splitlines()[-1],
+                         r"^  timing: baseline \d+\.\d s; 7 mutants in \d+\.\d s, \d+\.\d s a mutant \(max \d+\.\d s\)$")
+
+    def test_first_runs_only_the_first_k_mutants(self):
+        d, spec = self.seven()
+        r = self.run_tool(d, spec, args=("--first", "3"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.ran(r), ["n1", "n2", "n3"])
+        self.assertIn("first 3 of 7: all 3 mutants killed", r.stdout)
+        self.assertNotIn("  all 7", r.stdout)
+        self.assertRegex(r.stdout.splitlines()[-1], r"; 3 mutants in ")
+        r = self.run_tool(d, spec, args=("--first=2",))
+        self.assertEqual(self.ran(r), ["n1", "n2"])
+        self.assertIn("first 2 of 7: all 2 mutants killed", r.stdout)
+
+    def test_first_after_a_slice_takes_the_first_of_the_slice(self):
+        d, spec = self.seven()
+        r = self.run_tool(d, spec, args=("--slice", "2/3", "--first", "1"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.ran(r), ["n2"])
+        self.assertIn("slice 2/3, first 1 of 2: all 1 mutants killed", r.stdout)
+        r = self.run_tool(d, spec, args=("--first", "2", "--slice", "1/3"))
+        self.assertEqual(self.ran(r), ["n1", "n4"])
+
+    def test_first_larger_than_the_selection_runs_all_of_it(self):
+        d, spec = self.seven()
+        r = self.run_tool(d, spec, args=("--first", "50"))
+        self.assertEqual(len(self.ran(r)), 7)
+        self.assertIn("first 7 of 7: all 7 mutants killed", r.stdout)
+
+    def test_first_checks_only_the_mutants_it_runs(self):
+        ms = [self.M, {"name": "gone", "old": "no such text", "new": "x"}]
+        d, spec = self.repo(ms)
+        r = self.run_tool(d, spec, args=("--first", "1"))
+        self.assertNotIn("NOT APPLIED", r.stdout)
+        self.assertEqual(r.returncode, 1)  # M itself survives (harmless)
+        r = self.run_tool(d, spec, args=("--first", "2"))
+        self.assertIn("NOT APPLIED", r.stdout)
+
+    def test_a_survivor_under_first_says_first(self):
+        d, spec = self.repo([self.M])
+        r = self.run_tool(d, spec, args=("--first", "1"))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("first 1 of 1: a mutant survived", r.stdout)
+
+    def test_a_bad_first_is_usage(self):
+        d, spec = self.seven()
+        for bad in ("0", "-1", "1.5", "x", "", "1e2", " 3", "٣", "1" * 400):
+            r = self.run_tool(d, spec, args=("--first", bad))
+            self.assertEqual(r.returncode, 2, bad)
+            self.assertIn("--first", r.stderr)
+            self.assertNotIn("unknown option", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertNotIn("killed", r.stdout)
+
+    def test_first_given_twice_is_usage(self):
+        d, spec = self.seven()
+        for args in (("--first", "1", "--first", "2"), ("--first=1", "--first", "2")):
+            r = self.run_tool(d, spec, args=args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("--first", r.stderr)
+            self.assertNotIn("unknown option", r.stderr)
+
+    def test_first_without_a_value_or_a_spec_is_usage(self):
+        d, spec = self.seven()
+        self.assertEqual(self.run_tool(d, None, args=("--first",)).returncode, 2)
+        self.assertEqual(self.run_tool(d, None, args=("--first", "2")).returncode, 2)
+        r = self.run_tool(d, spec, args=("--first",))
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("unknown option", r.stderr)
+
+    def test_first_with_baseline_is_usage(self):
+        d, spec = self.seven()
+        for args in (("--baseline", "--first", "2"), ("--first", "2", "--baseline")):
+            r = self.run_tool(d, spec, args=args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("--first", r.stderr)
+            self.assertIn("--baseline", r.stderr)
+            self.assertNotIn("unknown option", r.stderr)
+
+    def test_the_help_names_first(self):
+        r = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
+        self.assertIn("--first", r.stdout)
+        self.assertIn("timing:", r.stdout)
+        self.assertIn("[--slice K/N] [--first K] SPEC.json... | --baseline SPEC.json...", r.stdout)
 
 
 if __name__ == "__main__":

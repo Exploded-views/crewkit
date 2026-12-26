@@ -32,6 +32,18 @@
       ]
     },
     {
+      "name": "crew-checkin",
+      "source": "./plugins/crew-checkin",
+      "description": "A PostToolUse hook that reminds a crew session when its hourly check-in to its lead is due, even mid-turn while it is busy.",
+      "version": "0.1.0",
+      "category": "development",
+      "tags": [
+        "crew",
+        "check-in",
+        "hooks"
+      ]
+    },
+    {
       "name": "crew-lanes",
       "source": "./plugins/crew-lanes",
       "description": "Remediation lanes: one worktree and branch per lane, test-first implementation, gates, independent review and a gated land. In development.",

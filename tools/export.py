@@ -243,10 +243,13 @@ def strip_class_tag(line):
 
 
 @functools.lru_cache(maxsize=None)
-def load_denylist(path):
+def load_denylist(path, skip=()):
     """The private denylist's patterns (tools/scrub.sh's file: one extended regex per line, blank
     lines and # lines skipped, case-insensitive), or [] when there is no such file: CI has none.
-    A line this tool can't read raises DenylistError naming its number and never its text."""
+    A line this tool can't read raises DenylistError naming its number and never its text.
+    SKIP is a tuple of class names whose tagged lines are left out of the result; every line is
+    still read and checked first, so a list that holds nothing but skipped lines is not an error.
+    The export passes none: its target is public."""
     try:
         # Lines end at "\n" only, as scrub.sh reads them: no universal newlines, no \r, \x0c or U+2028 splits.
         with open(path, encoding="utf-8", errors="replace", newline="") as f:
@@ -266,15 +269,16 @@ def load_denylist(path):
         pattern = strip_class_tag(line)
         if pattern is None:
             raise DenylistError(f"line {n} of the private denylist has a malformed class tag") from None
+        tag = line[line.rindex("#class=") + len("#class="):] if pattern != line else ""
         for k, v in POSIX_CLASSES.items():
             pattern = pattern.replace(k, v)
         try:
-            patterns.append(re.compile(pattern.replace("\\<", r"\b").replace("\\>", r"\b"), re.IGNORECASE | re.MULTILINE))
+            patterns.append((re.compile(pattern.replace("\\<", r"\b").replace("\\>", r"\b"), re.IGNORECASE | re.MULTILINE), tag))
         except re.error:
             raise DenylistError(f"line {n} of the private denylist isn't a regular expression this tool can read") from None
     if not patterns:
         raise DenylistError("the private denylist has no patterns, so it would check nothing")
-    return patterns
+    return [p for p, tag in patterns if tag not in skip]
 
 
 def denylist_path():
@@ -382,6 +386,75 @@ def denylist_hit(text):
     return any(p.search(view) for view in dict.fromkeys(name_views(text)) for p in denylist())
 
 
+def view_lines(text, patterns, closed_up=False):
+    """How many lines of TEXT match a pattern in any view of it (name_views), the first (raw) view included.
+    The raw view is counted, not subtracted: it is Python's reading of the text, which isn't what grep
+    reads (a NUL file, a regex dialect difference), so a line only it catches must still count.
+    With CLOSED_UP (UTF-8 text) the views of the text as transform() leaves it count too: build() checks
+    a text file after its drop regions and lesson links are gone, so a term that joins only there is seen."""
+    views = name_views(text)
+    if closed_up:
+        closed = closed_up_view(text)
+        views += name_views(closed) + name_views(folded_view(closed))
+    found = set()
+    for view in dict.fromkeys(views):
+        if not any(p.search(view) for p in patterns):
+            continue
+        lines = {i for i, line in enumerate(view.split("\n")) if any(p.search(line) for p in patterns)}
+        found |= lines or {-1}  # a match that spans lines still counts once
+    return len(found)
+
+
+def denylist_views(argv, names=False):
+    """tools/scrub.sh's entry point: read NUL-separated paths on stdin and, for each file in which some
+    line of the private denylist matches in any view, the raw one included, print "<index>TAB<count>":
+    the index is the 0-based position of the path in the input. Counts of 0 are not printed. It never prints
+    matched text, a path or a pattern. A file is read as build() reads it: UTF-8 text, else scannable_bytes.
+    With NAMES (--denylist-names) the input items are not files: each one is the text to scan (a path's own
+    name). --private-infra leaves out class=crew-host lines, as the scrub does under that flag. Exit 0 with
+    the counts; 1 when the list or a file can't be read."""
+    p = argparse.ArgumentParser(prog="export.py " + ("--denylist-names" if names else "--denylist-views"))
+    p.add_argument("--private-infra", action="store_true",
+                   help="leave out the denylist lines tagged class=crew-host (as tools/scrub.sh --private-infra)")
+    a = p.parse_args(argv)
+    try:
+        patterns = load_denylist(denylist_path(), ("crew-host",) if a.private_infra else ())
+    except DenylistError as e:
+        print(f"export: {e}", file=sys.stderr)
+        return 1
+    if patterns is None:
+        print("export: no private denylist at the path given", file=sys.stderr)
+        return 1
+    out = sys.stdout.buffer
+    for index, path in enumerate(sys.stdin.buffer.read().split(b"\0")):
+        if not path:
+            continue
+        utf8 = False  # only a file read as UTF-8 text gets the closed-up view
+        if names:
+            text = path.decode("utf-8", errors="replace")
+        else:
+            try:
+                with open(path, "rb") as f:
+                    raw = f.read()
+            except OSError:
+                print("export: a file to check can't be read", file=sys.stderr)
+                return 1
+            text = None
+            if b"\x00" not in raw:
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    pass
+            utf8 = text is not None
+            if text is None:
+                text = scannable_bytes(raw)
+        n = view_lines(text, patterns, closed_up=utf8)
+        if n:
+            out.write(f"{index}\t{n}\n".encode())
+    out.flush()
+    return 0
+
+
 def private_repos():
     """The compiled pattern, or None when the list is missing or holds no name (main() has warned or refused)."""
     return private_pattern(load_private_repos(private_repos_path()))
@@ -478,24 +551,10 @@ def refuse_dev_links(rel, text):
         raise ValueError(f"{rel}:{found[0]}: {found[1]}")
 
 
-def transform(rel, text):
-    """The public text of one file, or raise ValueError naming what couldn't be handled."""
-    if rel in MAY_NAME:
-        # The tool, its lint and their tests are copied verbatim: their fixtures hold the very
-        # forms the transforms remove, and transforming them would weaken the public tests.
-        refuse_dev_links(rel, text)
-        # A marker in a verbatim file, anywhere in its text, would keep its "dropped" region
-        # public. Their fixtures spell markers in parts, so none of them holds one.
-        problem = marker_problem(text, verbatim=True)
-        if problem:
-            raise ValueError(f"{rel}:{problem} (in a file copied verbatim; nothing would be dropped)")
-        return text
-    if CUT in text:
-        raise ValueError(f"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently")
-    # The cut-mark check above runs on the whole text, before the drop regions are removed, so a mark is
-    # refused even inside an export:drop region. That is intended: a file holding the mark is never one the
-    # export can fold safely, wherever the mark sits.
-    lines, out, dropping, squeeze = text.split("\n"), [], False, False
+def without_dropped(rel, lines):
+    """LINES with the drop regions and the placeholder's own definition lines removed, or raise
+    ValueError naming an unbalanced marker. The first half of transform()."""
+    out, dropping, squeeze = [], False, False
     for n, line in enumerate(lines, 1):
         if line.strip() == START:
             if dropping:
@@ -519,7 +578,12 @@ def transform(rel, text):
         out.append(line)
     if dropping:
         raise ValueError(f"{rel}: a dropped region is never closed")
-    text = "\n".join(out)
+    return out
+
+
+def close_up(text):
+    """TEXT with the lesson links removed (and the whitespace before them), and a punctuation line a
+    removal emptied folded into the line before. The second half of transform()'s text rewriting."""
     # Each removed citation leaves a mark (CUT, a pair no source text holds), so the
     # fold below touches only a line that a removal emptied, never a file's own line of bare punctuation
     # (a shell no-op ":" line, say).
@@ -531,6 +595,46 @@ def transform(rel, text):
     # does not pull up a next line that was only punctuation of its own (the removal didn't empty it).
     text = re.sub(r"\n[ \t]*(?:" + CUT + r"[ \t]*)+([.,;:])[ \t]*(?=\n)", r"\1", text)
     text = text.replace(CUT, "")
+    return text
+
+
+def folded_view(text):
+    """TEXT with every bare-punctuation line folded into the line before, whether or not a removal
+    emptied it. A further view for the denylist only, never written out: it can only count more."""
+    return re.sub(r"\n[ \t]*([.,;:])[ \t]*(?=\n)", r"\1", text)
+
+
+def closed_up_view(text):
+    """TEXT as transform() leaves it before its checks, for the denylist views: the same two steps,
+    but never raising. An unbalanced marker drops nothing (the text is left as it is, links still
+    closed up): the export refuses such a file for the marker anyway."""
+    lines = text.split("\n")
+    try:
+        lines = without_dropped("", lines)
+    except ValueError:
+        pass  # an unbalanced marker: no region is dropped
+    return close_up("\n".join(lines))
+
+
+def transform(rel, text):
+    """The public text of one file, or raise ValueError naming what couldn't be handled."""
+    if rel in MAY_NAME:
+        # The tool, its lint and their tests are copied verbatim: their fixtures hold the very
+        # forms the transforms remove, and transforming them would weaken the public tests.
+        refuse_dev_links(rel, text)
+        # A marker in a verbatim file, anywhere in its text, would keep its "dropped" region
+        # public. Their fixtures spell markers in parts, so none of them holds one.
+        problem = marker_problem(text, verbatim=True)
+        if problem:
+            raise ValueError(f"{rel}:{problem} (in a file copied verbatim; nothing would be dropped)")
+        return text
+    if CUT in text:
+        raise ValueError(f"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently")
+    # The cut-mark check above runs on the whole text, before the drop regions are removed, so a mark is
+    # refused even inside an export:drop region. That is intended: a file holding the mark is never one the
+    # export can fold safely, wherever the mark sits.
+    lines = text.split("\n")
+    text = close_up("\n".join(without_dropped(rel, lines)))
     problem = marker_problem(text, verbatim=False)
     if problem:
         raise ValueError(f"{rel}:{problem}")
@@ -544,7 +648,74 @@ def transform(rel, text):
     return text
 
 
+def worktree_problems(root, paths):
+    """The repo-name problems the export would refuse in the files PATHS (relative to ROOT), as
+    (rel, line, reason): the same dev_problem on the same text build() reads (a verbatim file
+    raw, other text after its drop regions, a file that isn't UTF-8 as scannable_bytes, a name or
+    a symlink target as is). Nothing else the export checks. A fast lint of the working tree."""
+    root, found = pathlib.Path(root), []
+    for rel in paths:
+        path = root / rel
+        hit = dev_problem(rel, rel, prose=False)
+        if not hit and path.is_symlink():
+            hit = dev_problem(rel, os.readlink(path), prose=False)
+        if not hit and path.is_file() and not path.is_symlink():
+            raw = path.read_bytes()
+            try:
+                text = None if b"\x00" in raw else raw.decode("utf-8")
+            except UnicodeDecodeError:
+                text = None
+            if text is None:
+                hit = dev_problem(rel, scannable_bytes(raw))
+            else:
+                hit = text_problem(rel, text)
+        if hit:
+            found.append((rel, hit[0], hit[1]))
+    return found
+
+
+def text_problem(rel, text):
+    """What transform() finds in TEXT for a repo name, as dev_problem's (line, what) or None:
+    transform itself runs (the drop regions, the verbatim files), with its refuse_dev_links
+    swapped for one that records dev_problem's answer on the text it would read. A text transform
+    refuses before that point, for its own reason, is read whole."""
+    seen = []
+    saved = globals()["refuse_dev_links"]
+    globals()["refuse_dev_links"] = lambda r, t: seen.append(dev_problem(r, t))
+    try:
+        transform(rel, text)
+    except ValueError:
+        if not seen:
+            seen.append(dev_problem(rel, text))
+    finally:
+        globals()["refuse_dev_links"] = saved
+    return seen[0] if seen else None
+
+
+def archived_paths(root):
+    """The tracked files the export would take from ROOT: `git ls-files` less every path that is
+    export-ignore, or sits under a directory that is, as `git archive` leaves them out (the default
+    export, without --keep-design). Read-only git. None when git can't say."""
+    ls = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True)
+    if ls.returncode != 0:
+        return None
+    names = [n for n in ls.stdout.decode("utf-8", errors="surrogateescape").split("\0") if n]
+    asked = dict.fromkeys(  # each path, and each directory above it (a trailing slash: a directory)
+        q for n in names for q in [n] + [n[:i + 1] for i, c in enumerate(n) if c == "/"])
+    r = subprocess.run(["git", "-C", str(root), "check-attr", "-z", "--stdin", "export-ignore"],
+                       input="\0".join(asked).encode("utf-8", errors="surrogateescape"), capture_output=True)
+    if r.returncode != 0:
+        return None
+    f = r.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    ignored = {p for p, _, v in zip(f[0::3], f[1::3], f[2::3]) if v == "set"}
+    return [n for n in names if n not in ignored and not any(n[:i + 1] in ignored for i, c in enumerate(n) if c == "/")]
+
+
 def main(argv):
+    if argv[:1] == ["--denylist-views"]:
+        return denylist_views(argv[1:])
+    if argv[:1] == ["--denylist-names"]:
+        return denylist_views(argv[1:], names=True)
     p = argparse.ArgumentParser(prog="export.py", description="Build the public export of a commit.")
     p.add_argument("--repo", default=".")
     p.add_argument("--ref", required=True)

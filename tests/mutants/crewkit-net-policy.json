@@ -1,0 +1,40 @@
+{
+  "target": "libexec/crewkit-net-policy",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-net.bats"
+  ],
+  "mutants": [
+    {
+      "name": "net policy crew self rule widened to all crews",
+      "old": "src: [\"tag:crew-\" + .], dst: [\"tag:crew-\" + . + \":*\"]}",
+      "new": "src: [\"tag:crew-\" + .], dst: [$crews[] | \"tag:crew-\" + . + \":*\"]}"
+    },
+    {
+      "name": "net policy lead port 22 widened to any port",
+      "old": "dst: [\"tag:crew-\" + . + \":22\"]",
+      "new": "dst: [\"tag:crew-\" + . + \":*\"]"
+    },
+    {
+      "name": "net policy ssh users widened",
+      "old": "users: [$m.link_user]",
+      "new": "users: [$m.link_user, \"root\"]"
+    },
+    {
+      "name": "net policy rented job also reaches the crew tags",
+      "old": "dst: [\"tag:node-\" + . + \":*\"]}",
+      "new": "dst: ([\"tag:node-\" + . + \":*\"] + [$crews[] | \"tag:crew-\" + . + \":*\"])}"
+    },
+    {
+      "name": "net policy crew self rule also reaches the rented job tags",
+      "old": "src: [\"tag:crew-\" + .], dst: [\"tag:crew-\" + . + \":*\"]}",
+      "new": "src: [\"tag:crew-\" + .], dst: ([\"tag:crew-\" + . + \":*\"] + [$jobs[] | \"tag:rented-\" + . + \":*\"])}"
+    },
+    {
+      "name": "net policy tagOwners widened with an extra owner",
+      "old": "value: [$m.owner]",
+      "new": "value: [$m.owner, \"agent@\"]"
+    }
+  ]
+}
