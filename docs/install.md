@@ -93,7 +93,9 @@ installed one its version. They ask the binary at the path they would replace, n
 | rtk | `.local/bin/rtk` | `--version` |
 
 - Nothing there, or a version older than or equal to the pin (by semver precedence): the step
-  installs as usual, so a stale record is put right.
+  installs as usual, so a stale record is put right. The exception is an equal version whose
+  records match, which is not downloaded again (see
+  [A release that is installed already](#a-release-that-is-installed-already)).
 - A version newer than the pin: the step fails (exit 1), naming both versions, and changes
   nothing.
 - Something there that gives no version (a dangling link, a file that isn't executable, a failing
@@ -124,10 +126,40 @@ without its pre-release part.
 - A bare version that equals the base, under a tag with a pre-release part: the build is unknown.
   The step installs, and when the file differs from the download it says that the build number
   cannot be compared, so it might go back a build. A dry run has no download, so it always says so.
+  Neither happens when `herdr.sha256` names that file and the pinned archive: the build is then
+  known, and the step says it is installed already.
 - A bare version that differs from the base is compared with the base: a newer one is refused.
 - Under a tag without a pre-release part, a version equal to the tag is simply equal.
 
 So a downgrade between two fork builds that both print the bare base is not seen.
+
+## A release that is installed already
+
+The bitc, gitleaks, herdr and rtk steps download nothing when the pinned release is installed
+already. The step says so and counts as already current, in a dry run too. All of these must hold:
+
+- the installed binary gives the pinned version to the same version command as above (herdr:
+  `herdr <version>`, as in step 4 below);
+- the binary and its record are plain files of yours, not links;
+- the record holds the binary's sha256. bitc's record is `~/.local/share/crewkit/bitc.sha256`,
+  gitleaks's is `gitleaks.sha256` beside the binary, and herdr and rtk have `herdr.sha256` and
+  `rtk.sha256` in `~/.local/share/crewkit/`;
+- the pinned archive's sha256 is recorded too, so a newly pinned build that prints the same
+  version is installed: after the binary's in `herdr.sha256` and `rtk.sha256`. bitc's and
+  gitleaks's records hold one hash only, so each of them has a second file beside it
+  (`bitc.pin.sha256` and `gitleaks.pin.sha256`) with one line of both: the binary's sha256, then
+  the archive's.
+
+Otherwise the step installs the release, as far as the downgrade check above lets it. A tool
+installed before the record of its archive existed is downloaded once more.
+
+With `--yes`, a step that downloads nothing still gives the binary mode 0755 (and bitc's two
+records 0644). herdr still runs its integration for each agent CLI on PATH, so one added since gets its
+own; the step counts as already current all the same. rtk still runs `rtk init` when its hook or
+the `@RTK.md` line is missing, and then counts as installed.
+
+The claude-memsync step is not skipped: its bootstrap writes host config and routes from your
+flags.
 
 ## What it does
 
@@ -297,11 +329,12 @@ order), joined by a semicolon and a space, with empty groups left out:
 
 For example, `done: 3 steps run (1 installed: plugins; 1 already current: cli; 1 skipped: memsync), exit 0`.
 A step that paused (memsync without bootstrap flags) is in no group; the run exits 3 with its
-`paused` line instead. The binary steps (bitc, gitleaks, memsync, herdr, rtk) have no "already
-current" check: each reports installed on every run that installs it, even when the same release
-is already in place. Only plugins (the marketplace, the three plugins and the rules fragment all
-already present) and cli (the link already in place) can be already current. A dry run never
-reports already current for plugins, since it makes no Claude Code calls.
+`paused` line instead. bitc, gitleaks, herdr and rtk can be already current (see
+[A release that is installed already](#a-release-that-is-installed-already)), as can plugins (the
+marketplace, the three plugins and the rules fragment all already present) and cli (the link
+already in place). memsync has no such check: it reports installed on every run that runs its
+bootstrap. A dry run never reports already current for plugins, since it makes no Claude Code
+calls.
 
 A TERM sent to install.sh's process alone takes effect when the command it is running ends (a
 download can take minutes); Ctrl-C, or a TERM to its process group (as timeout(1) sends), stops the
