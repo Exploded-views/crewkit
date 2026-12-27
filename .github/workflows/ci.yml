@@ -432,20 +432,26 @@ jobs:
           fi
 
   install-mutants:
-    # About 40 minutes a run: only when the change could touch install.sh or what tools/mutate.sh reads
+    # A long check: only when the change could touch install.sh or what tools/mutate.sh reads
     # (the scope job's install output; tools/ci-scope.py lists them, and this file is one of them).
-    name: mutation check on install.sh's key lines
+    # Split in four: each part takes every fourth entry of tools/mutate.sh's list (--slice K/4).
+    name: mutation check on install.sh's key lines (part ${{ matrix.slice }}/4)
     needs: scope
     if: ${{ needs.scope.outputs.install == 'true' }}
     runs-on: ubuntu-26.04
-    # A margin, not a target: a run with the 114 mutants of today took 32 to 40 minutes.
-    timeout-minutes: 75
+    # A margin, not a target. Measured on 2026-12-27: 149 entries took 70 minutes in one job.
+    # At that rate a part of about 42 entries takes about 20 minutes.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: every install.sh mutant must fail the suite
-        run: tools/mutate.sh
+        run: tools/mutate.sh --slice ${{ matrix.slice }}/4
 
   shell:
     # Runs on every pull request, draft or not, and on a push: no scope guard.
