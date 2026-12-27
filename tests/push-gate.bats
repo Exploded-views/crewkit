@@ -313,6 +313,16 @@ line_new() { echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $Z"; }
 line_upd() { echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $1"; }
 installed() { run "$GATE" install --global-hooks --yes; [ "$status" -eq 0 ]; }
 
+# --- this file's own sandbox -------------------------------------------------------------------
+
+@test "sandbox: two in one test get folders of their own, even when RANDOM repeats" {
+  local first
+  RANDOM=1; sandbox; first=$W
+  RANDOM=1; sandbox
+  [ "$W" != "$first" ]
+  [ -d "$first/.git" ]; [ -d "$W/.git" ]
+}
+
 # --- the hook: scope ---------------------------------------------------------------------------
 
 @test "a clean first push to a gated remote passes" {
