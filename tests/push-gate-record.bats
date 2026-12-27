@@ -66,7 +66,7 @@ setup() {
 
 # sandbox: a fresh repo W cloned from bare R, with one commit; the test is left in W.
 sandbox() {
-  SB="$BATS_TEST_TMPDIR/sb$RANDOM"
+  SB=$(mktemp -d "$BATS_TEST_TMPDIR/sbXXXXXX")
   R="$SB/origin.git" W="$SB/work"
   git init -q --bare -b main "$R"
   git clone -q "$R" "$W" 2>/dev/null
