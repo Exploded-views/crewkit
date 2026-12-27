@@ -565,7 +565,11 @@ at lint time, not after a mutation run. Keep each spec well inside the job's
 with the same target and suite, as lane-land's `-checks`, `-config`, `-gates`, `-verdict` and
 `-merge` specs and the landing-lib and land-batch specs do. Those run two bats suites per mutant,
 about a minute each on CI's runners, so keep each of those specs to about ten mutants. `tools/mutate.sh` (install.sh's mutants) runs in a job
-of its own too, against `tests/install.bats` only, the suite that runs `install.sh`.
+of its own too, against `tests/install.bats` only, the suite that runs `install.sh`. That job,
+`install-mutants`, runs in four parts: part K runs `tools/mutate.sh --slice K/4`, which takes every
+fourth entry of the script's list from the Kth and ends `mutate: slice K/4: all M mutants killed`.
+To run one part locally: `heavyq.sh 3600 tools/mutate.sh --slice 2/4`. To run them all at once:
+`heavyq.sh 7200 tools/mutate.sh`.
 
 A spec that can't finish inside the job's time limit (hours, not minutes) may leave the matrix
 through an explicit tag, never a blanket exemption: it carries `"local_gate_only": "<reason>"` (a

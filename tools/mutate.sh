@@ -5,8 +5,25 @@
 # A mutant the suite still passes ("survived") means a key line has no test that guards it.
 # A mutant named "downgrade: ..." meets the one test it names first, then the downgrade tests, since they come
 # last in the suite and are the ones that catch it; only when they all pass does it meet the full suite.
-# Exit 0 = all killed, 1 = a mutant survived or didn't apply.
+# Exit 0 = all killed, 1 = a mutant survived or didn't apply, 2 = bad arguments.
+# --slice K/N (or --slice=K/N), 1 <= K <= N, takes entries K, K+N, K+2N, ... of the list, as in tools/mutate.py;
+# the unmutated runs are the same as without it. CI runs the list as four such slices.
 set -euo pipefail
+# The arguments come first: a bad one ends the script before anything runs.
+bad_args() { echo "mutate: $1" >&2; exit 2; }
+want="--slice wants K/N with 1 <= K <= N (whole numbers)"
+k=1 n=1 sliced=
+while (($#)); do
+  case $1 in
+    --slice) (($# > 1)) || bad_args "$want"; value=$2; shift 2 ;;
+    --slice=*) value=${1#--slice=}; shift ;;
+    *) bad_args "the only argument is --slice K/N" ;;
+  esac
+  [[ -z $sliced ]] || bad_args "--slice given twice"
+  [[ $value =~ ^([0123456789]{1,6})/([0123456789]{1,6})$ ]] || bad_args "$want"
+  k=$((10#${BASH_REMATCH[1]})) n=$((10#${BASH_REMATCH[2]})) sliced=1
+  ((k >= 1 && k <= n)) || bad_args "$want"
+done
 # A mutation run is a heavy job: refuse without the heavy lock (tools/heavy_lock.py).
 python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heavy_lock.py" tools/mutate.sh || exit 1
 # Every suite run is confined (tools/signal_scope.py: it can signal only itself and what it starts),
@@ -300,8 +317,9 @@ fi
 suite_run
 ((suite_rc == 0)) || { echo "mutate: the unmutated suite fails; fix it first"; exit 1; }
 
-survived=0
-for m in "${mutants[@]}"; do
+survived=0 taken=0
+for ((i = k - 1; i < ${#mutants[@]}; i += n)); do
+  m=${mutants[i]} taken=$((taken + 1))
   name=${m%%@@*}; rest=${m#*@@}; old=${rest%%@@*}; new=${rest#*@@}; by=
   if [[ $new == *@@* ]]; then by=${new#*@@}; new=${new%%@@*}; fi
   python3 - "$src" "$tmp/install.sh" "$old" "$new" <<'PY' || { echo "  NOT APPLIED  $name"; survived=1; continue; }
@@ -332,4 +350,4 @@ PY
   fi
 done
 ((survived)) && { echo "mutate: a mutant survived or didn't apply"; exit 1; }
-echo "mutate: all ${#mutants[@]} mutants killed"
+echo "mutate: ${sliced:+slice $k/$n: }all $taken mutants killed"
