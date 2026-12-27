@@ -57,11 +57,11 @@ class DefaultPort(unittest.TestCase):
         self.assertEqual(connected_to("http://[::1]:8080"), ("::1", 8080))
 
 
-# A host is a name of letters, digits, ".", "_" and "-", or in brackets hex digits, ":" and "." with two colons
-# (every IPv6 address has two). The url carries a bearer token, so nothing else is read as a host.
+# A host is a name of letters, digits, ".", "_" and "-", or in brackets a real IPv6 address. The url carries a
+# bearer token, so nothing else is read as a host.
 ODD_HOSTS = (
     "good.example\\evil.example", "h;x", "h,evil.example", "a$(id)b", "a*b", "a!b", "a|b",
-    "[:]", "[a:b]", "[evil.example:80]", "[v1.a:b]",
+    "[:]", "[a:b]", "[evil.example:80]", "[v1.a:b]", "[:::]", "[1:2:3]", "[1::2::3]", "[::g]", "[::1.2.3]",
 )
 PLAIN_HOSTS = ("a_b-c.example", "example.invalid.", "[::1]", "[2001:db8::1]:8443", "[::ffff:192.0.2.1]", "[FE80::1]")
 
