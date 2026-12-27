@@ -162,7 +162,7 @@ jobs:
         # Every tests/mutants/*.json, listed here; tools/lint-skills.py fails on one missing.
         # The one exception is a spec tagged "local_gate_only" (too slow for this job's time limit)
         # and held in tests/mutants/local-gate.txt; the lint fails a tagged spec listed here.
-        # GitHub allows at most 256 entries in a matrix. This list has 249: count again when you add one.
+        # GitHub allows at most 256 entries in a matrix. This list has 250: count again when you add one.
         spec:
           - check-watcher-settings.json
           - checks.json
@@ -273,6 +273,7 @@ jobs:
           - install-closing-line.json
           - install-closing-split.json
           - install-hooks.json
+          - install-live.json
           - check-staged.json
           - kcov-dockerfile.json
           - land-ask-check.json@1of5
