@@ -6,7 +6,7 @@
 # A mutant named "downgrade: ..." meets the one test it names first, then the downgrade tests, since they come
 # last in the suite and are the ones that catch it; only when they all pass does it meet the full suite.
 # Exit 0 = all killed, 1 = a mutant survived or didn't apply, 2 = bad arguments.
-# --slice K/N (or --slice=K/N), 1 <= K <= N, takes entries K, K+N, K+2N, ... of the list, as in tools/mutate.py;
+# --slice K/N (or --slice=K/N), 1 <= K <= N, takes entries K, K+N, K+2N, ... of the list, as mutate.py does;
 # the unmutated runs are the same as without it. CI runs the list as four such slices.
 set -euo pipefail
 # The arguments come first: a bad one ends the script before anything runs.
