@@ -66,7 +66,7 @@ setup() {
 
 # sandbox: a fresh repo W cloned from bare R, with one commit; the test is left in W.
 sandbox() {
-  SB="$BATS_TEST_TMPDIR/sb$RANDOM"
+  SB=$(mktemp -d "$BATS_TEST_TMPDIR/sbXXXXXX")
   R="$SB/origin.git" W="$SB/work"
   git init -q --bare -b main "$R"
   git clone -q "$R" "$W" 2>/dev/null
@@ -92,6 +92,16 @@ gone() { local i; for ((i = 0; i < 100; i++)); do kill -0 "$1" 2>/dev/null || re
 put() { local f=$1; shift; mkdir -p "${f%/*}"; printf '%s\n' "$@" "end $(($# + 1))" > "$f"; }
 # good: the lines, but for the end line, of a valid record of HEAD's tree, in the array G.
 good() { G=('crewkit-record 1' "tree $(tree)" 'kind full' "os $(uname -s)" "command $(digest true)" "commit $(git rev-parse HEAD)" 'ran command ok'); }
+
+# --- this file's own sandbox -------------------------------------------------------------------
+
+@test "sandbox: two in one test get folders of their own, even when RANDOM repeats" {
+  local first
+  RANDOM=1; sandbox; first=$W
+  RANDOM=1; sandbox
+  [ "$W" != "$first" ]
+  [ -d "$first/.git" ]; [ -d "$W/.git" ]
+}
 
 # --- record: what it refuses -------------------------------------------------------------------
 
