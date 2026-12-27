@@ -421,8 +421,9 @@ guard_downgrade() {
 # installed_is_pinned BIN WANT RECORD PIN_SHA [PIN_RECORD]: succeed when the step need not
 # download. The version guard_downgrade just read from BIN is WANT, RECORD holds BIN's sha256, and
 # the recorded download is PIN_SHA's: written after the binary's in RECORD, or, with PIN_RECORD
-# (for a RECORD that holds one hash only), alone in that file. So BIN is what this installer put
-# there, from this pin. A link, or a file that is not ours, is not current.
+# (for a RECORD that holds one hash only), in that file, after the binary's sha256 again, so it
+# vouches for that binary only. So BIN is what this installer put there, from this pin. A link, or
+# a file that is not ours, is not current.
 installed_is_pinned() {
   local bin=$1 want=$2 record=$3 sha=$4 pinned=${5:-} f got
   [[ $installed == "$want" ]] || return 1
@@ -432,7 +433,7 @@ installed_is_pinned() {
   got=$(sha256 "$bin" 2>/dev/null) || return 1
   # Whole files, not their first lines: tools/heavy_lock.py refuses a record with anything more.
   if [[ -n $pinned ]]; then
-    cmp -s <(printf '%s\n' "$sha") "$pinned" || return 1
+    cmp -s <(printf '%s %s\n' "$got" "$sha") "$pinned" || return 1
   else
     got="$got $sha"
   fi
@@ -523,8 +524,9 @@ step_bitc() {
   (umask 022; mkdir -p "$share")
   sha256 "$bin/.bitc.new" > "$share/.bitc.sha256.new"
   chmod 0644 "$share/.bitc.sha256.new"
-  # The record above holds one hash only, so which archive it came from goes in a file of its own.
-  printf '%s\n' "$pin_sha" > "$share/.bitc.pin.sha256.new"
+  # The record above holds one hash only, so which archive it came from goes in a file of its own,
+  # after the binary's sha256: a binary put in by other means leaves it naming the old one.
+  printf '%s %s\n' "$(cat "$share/.bitc.sha256.new")" "$pin_sha" > "$share/.bitc.pin.sha256.new"
   chmod 0644 "$share/.bitc.pin.sha256.new"
   # Gone first: an install that stops half way must not leave it vouching for another binary.
   rm -f "$share/bitc.pin.sha256"
@@ -573,8 +575,8 @@ step_gitleaks() {
     die "the downloaded gitleaks reports '$reported' to gitleaks version, not $ver"
   fi
   sha256 "$dir/.gitleaks.new" > "$dir/.gitleaks.sha256.new"
-  # As for bitc: the archive's sha256 in a file of its own, gone while the binary is replaced.
-  printf '%s\n' "$pin_sha" > "$dir/.gitleaks.pin.sha256.new"
+  # As for bitc: both sha256s in a file of its own, gone while the binary is replaced.
+  printf '%s %s\n' "$(cat "$dir/.gitleaks.sha256.new")" "$pin_sha" > "$dir/.gitleaks.pin.sha256.new"
   rm -f "$dir/gitleaks.pin.sha256"
   mv -f "$dir/.gitleaks.new" "$dir/gitleaks"
   mv -f "$dir/.gitleaks.sha256.new" "$dir/gitleaks.sha256"

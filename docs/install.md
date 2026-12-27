@@ -145,9 +145,10 @@ already. The step says so and counts as already current, in a dry run too. All o
   gitleaks's is `gitleaks.sha256` beside the binary, and herdr and rtk have `herdr.sha256` and
   `rtk.sha256` in `~/.local/share/crewkit/`;
 - the pinned archive's sha256 is recorded too, so a newly pinned build that prints the same
-  version is installed: after the binary's in `herdr.sha256` and `rtk.sha256`, and in a file of
-  its own for the other two (`bitc.pin.sha256` and `gitleaks.pin.sha256`, beside their records,
-  which hold one hash only).
+  version is installed: after the binary's in `herdr.sha256` and `rtk.sha256`. bitc's and
+  gitleaks's records hold one hash only, so each of them has a second file beside it
+  (`bitc.pin.sha256` and `gitleaks.pin.sha256`) with one line of both: the binary's sha256, then
+  the archive's.
 
 Otherwise the step installs the release, as far as the downgrade check above lets it. A tool
 installed before the record of its archive existed is downloaded once more.
