@@ -2090,8 +2090,8 @@ pin_rec_of() {
   done
 }
 
-# An install that stops after the binary is replaced must not leave the old pin's record behind: if
-# the old pin then came back, it would vouch for the new pin's binary.
+# An install that stops after the binary is replaced leaves no pin record behind. One left there
+# would name the old binary and could not vouch for the new one: this is a second safeguard.
 @test "already current: an install that stops half way leaves no pin record (bitc, gitleaks)" {
   local t p real
   real=$(command -v mv)

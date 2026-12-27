@@ -528,7 +528,8 @@ step_bitc() {
   # after the binary's sha256: a binary put in by other means leaves it naming the old one.
   printf '%s %s\n' "$(cat "$share/.bitc.sha256.new")" "$pin_sha" > "$share/.bitc.pin.sha256.new"
   chmod 0644 "$share/.bitc.pin.sha256.new"
-  # Gone first: an install that stops half way must not leave it vouching for another binary.
+  # Gone first, so an install that stops half way leaves no pin record behind. One left there
+  # would name the old binary and could not vouch for another: this is a second safeguard.
   rm -f "$share/bitc.pin.sha256"
   mv -f "$bin/.bitc.new" "$bin/bitc"
   mv -f "$share/.bitc.sha256.new" "$share/bitc.sha256"
