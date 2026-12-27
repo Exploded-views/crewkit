@@ -438,7 +438,8 @@ jobs:
     if: ${{ needs.scope.outputs.install == 'true' }}
     runs-on: ubuntu-26.04
     # A margin, not a target: a run with the 114 mutants of today took 32 to 40 minutes.
-    timeout-minutes: 75
+    # Measured on 2026-12-27: 149 mutants took 70 minutes, too near the former limit of 75 for a longer list.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
