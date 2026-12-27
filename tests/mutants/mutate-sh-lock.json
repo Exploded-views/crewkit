@@ -106,6 +106,41 @@
       "name": "mutate.sh never runs the named test",
       "old": "if [[ -n $by ]]; then",
       "new": "if false; then"
+    },
+    {
+      "name": "mutate.sh takes a slice with K above N",
+      "old": "((k >= 1 && k <= n)) ||",
+      "new": "((k >= 1)) ||"
+    },
+    {
+      "name": "mutate.sh takes a slice with K of 0",
+      "old": "((k >= 1 && k <= n)) ||",
+      "new": "((k <= n)) ||"
+    },
+    {
+      "name": "mutate.sh ignores an unknown argument",
+      "old": "*) bad_args \"the only argument is --slice K/N\" ;;",
+      "new": "*) shift; continue ;;"
+    },
+    {
+      "name": "mutate.sh takes --slice twice",
+      "old": "[[ -z $sliced ]] || bad_args",
+      "new": "true || bad_args"
+    },
+    {
+      "name": "mutate.sh starts every slice at the first entry",
+      "old": "for ((i = k - 1;",
+      "new": "for ((i = 0;"
+    },
+    {
+      "name": "mutate.sh takes every entry from the Kth, not every Nth",
+      "old": "i += n)); do",
+      "new": "i++)); do"
+    },
+    {
+      "name": "mutate.sh counts the whole list in the closing line of a slice",
+      "old": "all $taken mutants killed",
+      "new": "all ${#mutants[@]} mutants killed"
     }
   ]
 }

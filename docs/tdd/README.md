@@ -210,3 +210,4 @@ are killed, which is the evidence that they guard those lines.
 | [install-live-red.txt](install-live-red.txt) | The `tools/install-live.sh` suite before the script existed: all 27 tests fail. |
 | [push-gate-record-red.txt](push-gate-record-red.txt) | Local run records and the push gate that asks for them: the new tests before `push-gate/record.sh` existed. The two that pass hold existing behaviour or are skipped without root. |
 | [local-run-red.txt](local-run-red.txt) | `tools/local-run.py`, the whole local run in parts: its tests before the script and its times table existed (27 errors: each of 26 tree tests and the class that reads the repository). |
+| [herdr-elsewhere-red.txt](herdr-elsewhere-red.txt) | `install.sh` naming a herdr installed elsewhere, before the change and again after review: all the `herdr elsewhere` tests fail but the one that only says the new lines are absent. |

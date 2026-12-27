@@ -736,8 +736,8 @@ esac
 exec %(py)s "$@"
 """
 
-    def mutate_sh(self, cwd, **extra):
-        """tools/mutate.sh holding the lock, with a python3 on PATH that refuses the scope as SHIM_MODE says."""
+    def mutate_sh(self, cwd, *args, **extra):
+        """tools/mutate.sh ARGS holding the lock, with a python3 on PATH that refuses the scope as SHIM_MODE says."""
         shims = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(__import__("shutil").rmtree, shims, True)
         (shims / "python3").write_text(self.SHIM % {"py": sys.executable})
@@ -745,8 +745,8 @@ exec %(py)s "$@"
         fd = os.open(self.lock, os.O_RDWR)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            return subprocess.run(["bash", str(ROOT / "tools" / "mutate.sh")], cwd=cwd, capture_output=True, text=True,
-                                  timeout=120, pass_fds=(fd,),
+            return subprocess.run(["bash", str(ROOT / "tools" / "mutate.sh"), *args], cwd=cwd, capture_output=True,
+                                  text=True, timeout=120, pass_fds=(fd,),
                                   env=env(self.lock, PATH=f"{shims}:{os.environ['PATH']}", **extra))
         finally:
             os.close(fd)
@@ -800,6 +800,68 @@ exec %(py)s "$@"
         self.assertIn("exit 127", out)
         for word in ("killed", "SURVIVED"):
             self.assertNotIn(word, out)
+
+    @staticmethod
+    def mutant_list():
+        """The entries of mutate.sh's list, each as its @@ fields."""
+        listed = subprocess.run(["bash", "-c", 'source <(sed -n "/^mutants=(/,/^)/p" "$1"); printf "%s\\0" "${mutants[@]}"',
+                                 "-", str(ROOT / "tools" / "mutate.sh")], capture_output=True, text=True, check=True).stdout
+        return [m.split("@@") for m in listed.split("\0")[:-1]]
+
+    # A stand-in bats that passes on the unmutated script and fails on every mutant.
+    KILLS = ("import os, sys\n"
+             "mutant = bool(os.environ.get('INSTALL_SH'))\n"
+             "print('not ok 1 a' if mutant else 'ok 1 a')\n"
+             "sys.exit(int(mutant))\n")
+
+    @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")
+    def test_mutate_sh_slices_give_every_entry_of_the_list_exactly_once(self):
+        d = self.fake_repo("print('ok 1 a')\n")   # its install.sh holds no old text: each entry taken says so by name
+
+        def taken(*args):
+            r = self.mutate_sh(d, *args, SHIM_MODE="none", INSTALL_SH="")
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            return re.findall(r"^  NOT APPLIED  (.*)$", r.stdout, re.M)
+
+        every = taken()
+        self.assertEqual(every, [m[0] for m in self.mutant_list()])
+        self.assertEqual(len(set(every)), len(every), "a name is there twice")
+        slices = []
+        for k in range(1, 5):
+            slices.append(taken("--slice", f"{k}/4"))
+            self.assertEqual(slices[-1], every[k - 1::4], f"slice {k}/4")
+        self.assertEqual(sorted(sum(slices, [])), sorted(every))
+        self.assertEqual(taken("--slice=2/4"), every[1::4], "--slice=2/4")
+
+    def test_mutate_sh_ends_with_status_2_on_bad_arguments_and_runs_nothing(self):
+        # No lock held and outside any repository: past the argument check, mutate.sh would end with 1 (the lock).
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        values = ("0/4", "5/4", "a/4", "1/0", "1", "", "1/4x")
+        for args in (*(["--slice", v] for v in values), *([f"--slice={v}"] for v in values), ["--slice"],
+                     ["--slice", "1/4", "--slice", "2/4"], ["--slice=1/4", "--slice=1/4"],
+                     ["--nope"], ["1/4"], ["--slice", "1/4", "more"]):
+            with self.subTest(args=args):
+                r = subprocess.run(["bash", str(ROOT / "tools" / "mutate.sh"), *args], cwd=outside,
+                                   capture_output=True, text=True, env=env(self.lock), timeout=120)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertEqual(r.stdout, "")
+
+    @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")
+    def test_mutate_sh_closing_line_names_the_slice_and_counts_its_entries(self):
+        n = len(self.mutant_list())   # slice 1/n takes the first entry only
+        d = self.fake_repo(self.KILLS, install='#!/usr/bin/env bash\n[[ $got == "$2" ]] || exit 1\n')
+        r = self.mutate_sh(d, "--slice", f"1/{n}", SHIM_MODE="none", INSTALL_SH="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], f"mutate: slice 1/{n}: all 1 mutants killed")
+
+    @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")
+    def test_mutate_sh_closing_line_without_a_slice_names_none(self):
+        # Every entry applies to the real install.sh, and the stand-in bats fails each one.
+        d = self.fake_repo(self.KILLS, install=(ROOT / "install.sh").read_text())
+        r = self.mutate_sh(d, SHIM_MODE="none", INSTALL_SH="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], f"mutate: all {len(self.mutant_list())} mutants killed")
 
     PASS = ("1..1\nok 1 downgrade: a", 0)
 
@@ -860,12 +922,9 @@ exec %(py)s "$@"
                 self.assertEqual(runs, [*self.UNMUTATED, "named:as-is"])
 
     def test_every_downgrade_mutant_names_one_test_that_exists(self):
-        listed = subprocess.run(["bash", "-c", 'source <(sed -n "/^mutants=(/,/^)/p" "$1"); printf "%s\\0" "${mutants[@]}"',
-                                 "-", str(ROOT / "tools" / "mutate.sh")], capture_output=True, text=True, check=True).stdout
-        mutants = [m.split("@@") for m in listed.split("\0")[:-1]]
         names = self.bats_names()
         self.assertGreater(len(names), 40)
-        for m in mutants:
+        for m in self.mutant_list():
             with self.subTest(mutant=m[0]):
                 if m[0].startswith("downgrade: "):
                     self.assertEqual(len(m), 4)

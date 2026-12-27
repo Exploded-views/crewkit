@@ -111,7 +111,7 @@ RUN_STEPS = ("the times table names exactly tests/*.bats", "bats suite, this sha
 LEFT = (
     Left("mutation specs: {specs} specs, {mutants} mutants", "each spec is a heavy run of its own",
          ("mutants",), ("Mutation check on the workflow lint", "Mutation check on ci-ok and its lint")),
-    Left("install.sh mutants", "tools/mutate.sh takes about 40 minutes", ("install-mutants",), ()),
+    Left("install.sh mutants", "tools/mutate.sh takes more than an hour", ("install-mutants",), ()),
     Left("coverage and its floors", "it needs Docker and the pinned coverage wheel",
          ("kcov-image", "kcov", "coverage-py", "coverage"), ()),
     Left("performance budgets", "a busy machine makes them fail", (),
