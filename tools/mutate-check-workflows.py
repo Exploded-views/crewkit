@@ -82,10 +82,12 @@ class LaunchError(Exception):
 
 def suite(tree):
     # Own bytecode cache per run: a cached .pyc is keyed by mtime (whole seconds) and size, so two
-    # same-size mutants written in one second could otherwise share one.
+    # same-size mutants written in one second could otherwise share one. It may be written, so that a
+    # suite that starts Python many times compiles each module once, not at every start.
     cache = tempfile.mkdtemp(prefix="mutate-pyc-")
     own = tempfile.mkdtemp(prefix="mut-")  # this run's TMPDIR: what the suite leaves there goes with it
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPYCACHEPREFIX=cache, TMPDIR=own)
+    env = dict(os.environ, PYTHONPYCACHEPREFIX=cache, TMPDIR=own)
+    env.pop("PYTHONDONTWRITEBYTECODE", None)
     try:
         try:
             return subprocess.run([sys.executable, "-m", "unittest", "tests.test_check_workflows"],

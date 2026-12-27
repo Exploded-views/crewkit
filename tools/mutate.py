@@ -27,9 +27,11 @@ default 45, 3x the slowest test measured) in place of the caller's: a mutant tha
 is killed by bats's watchdog then, not after a bats file's own default (120 s) or the Linux
 gate's (300 s). A test that is slow for that limit fails the baseline, so it stops the run
 rather than count as a kill.
-Every suite run also gets a new, empty TMPDIR of its own (mode 0700), PYTHONDONTWRITEBYTECODE=1 and
-its own new, empty PYTHONPYCACHEPREFIX directory: cached bytecode is keyed by the source's mtime in
-whole seconds and its size, so two same-size mutants written in the same second would share it.
+Every suite run also gets a new, empty TMPDIR of its own (mode 0700) and its own new, empty
+PYTHONPYCACHEPREFIX directory, both outside the tree: cached bytecode is keyed by the source's mtime
+in whole seconds and its size, so two same-size mutants written in the same second would share it. The
+cache directory may be written (a caller's PYTHONDONTWRITEBYTECODE is dropped): a suite that starts
+Python many times would otherwise compile the whole standard library part it uses at every start.
 The target's own .pyc in the temp tree is also deleted before each run, for a suite child that
 ignores the environment (python3 -I/-E, a reset environment).
 Both directories are in one `mut-` folder per spec, in the runner's temp folder. They are removed
@@ -626,11 +628,11 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
             except OSError as e:
                 raise LaunchError(str(e)) from e  # no folders, no run: not a kill and not a survivor
             env = dict(os.environ, BATS_TEST_TIMEOUT=test_timeout)
-            env["PYTHONDONTWRITEBYTECODE"] = "1"
             env["PYTHONPYCACHEPREFIX"] = fresh
             env["TMPDIR"] = own
-            # A suite child that ignores the environment (python3 -I/-E, a reset env) ignores both
-            # variables and uses the in-tree cache, so drop the target's own bytecode before each run.
+            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            # A suite child that ignores the environment (python3 -I/-E, a reset env) ignores the prefix
+            # too and uses the in-tree cache, so drop the target's own bytecode before each run.
             for stale in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
                 stale.unlink(missing_ok=True)
             try:
