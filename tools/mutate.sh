@@ -5,8 +5,25 @@
 # A mutant the suite still passes ("survived") means a key line has no test that guards it.
 # A mutant named "downgrade: ..." meets the one test it names first, then the downgrade tests, since they come
 # last in the suite and are the ones that catch it; only when they all pass does it meet the full suite.
-# Exit 0 = all killed, 1 = a mutant survived or didn't apply.
+# Exit 0 = all killed, 1 = a mutant survived or didn't apply, 2 = bad arguments.
+# --slice K/N (or --slice=K/N), 1 <= K <= N, takes entries K, K+N, K+2N, ... of the list, as mutate.py does;
+# the unmutated runs are the same as without it. CI runs the list as four such slices.
 set -euo pipefail
+# The arguments come first: a bad one ends the script before anything runs.
+bad_args() { echo "mutate: $1" >&2; exit 2; }
+want="--slice wants K/N with 1 <= K <= N (whole numbers)"
+k=1 n=1 sliced=
+while (($#)); do
+  case $1 in
+    --slice) (($# > 1)) || bad_args "$want"; value=$2; shift 2 ;;
+    --slice=*) value=${1#--slice=}; shift ;;
+    *) bad_args "the only argument is --slice K/N" ;;
+  esac
+  [[ -z $sliced ]] || bad_args "--slice given twice"
+  [[ $value =~ ^([0123456789]{1,6})/([0123456789]{1,6})$ ]] || bad_args "$want"
+  k=$((10#${BASH_REMATCH[1]})) n=$((10#${BASH_REMATCH[2]})) sliced=1
+  ((k >= 1 && k <= n)) || bad_args "$want"
+done
 # A mutation run is a heavy job: refuse without the heavy lock (tools/heavy_lock.py).
 python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heavy_lock.py" tools/mutate.sh || exit 1
 # Every suite run is confined (tools/signal_scope.py: it can signal only itself and what it starts),
@@ -152,6 +169,24 @@ fi'
   'already current: rtk current with its hook gone@@    if ((set_up)); then outcome=current; fi@@    outcome=current'
   'already current: herdr skips its integrations@@have=1 outcome=current unknown_build=0@@outcome=current; return 0'
   'already current: herdr still says the build is unknown@@have=1 outcome=current unknown_build=0@@have=1 outcome=current'
+  'herdr elsewhere: the copies are not named@@    [[ -f $found && -x $found ]] || continue@@    continue'
+  'herdr elsewhere: our own directory counted as another@@    if [[ ${dir%/} == "$ours" || $dir -ef $ours ]]; then@@    if false; then'
+  'herdr elsewhere: a link to ours counted as another@@    if [[ ! -L $ours/herdr && $found -ef $ours/herdr ]]; then@@    if false; then'
+  'herdr elsewhere: a copy ours only links to taken for ours@@    if [[ ! -L $ours/herdr && $found -ef $ours/herdr ]]; then@@    if [[ $found -ef $ours/herdr ]]; then'
+  'herdr elsewhere: a duplicate named twice@@    ((!again)) || continue@@    :'
+  'herdr elsewhere: a path printed raw@@    printf -v shown %q "$found"@@    shown=$found'
+  'herdr elsewhere: said to run before it is there@@  if [[ $first == "$ours/herdr" && ! (-f $ours/herdr && -x $ours/herdr) ]]; then@@  if false; then'
+  'herdr elsewhere: a directory taken to run@@! (-f $ours/herdr && -x $ours/herdr)@@! -x $ours/herdr'
+  'herdr elsewhere: a restart advised when another copy wins@@  if [[ $first == "$ours/herdr" ]]; then@@  if true; then'
+  'herdr elsewhere: removal offered before ours is checked@@  herdr_elsewhere@@  herdr_elsewhere; if ((herdr_removable)); then echo "  note: brew uninstall herdr"; fi'
+  'herdr elsewhere: removal offered with ours off the PATH@@  if ((brewed && on_path)); then herdr_removable=1; fi@@  if ((brewed)); then herdr_removable=1; fi'
+  'herdr elsewhere: removal never offered@@  if ((brewed && on_path)); then herdr_removable=1; fi@@  :'
+  'herdr elsewhere: version not read from the link@@      target=$(readlink "$found") || target='"''"'@@      target='"''"''
+  'herdr elsewhere: the winner ignores PATH order@@    first=${first:-$found}@@    first=$found'
+  'herdr elsewhere: the brew line without a Homebrew copy@@  if ((brewed && on_path)); then herdr_removable=1; fi@@  if ((on_path)); then herdr_removable=1; fi'
+  'herdr elsewhere: the notes printed with no other copy@@  [[ -n $seen ]] || return 0@@  :'
+  'herdr elsewhere: the found program run for its version@@    seen+=$found$'"'"'\n'"'"'@@    seen+=$found$'"'"'\n'"'"'; "$found" --version >/dev/null 2>&1 || true'
+  'herdr elsewhere: never looked for@@  herdr_elsewhere@@  :'
   'downgrade: a newer installed tool is replaced@@  if version_newer "$installed" "$against"; then@@  if false; then@@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
   'downgrade: an unreadable version is replaced@@((allow_downgrade)) || die "the installed $tool version@@true || die "the installed $tool version@@downgrade, bitc: an unreadable version is refused; --allow-downgrade replaces it'
   'downgrade: --allow-downgrade ignored@@--allow-downgrade) allow_downgrade=1 ;;@@--allow-downgrade) : ;;@@downgrade, bitc: --allow-downgrade replaces a newer one and says so in one line'
@@ -282,8 +317,9 @@ fi
 suite_run
 ((suite_rc == 0)) || { echo "mutate: the unmutated suite fails; fix it first"; exit 1; }
 
-survived=0
-for m in "${mutants[@]}"; do
+survived=0 taken=0
+for ((i = k - 1; i < ${#mutants[@]}; i += n)); do
+  m=${mutants[i]} taken=$((taken + 1))
   name=${m%%@@*}; rest=${m#*@@}; old=${rest%%@@*}; new=${rest#*@@}; by=
   if [[ $new == *@@* ]]; then by=${new#*@@}; new=${new%%@@*}; fi
   python3 - "$src" "$tmp/install.sh" "$old" "$new" <<'PY' || { echo "  NOT APPLIED  $name"; survived=1; continue; }
@@ -314,4 +350,4 @@ PY
   fi
 done
 ((survived)) && { echo "mutate: a mutant survived or didn't apply"; exit 1; }
-echo "mutate: all ${#mutants[@]} mutants killed"
+echo "mutate: ${sliced:+slice $k/$n: }all $taken mutants killed"

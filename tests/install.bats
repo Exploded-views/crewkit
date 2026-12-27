@@ -943,6 +943,283 @@ t = tarfile.open(sys.argv[1], "w:gz"); t.add(sys.argv[2], arcname="../herdr"); t
   done
 }
 
+# --- herdr installed elsewhere: named, never run, never changed -------------------------------
+
+# only_path DIR...: PATH is the stubs, then DIR..., then the system's. The developer's own herdr
+# is left off it.
+only_path() {
+  [[ ! -e /usr/bin/herdr && ! -e /bin/herdr ]] || skip "herdr is installed system-wide"
+  local d p="$BATS_TEST_TMPDIR/stubs"
+  for d in "$@"; do p="$p:$d"; done
+  PATH="$p:/usr/bin:/bin"
+}
+
+# other_herdr FILE: a herdr that is not the installer's; running it leaves a mark in $CALLS.
+other_herdr() {
+  mkdir -p "${1%/*}"
+  # shellcheck disable=SC2016  # the format is the stub's text
+  printf '#!/bin/sh\necho "other-herdr-ran $*" >> %q\n' "$CALLS" > "$1"
+  chmod +x "$1"
+}
+
+# brew_herdr ROOT: a Homebrew layout under ROOT: ROOT/bin/herdr links into the Cellar.
+brew_herdr() {
+  other_herdr "$1/Cellar/herdr/0.9.1/bin/herdr"
+  cp "$1/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+  mkdir -p "$1/bin"
+  ln -s ../Cellar/herdr/0.9.1/bin/herdr "$1/bin/herdr"
+}
+
+# brew_untouched ROOT: the link and the file brew_herdr made are as they were, and never ran.
+brew_untouched() {
+  [ -L "$1/bin/herdr" ]
+  [ "$(readlink "$1/bin/herdr")" = ../Cellar/herdr/0.9.1/bin/herdr ]
+  cmp "$1/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+  none -q '^other-herdr-ran' "$CALLS"
+}
+
+# said LINE: LINE is one whole line of the output.
+said() { grep -qxF -- "$1" <<<"$output" || { echo "missing line: $1"; echo "$output"; return 1; }; }
+
+brew_line() { printf '  another herdr found: %s (version 0.9.1, read from its Homebrew link)' "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+plain_line() { printf '  another herdr found: %s (version not read; `%s --version` prints it)' "$1" "$1"; }
+
+runs_line() { printf '  note: with this PATH the command herdr runs %s' "$1"; }
+
+will_line() { printf '  note: with this PATH, once installed, the command herdr will run %s' "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+server_line() { printf '%s' '  note: a herdr server already running keeps its build until it is restarted. If yours was started before this build was installed: stopping it ends every session in its panes, so when you can lose them, after this step, run `herdr server stop`, then start herdr again'; }
+
+# path_line DIR: the remedy when another herdr, in DIR, wins.
+path_line() { printf '  note: to have the command herdr run %s, put ~/.local/bin before %s on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes' "$HOME/.local/bin/herdr" "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+keep_one_line() { printf '%s' '  note: to remove the Homebrew copy, if nothing else needs it: `brew uninstall herdr` (`brew unlink herdr` only takes it off the PATH); the installer removes nothing'; }
+
+@test "herdr elsewhere: a dry run names a Homebrew copy with the version from its link, and changes nothing" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(path_line "$root/bin")"
+  [[ $output != *"server stop"* ]]
+  [[ $output != *"brew uninstall"* ]]
+  brew_untouched "$root"
+  [ ! -e "$HOME/.local/bin/herdr" ]
+  [ ! -L "$HOME/.local/bin/herdr" ]
+}
+
+@test "herdr elsewhere: --yes installs beside a Homebrew copy, names it and leaves it alone" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(path_line "$root/bin")"
+  # Ours is not there yet when the lines are printed, so nothing is offered for removal.
+  [[ $output != *"brew uninstall"* ]]
+  brew_untouched "$root"
+  [ -x "$HOME/.local/bin/herdr" ]
+  cmp "$BATS_TEST_TMPDIR/stage-herdr/herdr" "$HOME/.local/bin/herdr"
+}
+
+@test "herdr elsewhere: a plain file later on PATH is named without a version, and the command herdr runs ours" {
+  herdr_release v0.9.5
+  local other="$BATS_TEST_TMPDIR/other/herdr"
+  other_herdr "$other"
+  cp "$other" "$BATS_TEST_TMPDIR/other.before"
+  only_path "$HOME/.local/bin" "${other%/*}"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(plain_line "$other")"
+  said "$(will_line "$HOME/.local/bin/herdr")"
+  [[ $output != *"the command herdr runs"* ]]
+  [[ $output != *"before "*" on your PATH"* ]]
+  said "$(server_line)"
+  [[ $output != *"brew uninstall"* ]]
+  [[ $output != *"brew unlink"* ]]
+  cmp "$other" "$BATS_TEST_TMPDIR/other.before"
+  none -q '^other-herdr-ran' "$CALLS"
+  # With ours installed too, a copy that is not Homebrew's gets no brew advice.
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(runs_line "$HOME/.local/bin/herdr")"
+  [[ $output != *"brew uninstall"* ]]
+  none -q '^other-herdr-ran' "$CALLS"
+}
+
+@test "herdr elsewhere: ours on PATH, and a link to it from another directory, are not another copy" {
+  herdr_release v0.9.5
+  local links="$BATS_TEST_TMPDIR/links" mode
+  mkdir -p "$links"
+  only_path "$links" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "herdr:"
+  [[ $output != *"another herdr"* ]]
+  [[ $output != *"the command herdr runs"* ]]
+  [[ $output != *"server stop"* ]]
+  ln -s "$HOME/.local/bin/herdr" "$links/herdr"
+  for mode in '' --yes; do
+    # shellcheck disable=SC2086  # no argument for the dry run
+    run_install $mode --only herdr
+    [ "$status" -eq 0 ]
+    said "herdr:"
+    [[ $output != *"another herdr"* ]]
+    [[ $output != *"the command herdr runs"* ]]
+    [[ $output != *"server stop"* ]]
+  done
+}
+
+@test "herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$root/bin/herdr" "$HOME/.local/bin/herdr"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --only herdr
+  # The step's downgrade check, as before, runs what is at ~/.local/bin/herdr and refuses this
+  # silent stand-in; the copy is named before that.
+  said "$(brew_line "$root/bin/herdr")"
+  # Removing the Homebrew copy would leave ours a link to nothing.
+  [[ $output != *"brew uninstall"* ]]
+  [ "$(readlink "$HOME/.local/bin/herdr")" = "$root/bin/herdr" ]
+  cmp "$root/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+}
+
+@test "herdr elsewhere: a second --yes run, with the pinned release installed already, still names the other copy" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$HOME/.local/bin" "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "  herdr v0.9.5 is installed already: nothing to download"
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$HOME/.local/bin/herdr")"
+  said "$(server_line)"
+  said "$(keep_one_line)"
+  [[ $output != *"once installed"* ]]
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: with the Homebrew copy first and ours installed, the PATH remedy and the removal are both named" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(path_line "$root/bin")"
+  said "$(keep_one_line)"
+  [[ $output != *"server stop"* ]]
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: with ~/.local/bin not on PATH, no removal of the Homebrew copy is offered" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(path_line "$root/bin")"
+  [[ $output != *"brew uninstall"* ]]
+}
+
+@test "herdr elsewhere: no removal is offered unless ~/.local/bin/herdr is the installed pinned build" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew" bin="$HOME/.local/bin" kind
+  brew_herdr "$root"
+  only_path "$bin" "$root/bin"
+  for kind in broken wrapper directory; do
+    mkdir -p "$bin"
+    mv "$bin/herdr" "$BATS_TEST_TMPDIR/was-$kind" 2>/dev/null || true
+    case $kind in
+      broken) printf '#!/bin/sh\nexit 1\n' > "$bin/herdr" ;;
+      # A wrapper that answers as the pinned release does: only its hash tells it apart.
+      wrapper) printf '#!/bin/sh\necho "herdr 0.9.5"\n' > "$bin/herdr" ;;
+      directory) mkdir "$bin/herdr" ;;
+    esac
+    [[ $kind == directory ]] || chmod +x "$bin/herdr"
+    run_install --only herdr
+    said "$(brew_line "$root/bin/herdr")"
+    [[ $output != *"brew uninstall"* ]] || { echo "offered with ours $kind"; return 1; }
+    [[ $kind != directory || $output != *"the command herdr runs $bin/herdr"* ]]
+  done
+}
+
+@test "herdr elsewhere: a dry run with the pinned release installed offers the removal" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$HOME/.local/bin" "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(keep_one_line)"
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: one copy reached through two folder names is named once" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  ln -s "$root/bin" "$BATS_TEST_TMPDIR/alias"
+  only_path "$root/bin" "$BATS_TEST_TMPDIR/alias"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'another herdr found' <<<"$output")" -eq 1 ]
+}
+
+@test "herdr elsewhere: a path with spaces, shell characters or a control character is printed quoted" {
+  herdr_release v0.9.5
+  local spaced="$BATS_TEST_TMPDIR/My Tools" evil="$BATS_TEST_TMPDIR/a;touch INJECTED;b" esc="$BATS_TEST_TMPDIR/x"$'\e'"y" d q
+  for d in "$spaced" "$evil" "$esc"; do
+    other_herdr "$d/herdr"
+    only_path "$d"
+    run_install --only herdr
+    [ "$status" -eq 0 ]
+    printf -v q %q "$d/herdr"
+    said "$(plain_line "$q")"
+    said "$(runs_line "$q")"
+    [[ $output != *$'\e'* ]]
+  done
+}
+
+@test "herdr elsewhere: a directory listed twice on PATH names its copy once" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin" "$root/bin"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  [ "$(grep -cxF -- "$(brew_line "$root/bin/herdr")" <<<"$output")" -eq 1 ]
+  brew_untouched "$root"
+}
+
 @test "rtk: installs the pinned archive and runs rtk init -g" {
   rtk_release v1.1.0
   run_install --yes --only rtk

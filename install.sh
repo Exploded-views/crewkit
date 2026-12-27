@@ -655,6 +655,76 @@ agent_kinds() {
   done
 }
 
+# herdr_elsewhere: name every herdr on PATH that is not the installer's, and say which one the
+# command `herdr` runs. It reads PATH and link targets only: a found program is never run, and
+# nothing is changed. A version is read from a Homebrew Cellar link target and nowhere else.
+herdr_removable=0
+herdr_elsewhere() {
+  local ours="$HOME/.local/bin" rest="$PATH:" seen='' LC_ALL=C
+  local dir found target version other again shown mine first='' on_path=0 brewed=0
+  # Cut at each colon by hand: word splitting would glob the entries.
+  while [[ $rest == *:* ]]; do
+    dir=${rest%%:*}
+    rest=${rest#*:}
+    dir=${dir:-.}
+    # Ours holds herdr in PATH order even before the file is there.
+    if [[ ${dir%/} == "$ours" || $dir -ef $ours ]]; then
+      on_path=1
+      first=${first:-$ours/herdr}
+      continue
+    fi
+    found=${dir%/}/herdr
+    [[ -f $found && -x $found ]] || continue
+    # A link to ours is not another copy; a copy that ours only links to is one.
+    if [[ ! -L $ours/herdr && $found -ef $ours/herdr ]]; then
+      first=${first:-$ours/herdr}
+      continue
+    fi
+    # One file under two folder names is one copy.
+    again=0
+    while IFS= read -r other; do
+      if [[ -n $other && $found -ef $other ]]; then again=1; fi
+    done <<<"$seen"
+    ((!again)) || continue
+    seen+=$found$'\n'
+    first=${first:-$found}
+    version=''
+    if [[ -L $found ]]; then
+      target=$(readlink "$found") || target=''
+      if [[ $target == *Cellar/herdr/*/* ]]; then
+        brewed=1
+        version=${target##*Cellar/herdr/}
+        version=${version%%/*}
+        [[ $version =~ ^[0-9][A-Za-z0-9._+-]*$ ]] || version=''
+      fi
+    fi
+    # %q: a path is shown, and can be pasted, with its odd characters escaped.
+    printf -v shown %q "$found"
+    if [[ -n $version ]]; then
+      echo "  another herdr found: $shown (version $version, read from its Homebrew link)"
+    else
+      echo "  another herdr found: $shown (version not read; \`$shown --version\` prints it)"
+    fi
+  done
+  [[ -n $seen ]] || return 0
+  printf -v mine %q "$ours/herdr"
+  printf -v shown %q "$first"
+  if [[ $first == "$ours/herdr" && ! (-f $ours/herdr && -x $ours/herdr) ]]; then
+    echo "  note: with this PATH, once installed, the command herdr will run $shown"
+  else
+    echo "  note: with this PATH the command herdr runs $shown"
+  fi
+  if [[ $first == "$ours/herdr" ]]; then
+    echo "  note: a herdr server already running keeps its build until it is restarted. If yours was started before this build was installed: stopping it ends every session in its panes, so when you can lose them, after this step, run \`herdr server stop\`, then start herdr again"
+  else
+    printf -v shown %q "${first%/*}"
+    echo "  note: to have the command herdr run $mine, put ~/.local/bin before $shown on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes"
+  fi
+  # Whether the Homebrew copy could be spared; step_herdr offers that only once it has seen
+  # that ours is the pinned build.
+  if ((brewed && on_path)); then herdr_removable=1; fi
+}
+
 # herdr_integration KIND: run herdr's integration install for KIND, show its output, and keep
 # the output in integration_out for the caller.
 integration_out=''
@@ -683,6 +753,7 @@ step_herdr() {
   kinds=$(agent_kinds | tr '\n' ' ')
   echo "  $pin_url/$pin_tag/$asset (sha256 $pin_sha, checked against $asset.sha256) -> $bin/herdr"
   echo "  then: herdr integration install <agent> for each agent CLI on PATH (now: ${kinds:-none})"
+  herdr_elsewhere
   outcome=installed
   # The base version a fork build prints: HERDR_VERSION, else the tag without its pre-release part.
   local base=${pin_tag#v}
@@ -692,6 +763,10 @@ step_herdr() {
   local share="$HOME/.local/share/crewkit" have=0 got
   if installed_is_pinned "$bin/herdr" "${pin_version:-${pin_tag#v}}" "$share/herdr.sha256" "$pin_sha"; then
     echo "  herdr $pin_tag is installed already: nothing to download"
+    # Only here is ~/.local/bin/herdr known to be a plain file that works and is the pinned one.
+    if ((herdr_removable)); then
+      echo "  note: to remove the Homebrew copy, if nothing else needs it: \`brew uninstall herdr\` (\`brew unlink herdr\` only takes it off the PATH); the installer removes nothing"
+    fi
     # The record names the build, so it is not unknown.
     have=1 outcome=current unknown_build=0
   fi
