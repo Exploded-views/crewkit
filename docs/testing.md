@@ -344,8 +344,8 @@ macOS itself until the repo is public. A land ask says so.
 
 ## Trimming the hosted CI
 
-The hosted bill is mostly the coverage shards, the `install.sh` mutation check (about 40 minutes a
-run) and the bats suites, so the first job, `scope`, decides what the rest need
+The hosted bill is mostly the coverage shards, the `install.sh` mutation check (more than an hour
+of runner time a run) and the bats suites, so the first job, `scope`, decides what the rest need
 (`tools/ci-scope.py`, inputs by environment only). On a pull request the scope job runs the BASE
 commit's copy of that script (`git show "$BASE:tools/ci-scope.py"` into `$RUNNER_TEMP`, then
 `python3 -I` on that file), never the pull request's own, so a pull request can't pick its own
