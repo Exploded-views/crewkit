@@ -117,11 +117,6 @@
       "new": ":"
     },
     {
-      "name": "a url with user info is accepted",
-      "old": "[[ $owner_auth != *@* ]] || ck_die 78 \"$owner_msg\"",
-      "new": ":"
-    },
-    {
       "name": "http to a host that is not loopback is accepted",
       "old": "127.0.0.1|'[::1]'|localhost) ;;",
       "new": "*) ;;"

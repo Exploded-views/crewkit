@@ -83,6 +83,12 @@ class Hosts(unittest.TestCase):
             with self.subTest(host=host), self.assertRaises(BaseException):
                 mod.read_base("https://" + host)
 
+    def test_the_brief_refuses_a_zone_in_brackets(self):
+        mod = load()
+        for host in ("[::1%lo]", "[::1%25lo]"):
+            with self.subTest(host=host), self.assertRaises(BaseException):
+                mod.read_base("https://" + host)
+
     def test_the_brief_reads_names_and_addresses(self):
         mod = load()
         for host in PLAIN_HOSTS:

@@ -4,8 +4,9 @@
     python3 -I libexec/ck/owner-api.py URL TOKEN_FILE WALLED
 
 URL is the API's base: exactly http:// or https:// (lowercase), then a host with an optional :port (1-65535)
-and an optional path; no user info, query, fragment, empty host or %, only printable ASCII, and http:// only to
-127.0.0.1, [::1] or localhost; TOKEN_FILE holds the bearer token (the token is
+and an optional path; a host that is a name of letters, digits, . _ - or an IPv6
+address in brackets; no user info, query, fragment or %, only printable ASCII, and
+http:// only to 127.0.0.1, [::1] or localhost; TOKEN_FILE holds the bearer token (the token is
 never an argument); WALLED is a comma-separated list of codenames (may be empty) whose blocked count is
 unknown. It does GET /api/v1/meta, then GET /api/v1/home (docs/clients.md of crewkit-app):
 the bearer token only (no cookie, no If-None-Match), redirects never followed, proxies ignored, one 5 s

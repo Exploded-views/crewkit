@@ -117,7 +117,7 @@ owner_tf='' owner_walled=''
 if [[ -n $owner_url ]]; then
   re_owner_url='^(http|https)://([^/[:space:][:cntrl:]]*)(/[^[:space:][:cntrl:]]*)?$'
   re_owner_auth='^(\[[^]/]+\]|[A-Za-z0-9._-]*)(:[0-9]{1,5})?$'
-  owner_msg="owner_api.url must be exactly http:// or https:// (lowercase) and a host with an optional :port (1-65535) and an optional path: no user info, query or fragment, no empty host, no %, and http:// only to 127.0.0.1, [::1] or localhost"
+  owner_msg="owner_api.url must be exactly http:// or https:// (lowercase) and a host (a name of letters, digits, . _ - or an IPv6 address in brackets) with an optional :port (1-65535) and an optional path: no user info, query or fragment, no %, and http:// only to 127.0.0.1, [::1] or localhost"
   re_owner_walled='^[a-z0-9][a-z0-9._-]{0,31}(,[a-z0-9][a-z0-9._-]{0,31})*$'
   (LC_ALL=C; [[ $owner_url =~ ^[!-~]+$ ]]) || ck_die 78 "$owner_msg"
   (LC_ALL=C; [[ $owner_url =~ $re_owner_url ]]) || ck_die 78 "$owner_msg"
