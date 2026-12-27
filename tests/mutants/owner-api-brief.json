@@ -188,13 +188,13 @@
     },
     {
       "name": "loopback is checked after the brackets are stripped",
-      "old": "    if host.startswith(\"[\") and \":\" not in host:\n        refuse()\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n",
-      "new": "    if host.startswith(\"[\") and \":\" not in host:\n        refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n"
+      "old": "    if host.startswith(\"[\"):\n        try:\n            ipaddress.IPv6Address(host[1:-1])\n        except ValueError:\n            refuse()\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n",
+      "new": "    if host.startswith(\"[\"):\n        try:\n            ipaddress.IPv6Address(host[1:-1])\n        except ValueError:\n            refuse()\n    if host.startswith(\"[\"):\n        host = host[1:-1]\n    if scheme == \"http\" and host not in LOOPBACK_HOSTS:\n        refuse()\n"
     },
     {
-      "name": "a bracketed host without a colon is accepted",
-      "old": "    if host.startswith(\"[\") and \":\" not in host:",
-      "new": "    if False:"
+      "name": "a bracketed host that is no IPv6 address is accepted",
+      "old": "ipaddress.IPv6Address(host[1:-1])",
+      "new": "pass"
     }
   ]
 }

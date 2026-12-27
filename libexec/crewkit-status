@@ -116,7 +116,7 @@ owner_url=$(crew_setting owner_api.url '') || ck_die 1 "cannot read the owner_ap
 owner_tf='' owner_walled=''
 if [[ -n $owner_url ]]; then
   re_owner_url='^(http|https)://([^/[:space:][:cntrl:]]*)(/[^[:space:][:cntrl:]]*)?$'
-  re_owner_auth='^(\[[^]/]+\]|[^]:[/]*)(:[0-9]{1,5})?$'
+  re_owner_auth='^(\[[^]/]+\]|[A-Za-z0-9._-]*)(:[0-9]{1,5})?$'
   owner_msg="owner_api.url must be exactly http:// or https:// (lowercase) and a host with an optional :port (1-65535) and an optional path: no user info, query or fragment, no empty host, no %, and http:// only to 127.0.0.1, [::1] or localhost"
   re_owner_walled='^[a-z0-9][a-z0-9._-]{0,31}(,[a-z0-9][a-z0-9._-]{0,31})*$'
   (LC_ALL=C; [[ $owner_url =~ ^[!-~]+$ ]]) || ck_die 78 "$owner_msg"
@@ -140,7 +140,8 @@ if [[ -n $owner_url ]]; then
   [[ $owner_host != *%* ]] || ck_die 78 "$owner_msg"
   [[ -z $owner_port ]] || ((10#$owner_port >= 1 && 10#$owner_port <= 65535)) || ck_die 78 "$owner_msg"
   owner_host=$(printf '%s' "$owner_host" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-  [[ $owner_host != '['* || $owner_host == *:* ]] || ck_die 78 "$owner_msg"
+  # in brackets only an IPv6 address: python's rule, the one tools/status-brief.py uses too
+  [[ $owner_host != '['* ]] || python3 -I -c 'import ipaddress, sys; ipaddress.IPv6Address(sys.argv[1][1:-1])' "$owner_host" 2> /dev/null || ck_die 78 "$owner_msg"
   if [[ $owner_scheme == http ]]; then
     case $owner_host in
       127.0.0.1|'[::1]'|localhost) ;;

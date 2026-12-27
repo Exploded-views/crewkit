@@ -22,6 +22,7 @@ the needs-owner pages (schema crewkit.owner.needs/v1, followed by cursor, at mos
 string with a control byte (C0 or DEL) anywhere in a body. The command line above is unchanged.
 """
 import http.client
+import ipaddress
 import json
 import re
 import signal
@@ -35,9 +36,9 @@ SOURCE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,63}")
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
 URL_CHARS = re.compile(r"[\x21-\x7e]+")
-# host plus an optional :port of 1 to 5 digits; the host is a bracketed form (any text without ] or / inside
-# the brackets; read_base then needs a ":" in it) or anything without : [ ] /
-AUTHORITY = re.compile(r"(\[[^\]/]+\]|[^\]:\[/]*)(?::([0-9]{1,5}))?")
+# host plus an optional :port of 1 to 5 digits; the host is a bracketed form (read_base then needs an IPv6
+# address inside the brackets) or a name of letters, digits, ".", "_" and "-"
+AUTHORITY = re.compile(r"(\[[^\]/]+\]|[A-Za-z0-9._-]*)(?::([0-9]{1,5}))?")
 # plain http is for these hosts only; https may go to any host
 LOOPBACK_HOSTS = ("127.0.0.1", "[::1]", "localhost")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -287,8 +288,11 @@ def read_base(url):
     port = int(m.group(2)) if m.group(2) else None
     if port is not None and not 1 <= port <= 65535:
         refuse()
-    if host.startswith("[") and ":" not in host:
-        refuse()
+    if host.startswith("["):
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            refuse()
     if scheme == "http" and host not in LOOPBACK_HOSTS:
         refuse()
     if host.startswith("["):

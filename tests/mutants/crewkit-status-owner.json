@@ -157,9 +157,14 @@
       "new": "re_owner_url='^([Hh][Tt][Tt][Pp][Ss]?)://"
     },
     {
-      "name": "a bracketed host without a colon is accepted",
-      "old": "[[ $owner_host != '['* || $owner_host == *:* ]] ||",
-      "new": "true ||"
+      "name": "a bracketed host that is no IPv6 address is accepted",
+      "old": "ipaddress.IPv6Address(sys.argv[1][1:-1])",
+      "new": "pass"
+    },
+    {
+      "name": "any text is read as a host name",
+      "old": "|[A-Za-z0-9._-]*)(:",
+      "new": "|[^]:[/]*)(:"
     },
     {
       "name": "a url with a non-printable-ASCII byte is accepted",
