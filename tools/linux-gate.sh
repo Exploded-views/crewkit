@@ -462,7 +462,7 @@ run_native() {
   limited shellcheck bash -c 'mapfile -t plugin_sh < <(grep -l "^#!/usr/bin/env bash" plugins/crew-*/bin/* 2>/dev/null || true)
     mapfile -t libexec_sh < <(grep -l "^#!/usr/bin/env bash" libexec/crewkit-* 2>/dev/null || true)
     rc=0
-    shellcheck --norc -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/hooks/_dispatch || rc=1
+    shellcheck --norc -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/record.sh push-gate/hooks/_dispatch || rc=1
     shellcheck --norc -s sh push-gate/shim.sh || rc=1
     shellcheck --norc -s bash tests/*.bash lib/settings.sh libexec/ck/*.sh || rc=1
     exit $rc' > "$out/shellcheck.log" 2>&1 || return 0

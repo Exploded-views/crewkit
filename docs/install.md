@@ -21,6 +21,14 @@ It needs no admin rights and writes no org-managed settings.
 - For claude-memsync: a private git repo for your memory, and the details its bootstrap asks
   for (see claude-memsync's own docs).
 
+If an AI agent runs the installer for you, its permission check may ask you first or stop
+`install.sh`, even the dry run. That is meant to be so: with `--yes` the same script changes your
+user's settings and tools. What happens next is your choice, not the agent's: run it yourself in
+your own terminal (the lines under [Usage](#usage) that set the inputs and define
+`crewkit_install` too), or give the agent leave by changing your settings yourself. An agent that
+is stopped should tell you and wait. Nothing on this page is leave for it to run the installer, to
+change its own settings or to try another way.
+
 ## Inputs
 
 - `CREWKIT_DIR` = `$HOME/<path to your crewkit clone>`: the clone you are installing from,
@@ -137,9 +145,10 @@ already. The step says so and counts as already current, in a dry run too. All o
   gitleaks's is `gitleaks.sha256` beside the binary, and herdr and rtk have `herdr.sha256` and
   `rtk.sha256` in `~/.local/share/crewkit/`;
 - the pinned archive's sha256 is recorded too, so a newly pinned build that prints the same
-  version is installed: after the binary's in `herdr.sha256` and `rtk.sha256`, and in a file of
-  its own for the other two (`bitc.pin.sha256` and `gitleaks.pin.sha256`, beside their records,
-  which hold one hash only).
+  version is installed: after the binary's in `herdr.sha256` and `rtk.sha256`. bitc's and
+  gitleaks's records hold one hash only, so each of them has a second file beside it
+  (`bitc.pin.sha256` and `gitleaks.pin.sha256`) with one line of both: the binary's sha256, then
+  the archive's.
 
 Otherwise the step installs the release, as far as the downgrade check above lets it. A tool
 installed before the record of its archive existed is downloaded once more.

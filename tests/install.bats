@@ -2337,6 +2337,19 @@ pin_rec_of() {
   done
 }
 
+# An installer that keeps no pin record can put in another build and leave the pin record behind:
+# the pin record must name the binary it was written for.
+@test "already current: a binary swapped together with its one-hash record is installed again (bitc, gitleaks)" {
+  local t
+  for t in bitc gitleaks; do
+    put_in "$t"
+    echo '# another build' >> "$DG_BIN"
+    sha_of "$DG_BIN" > "$(rec_of)"
+    goes_in_again
+    stays_current
+  done
+}
+
 @test "already current: without the pin's record, or with a wrong or linked one, the release is installed again" {
   local t p
   for t in bitc gitleaks; do
@@ -2354,8 +2367,8 @@ pin_rec_of() {
   done
 }
 
-# An install that stops after the binary is replaced must not leave the old pin's record behind: if
-# the old pin then came back, it would vouch for the new pin's binary.
+# An install that stops after the binary is replaced leaves no pin record behind. One left there
+# would name the old binary and could not vouch for the new one: this is a second safeguard.
 @test "already current: an install that stops half way leaves no pin record (bitc, gitleaks)" {
   local t p real
   real=$(command -v mv)
