@@ -5,8 +5,25 @@
 # A mutant the suite still passes ("survived") means a key line has no test that guards it.
 # A mutant named "downgrade: ..." meets the one test it names first, then the downgrade tests, since they come
 # last in the suite and are the ones that catch it; only when they all pass does it meet the full suite.
-# Exit 0 = all killed, 1 = a mutant survived or didn't apply.
+# Exit 0 = all killed, 1 = a mutant survived or didn't apply, 2 = bad arguments.
+# --slice K/N (or --slice=K/N), 1 <= K <= N, takes entries K, K+N, K+2N, ... of the list, as mutate.py does;
+# the unmutated runs are the same as without it. CI runs the list as four such slices.
 set -euo pipefail
+# The arguments come first: a bad one ends the script before anything runs.
+bad_args() { echo "mutate: $1" >&2; exit 2; }
+want="--slice wants K/N with 1 <= K <= N (whole numbers)"
+k=1 n=1 sliced=
+while (($#)); do
+  case $1 in
+    --slice) (($# > 1)) || bad_args "$want"; value=$2; shift 2 ;;
+    --slice=*) value=${1#--slice=}; shift ;;
+    *) bad_args "the only argument is --slice K/N" ;;
+  esac
+  [[ -z $sliced ]] || bad_args "--slice given twice"
+  [[ $value =~ ^([0123456789]{1,6})/([0123456789]{1,6})$ ]] || bad_args "$want"
+  k=$((10#${BASH_REMATCH[1]})) n=$((10#${BASH_REMATCH[2]})) sliced=1
+  ((k >= 1 && k <= n)) || bad_args "$want"
+done
 # A mutation run is a heavy job: refuse without the heavy lock (tools/heavy_lock.py).
 python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/heavy_lock.py" tools/mutate.sh || exit 1
 # Every suite run is confined (tools/signal_scope.py: it can signal only itself and what it starts),
@@ -62,9 +79,9 @@ mutants=(
   'bootstrap failure ignored@@((rc == 0)) || die "bootstrap failed@@true || die "bootstrap failed'
   'memsync version not checked@@  check_version "claude-memsync $pin_tag" "$dir/claude-memsync" version@@  true'
   'version prefix accepted@@  [[ $reported == "$want" ]] ||@@  [[ $reported == "$want"* ]] ||'
-  'herdr sha compare skipped@@  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
-  # The release'"'"'s own .sha256@@  fetch "$pin_url/$pin_tag/$asset" "$tmp/$asset"
-  # The release'"'"'s own .sha256'
+  'herdr sha compare skipped@@    fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
+    # The release'"'"'s own .sha256@@    fetch "$pin_url/$pin_tag/$asset" "$tmp/$asset"
+    # The release'"'"'s own .sha256'
   'herdr .sha256 cross-check skipped@@  grep -qxF "$pin_sha  $asset" "$tmp/$asset.sha256"@@  true'
   'herdr archive unpacked without safe_extract@@  safe_extract "$tmp/$asset" "$tmp/herdr"@@  mkdir -p "$tmp/herdr"; tar -xzf "$tmp/$asset" -C "$tmp/herdr"'
   'herdr binary presence unchecked@@  [[ -f $tmp/herdr/herdr && ! -L $tmp/herdr/herdr ]] || die@@  true || die'
@@ -127,6 +144,49 @@ fi'
   'cli: Homebrew bash never offered@@    if bash44_ok "$hv"; then@@    if false; then'
   'cli: a too-old Homebrew bash is offered@@    if bash44_ok "$hv"; then@@    if [[ -n $hv ]]; then'
   'cli: old-bash message drops brew install bash@@On macOS: brew install bash, and put it first on PATH, then@@On macOS: get a newer bash, and put it first on PATH, then'
+  'already current: bitc downloads again@@  if installed_is_pinned "$bin/bitc"@@  if false && installed_is_pinned "$bin/bitc"'
+  'already current: gitleaks downloads again@@  if installed_is_pinned "$dir/gitleaks"@@  if false && installed_is_pinned "$dir/gitleaks"'
+  'already current: herdr downloads again@@  if installed_is_pinned "$bin/herdr"@@  if false && installed_is_pinned "$bin/herdr"'
+  'already current: rtk downloads again@@  if installed_is_pinned "$bin/rtk"@@  if false && installed_is_pinned "$bin/rtk"'
+  'already current: the installed version not compared@@  [[ $installed == "$want" ]] || return 1@@  :'
+  'already current: a link counts@@    [[ -f $f && ! -L $f && -O $f ]] || return 1@@    [[ -f $f ]] || return 1'
+  'already current: the record not compared@@  cmp -s <(printf '"'"'%s\n'"'"' "$got") "$record"@@  true'
+  'already current: only the record'"'"'s first line read@@  cmp -s <(printf '"'"'%s\n'"'"' "$got") "$record"@@  [[ $(head -n 1 "$record") == "$got" ]]'
+  'already current: the pin not compared (herdr, rtk)@@  cmp -s <(printf '"'"'%s\n'"'"' "$got") "$record"@@  [[ $(cut -d'"'"' '"'"' -f1 "$record") == "${got%% *}" ]]'
+  'already current: the pin record not compared (bitc, gitleaks)@@    cmp -s <(printf '"'"'%s %s\n'"'"' "$got" "$sha") "$pinned" || return 1@@    :'
+  'already current: only the archive half of the pin record compared (bitc, gitleaks)@@    cmp -s <(printf '"'"'%s %s\n'"'"' "$got" "$sha") "$pinned" || return 1@@    [[ $(cut -d'"'"' '"'"' -f2 "$pinned") == "$sha" ]] || return 1'
+  'already current: the pin record may be a link@@ ${pinned:+"$pinned"}; do@@; do'
+  'already current: bitc pin record not written@@  printf '"'"'%s %s\n'"'"' "$(cat "$share/.bitc.sha256.new")" "$pin_sha" > "$share/.bitc.pin.sha256.new"@@  echo x > "$share/.bitc.pin.sha256.new"'
+  'already current: gitleaks pin record not written@@  printf '"'"'%s %s\n'"'"' "$(cat "$dir/.gitleaks.sha256.new")" "$pin_sha" > "$dir/.gitleaks.pin.sha256.new"@@  echo x > "$dir/.gitleaks.pin.sha256.new"'
+  'already current: bitc pin record kept while the binary is replaced@@  rm -f "$share/bitc.pin.sha256"@@  :'
+  'already current: gitleaks pin record kept while the binary is replaced@@  rm -f "$dir/gitleaks.pin.sha256"@@  :'
+  'already current: bitc modes left as they are@@chmod 0755 "$bin/bitc"; chmod 0644 "$record" "$pin_record"@@:'
+  'already current: gitleaks mode left as it is@@then chmod 0755 "$dir/gitleaks"; fi@@then :; fi'
+  'already current: herdr mode left as it is@@    chmod 0755 "$bin/herdr"@@    :'
+  'already current: rtk mode left as it is@@    chmod 0755 "$bin/rtk"@@    :'
+  'already current: a dry run changes a mode@@if ((yes)); then chmod 0755 "$dir/gitleaks"; fi@@chmod 0755 "$dir/gitleaks"'
+  'already current: rtk skips its hook set-up@@    if ((set_up)); then outcome=current; fi@@    outcome=current; return 0'
+  'already current: rtk current with its hook gone@@    if ((set_up)); then outcome=current; fi@@    outcome=current'
+  'already current: herdr skips its integrations@@have=1 outcome=current unknown_build=0@@outcome=current; return 0'
+  'already current: herdr still says the build is unknown@@have=1 outcome=current unknown_build=0@@have=1 outcome=current'
+  'herdr elsewhere: the copies are not named@@    [[ -f $found && -x $found ]] || continue@@    continue'
+  'herdr elsewhere: our own directory counted as another@@    if [[ ${dir%/} == "$ours" || $dir -ef $ours ]]; then@@    if false; then'
+  'herdr elsewhere: a link to ours counted as another@@    if [[ ! -L $ours/herdr && $found -ef $ours/herdr ]]; then@@    if false; then'
+  'herdr elsewhere: a copy ours only links to taken for ours@@    if [[ ! -L $ours/herdr && $found -ef $ours/herdr ]]; then@@    if [[ $found -ef $ours/herdr ]]; then'
+  'herdr elsewhere: a duplicate named twice@@    ((!again)) || continue@@    :'
+  'herdr elsewhere: a path printed raw@@    printf -v shown %q "$found"@@    shown=$found'
+  'herdr elsewhere: said to run before it is there@@  if [[ $first == "$ours/herdr" && ! (-f $ours/herdr && -x $ours/herdr) ]]; then@@  if false; then'
+  'herdr elsewhere: a directory taken to run@@! (-f $ours/herdr && -x $ours/herdr)@@! -x $ours/herdr'
+  'herdr elsewhere: a restart advised when another copy wins@@  if [[ $first == "$ours/herdr" ]]; then@@  if true; then'
+  'herdr elsewhere: removal offered before ours is checked@@  herdr_elsewhere@@  herdr_elsewhere; if ((herdr_removable)); then echo "  note: brew uninstall herdr"; fi'
+  'herdr elsewhere: removal offered with ours off the PATH@@  if ((brewed && on_path)); then herdr_removable=1; fi@@  if ((brewed)); then herdr_removable=1; fi'
+  'herdr elsewhere: removal never offered@@  if ((brewed && on_path)); then herdr_removable=1; fi@@  :'
+  'herdr elsewhere: version not read from the link@@      target=$(readlink "$found") || target='"''"'@@      target='"''"''
+  'herdr elsewhere: the winner ignores PATH order@@    first=${first:-$found}@@    first=$found'
+  'herdr elsewhere: the brew line without a Homebrew copy@@  if ((brewed && on_path)); then herdr_removable=1; fi@@  if ((on_path)); then herdr_removable=1; fi'
+  'herdr elsewhere: the notes printed with no other copy@@  [[ -n $seen ]] || return 0@@  :'
+  'herdr elsewhere: the found program run for its version@@    seen+=$found$'"'"'\n'"'"'@@    seen+=$found$'"'"'\n'"'"'; "$found" --version >/dev/null 2>&1 || true'
+  'herdr elsewhere: never looked for@@  herdr_elsewhere@@  :'
   'downgrade: a newer installed tool is replaced@@  if version_newer "$installed" "$against"; then@@  if false; then@@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
   'downgrade: an unreadable version is replaced@@((allow_downgrade)) || die "the installed $tool version@@true || die "the installed $tool version@@downgrade, bitc: an unreadable version is refused; --allow-downgrade replaces it'
   'downgrade: --allow-downgrade ignored@@--allow-downgrade) allow_downgrade=1 ;;@@--allow-downgrade) : ;;@@downgrade, bitc: --allow-downgrade replaces a newer one and says so in one line'
@@ -138,9 +198,25 @@ fi'
   'downgrade: herdr not checked@@  guard_downgrade herdr @@  : guard_downgrade herdr @@downgrade, herdr: a newer installed one is refused even with --yes; nothing downloaded or changed'
   'downgrade: rtk not checked@@  guard_downgrade rtk @@  : guard_downgrade rtk @@downgrade, rtk: a newer installed one is refused even with --yes; nothing downloaded or changed'
   'downgrade: checked only after the download@@  guard_downgrade bitc "$bin/bitc" "${pin_tag#v}" "${pin_tag#v}" '"'"'"release":true'"'"' "\"version\":\"$version_re\"" version --json
+  local record="$HOME/.local/share/crewkit/bitc.sha256" pin_record="$HOME/.local/share/crewkit/bitc.pin.sha256"
+  if installed_is_pinned "$bin/bitc" "${pin_tag#v}" "$record" "$pin_sha" "$pin_record"; then
+    echo "  bitc $pin_tag is installed already: nothing to download"
+    outcome=current
+    # The modes tools/heavy_lock.py asks for, as an install would leave them.
+    if ((yes)); then chmod 0755 "$bin/bitc"; chmod 0644 "$record" "$pin_record"; fi
+    return 0
+  fi
   ((yes)) || return 0
   workdir
-  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"@@  ((yes)) || return 0
+  fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"@@  local record="$HOME/.local/share/crewkit/bitc.sha256" pin_record="$HOME/.local/share/crewkit/bitc.pin.sha256"
+  if installed_is_pinned "$bin/bitc" "${pin_tag#v}" "$record" "$pin_sha" "$pin_record"; then
+    echo "  bitc $pin_tag is installed already: nothing to download"
+    outcome=current
+    # The modes tools/heavy_lock.py asks for, as an install would leave them.
+    if ((yes)); then chmod 0755 "$bin/bitc"; chmod 0644 "$record" "$pin_record"; fi
+    return 0
+  fi
+  ((yes)) || return 0
   workdir
   fetch_verified "$pin_url/$pin_tag/$asset" "$pin_sha" "$tmp/$asset"
   guard_downgrade bitc "$bin/bitc" "${pin_tag#v}" "${pin_tag#v}" '"'"'"release":true'"'"' "\"version\":\"$version_re\"" version --json@@downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed'
@@ -241,8 +317,9 @@ fi
 suite_run
 ((suite_rc == 0)) || { echo "mutate: the unmutated suite fails; fix it first"; exit 1; }
 
-survived=0
-for m in "${mutants[@]}"; do
+survived=0 taken=0
+for ((i = k - 1; i < ${#mutants[@]}; i += n)); do
+  m=${mutants[i]} taken=$((taken + 1))
   name=${m%%@@*}; rest=${m#*@@}; old=${rest%%@@*}; new=${rest#*@@}; by=
   if [[ $new == *@@* ]]; then by=${new#*@@}; new=${new%%@@*}; fi
   python3 - "$src" "$tmp/install.sh" "$old" "$new" <<'PY' || { echo "  NOT APPLIED  $name"; survived=1; continue; }
@@ -273,4 +350,4 @@ PY
   fi
 done
 ((survived)) && { echo "mutate: a mutant survived or didn't apply"; exit 1; }
-echo "mutate: all ${#mutants[@]} mutants killed"
+echo "mutate: ${sliced:+slice $k/$n: }all $taken mutants killed"

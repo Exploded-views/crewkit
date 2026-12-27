@@ -162,6 +162,7 @@ jobs:
         # Every tests/mutants/*.json, listed here; tools/lint-skills.py fails on one missing.
         # The one exception is a spec tagged "local_gate_only" (too slow for this job's time limit)
         # and held in tests/mutants/local-gate.txt; the lint fails a tagged spec listed here.
+        # GitHub allows at most 256 entries in a matrix. This list has 250: count again when you add one.
         spec:
           - check-watcher-settings.json
           - checks.json
@@ -244,18 +245,22 @@ jobs:
           - export.json@2of4
           - export.json@3of4
           - export.json@4of4
-          - gh-target-hook.json@1of12
-          - gh-target-hook.json@2of12
-          - gh-target-hook.json@3of12
-          - gh-target-hook.json@4of12
-          - gh-target-hook.json@5of12
-          - gh-target-hook.json@6of12
-          - gh-target-hook.json@7of12
-          - gh-target-hook.json@8of12
-          - gh-target-hook.json@9of12
-          - gh-target-hook.json@10of12
-          - gh-target-hook.json@11of12
-          - gh-target-hook.json@12of12
+          - gh-target-hook.json@1of16
+          - gh-target-hook.json@2of16
+          - gh-target-hook.json@3of16
+          - gh-target-hook.json@4of16
+          - gh-target-hook.json@5of16
+          - gh-target-hook.json@6of16
+          - gh-target-hook.json@7of16
+          - gh-target-hook.json@8of16
+          - gh-target-hook.json@9of16
+          - gh-target-hook.json@10of16
+          - gh-target-hook.json@11of16
+          - gh-target-hook.json@12of16
+          - gh-target-hook.json@13of16
+          - gh-target-hook.json@14of16
+          - gh-target-hook.json@15of16
+          - gh-target-hook.json@16of16
           - gh-write.json
           - heavy-lock.json@1of6
           - heavy-lock.json@2of6
@@ -269,11 +274,14 @@ jobs:
           - install-closing-line.json
           - install-closing-split.json
           - install-hooks.json
+          - install-live.json
           - check-staged.json
           - kcov-dockerfile.json
-          - land-ask-check.json@1of3
-          - land-ask-check.json@2of3
-          - land-ask-check.json@3of3
+          - land-ask-check.json@1of5
+          - land-ask-check.json@2of5
+          - land-ask-check.json@3of5
+          - land-ask-check.json@4of5
+          - land-ask-check.json@5of5
           - land-batch-merge.json
           - land-batch.json
           - landing-lib-ci.json
@@ -316,6 +324,7 @@ jobs:
           - linux-gate.json@4of4
           - linux-gate-holds.json
           - linux-gate-holds-run.json
+          - local-run.json
           - mutate-check-workflows-lock.json
           - mutate-sh-lock.json
           - mutate.json@1of4
@@ -364,10 +373,17 @@ jobs:
           - push-gate.json@2of3
           - push-gate.json@3of3
           - push-gate-refs.json
-          - run-approved-packet.json@1of4
-          - run-approved-packet.json@2of4
-          - run-approved-packet.json@3of4
-          - run-approved-packet.json@4of4
+          - push-gate-record.json@1of4
+          - push-gate-record.json@2of4
+          - push-gate-record.json@3of4
+          - push-gate-record.json@4of4
+          - push-gate-record-hook.json
+          - run-approved-packet.json@1of6
+          - run-approved-packet.json@2of6
+          - run-approved-packet.json@3of6
+          - run-approved-packet.json@4of6
+          - run-approved-packet.json@5of6
+          - run-approved-packet.json@6of6
           - roles-lint.json
           - rm-guard-hook.json@1of2
           - rm-guard-hook.json@2of2
@@ -379,14 +395,17 @@ jobs:
           - scrub-count.json
           - scrub-history.json@1of2
           - scrub-history.json@2of2
-          - scrub-private-infra.json@1of3
-          - scrub-private-infra.json@2of3
-          - scrub-private-infra.json@3of3
+          - scrub-private-infra.json@1of5
+          - scrub-private-infra.json@2of5
+          - scrub-private-infra.json@3of5
+          - scrub-private-infra.json@4of5
+          - scrub-private-infra.json@5of5
           - scrub-rules.json
           - secrets-scan.json
           - settings.json
-          - status-brief.json@1of2
-          - status-brief.json@2of2
+          - status-brief.json@1of3
+          - status-brief.json@2of3
+          - status-brief.json@3of3
           - status-brief-api.json
           - status-brief-token.json
           - statusline-bridge.json
@@ -414,20 +433,26 @@ jobs:
           fi
 
   install-mutants:
-    # About 40 minutes a run: only when the change could touch install.sh or what tools/mutate.sh reads
+    # A long check: only when the change could touch install.sh or what tools/mutate.sh reads
     # (the scope job's install output; tools/ci-scope.py lists them, and this file is one of them).
-    name: mutation check on install.sh's key lines
+    # Split in four: each part takes every fourth entry of tools/mutate.sh's list (--slice K/4).
+    name: mutation check on install.sh's key lines (part ${{ matrix.slice }}/4)
     needs: scope
     if: ${{ needs.scope.outputs.install == 'true' }}
     runs-on: ubuntu-26.04
-    # A margin, not a target: a run with the 114 mutants of today took 32 to 40 minutes.
-    timeout-minutes: 75
+    # A margin, not a target. Measured on 2026-12-27: 149 entries took 70 minutes in one job.
+    # At that rate a part of about 42 entries takes about 20 minutes.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: every install.sh mutant must fail the suite
-        run: tools/mutate.sh
+        run: tools/mutate.sh --slice ${{ matrix.slice }}/4
 
   shell:
     # Runs on every pull request, draft or not, and on a push: no scope guard.
@@ -445,7 +470,7 @@ jobs:
           mapfile -t plugin_sh < <(grep -l '^#!/usr/bin/env bash' plugins/crew-*/bin/* 2>/dev/null || true)
           # The crewkit CLI: the dispatcher and the verbs' scripts with a bash shebang (a Python verb is not shell).
           mapfile -t libexec_sh < <(grep -l '^#!/usr/bin/env bash' libexec/crewkit-* 2>/dev/null || true)
-          shellcheck -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/hooks/_dispatch
+          shellcheck -x install.sh bin/crewkit tools/*.sh tests/run.sh tests/stub-gh evals/*.sh "${plugin_sh[@]}" "${libexec_sh[@]}" push-gate/push-gate.sh push-gate/record.sh push-gate/hooks/_dispatch
           shellcheck -s sh push-gate/shim.sh
           shellcheck -s bash tests/*.bash lib/settings.sh libexec/ck/*.sh
       - name: install.sh dry run changes nothing and exits 0

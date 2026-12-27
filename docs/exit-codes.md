@@ -51,6 +51,12 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 3 | `install.sh` | Paused: it needs a human. Either claude-memsync's bootstrap paused (do what it says, then re-run), or the memsync step paused before its bootstrap because no bootstrap flags were given after `--` (the other steps still ran; the note gives the command to finish). |
 | 1 | `tools/install-hooks.sh` | The clone sets its own `core.hooksPath`; no hook written. |
 | 64 | `tools/install-hooks.sh` | Usage: any argument but `--only commit-msg`; no hook written. |
+| 1 | `tools/install-live.sh` | A step failed. The live script was not replaced. |
+| 65 | `tools/install-live.sh` | Refused: a hash, a file or a folder is not what it should be. The live script was not replaced. |
+| 74 | `tools/install-live.sh` | The live script was replaced, or may have been, and something failed after that (its last line could not be written, for one). Look at the live script before you go on; the message, if it could be written, says where the old one is. |
+| 75 | `tools/install-live.sh` | Another install holds the lock on the live script's folder, or made an archive file of the same name in this second. |
+| 78 | `tools/install-live.sh` | `INSTALL_LIVE_ARCHIVE` is not set or names no folder, `INSTALL_LIVE_LOCK_WAIT` is no number, or `flock` or a sha256 command is missing. |
+| 128+N | `tools/install-live.sh` | Stopped by signal N. HUP, INT and TERM leave the old script. After another one, such as KILL, the live script is either the whole old file or the whole new one: compare its sha256. |
 
 ## Push gate
 
@@ -65,6 +71,10 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 1 | `--doctor`, `gate-check` | At least one check is FAIL. |
 | 2 | `--doctor`, `gate-check` | Their own error (settings unreadable, the root can't be listed, not a repository). |
 | 78 | `install` | An owner step comes first (the denylist, or the verified gitleaks); nothing changed. |
+| 1 | `record` | No record written, or a part is recorded but could not be joined to the others; the line says which. The reasons: not a work tree, no commit, a file not committed, the command failed or was stopped, the run changed the clone, a bad report, or the record could not be written. |
+| 1 | `record-status` | No full record for HEAD's tree (or no commit). |
+| 1 | `record-check` | The record is asked and not there or is of another command than the rule names, the rules file or the settings can't be read, or the commit isn't here. |
+| 64 | `record`, `record-status`, `record-check` | Usage. |
 | 1 | `doctor-watch` | A FAIL (`--doctor` exited 1 with FAIL lines); a failed notify keeps this code. |
 | 2 | `doctor-watch` | The doctor's own error: any `--doctor` exit but 0, or 1 with FAIL lines (2, a crash's 127, a signal's 137 or 143). Never read as ok. |
 | 78 | `schedule` | The gate isn't installed yet (`install --global-hooks --yes`, or `install --repo-hooks-only --yes`, first). |
@@ -78,6 +88,17 @@ Shared by `lane-land` (crew-lanes) and `land-batch` (crew-orchestrator).
 | 0 | Every check passed; the evidence is on stdout. |
 | 1 | A review or a mutation log failed a check; `FAIL:` lines on stderr say which. |
 | 2 | Usage (a bad SHA, a missing argument, options that don't go together, `--mutants-only` not first), or a bash older than 4. |
+
+## Local run
+
+`tools/local-run.py` ([testing.md](testing.md#one-local-run-in-parts)).
+
+| Code | Meaning |
+|---|---|
+| 0 | The part passed (or `--plan` or `--list` printed). |
+| 1 | No pass; the last line says why: the steps that failed, nothing to run, only skipped tests, or a repository that changed during the run. Also a bad table of seconds. |
+| 64 | Usage: a bad option, a bad `K/N`, or `--part` and `CREWKIT_RECORD_PART` that differ. |
+| 129, 130, 143 | Stopped by HUP, INT or TERM, after the running step and its children were stopped. |
 
 ## crewkit
 
