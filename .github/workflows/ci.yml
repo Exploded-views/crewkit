@@ -168,7 +168,7 @@ jobs:
         # Every tests/mutants/*.json, listed here; tools/lint-skills.py fails on one missing.
         # The one exception is a spec tagged "local_gate_only" (too slow for this job's time limit)
         # and held in tests/mutants/local-gate.txt; the lint fails a tagged spec listed here.
-        # GitHub allows at most 256 entries in a matrix. This list has 250: count again when you add one.
+        # GitHub allows at most 256 entries in a matrix. This list has 253: count again when you add one.
         spec:
           - check-watcher-settings.json
           - checks.json
@@ -231,6 +231,7 @@ jobs:
           - crewkit-owner-send.json@2of2
           - owner-api.json
           - owner-api-brief.json
+          - owner-api-url.json
           - crewkit-pointer.json
           - crewkit-staterow.json
           - crewkit-staterow-verb.json
@@ -332,10 +333,11 @@ jobs:
           - local-run.json
           - mutate-check-workflows-lock.json
           - mutate-sh-lock.json
-          - mutate.json@1of4
-          - mutate.json@2of4
-          - mutate.json@3of4
-          - mutate.json@4of4
+          - mutate.json@1of5
+          - mutate.json@2of5
+          - mutate.json@3of5
+          - mutate.json@4of5
+          - mutate.json@5of5
           - signal-scope.json
           - safe-kill.json
           - lint-kill.json
@@ -412,6 +414,7 @@ jobs:
           - status-brief.json@2of3
           - status-brief.json@3of3
           - status-brief-api.json
+          - status-brief-token.json
           - statusline-bridge.json
           - stub-jq-loud.json
           - stub-jq-loud-gh.json

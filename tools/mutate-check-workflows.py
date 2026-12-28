@@ -4,7 +4,8 @@ unit tests to fail. Exit 0 = all killed, 1 = a mutant survived or didn't apply, 
 held, or the suites cannot be confined. Every suite run is confined by tools/signal_scope.py (Linux
 Landlock's signal scope): the suite can signal only itself and what it starts. Where that cannot be
 set (macOS, an older kernel) the run is refused before anything is copied, and there is no way to
-run unconfined."""
+run unconfined. Every suite run gets a new empty TMPDIR of its own, removed right after it; a folder
+that can't be removed is named, and the result stays."""
 import os
 import pathlib
 import shutil
@@ -15,6 +16,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import mutate  # noqa: E402  (its removal of a suite run's temp folder)
 import signal_scope  # noqa: E402
 SRC = (ROOT / "tools" / "check-workflows.py").read_text()
 MUTANTS = [
@@ -83,7 +85,8 @@ def suite(tree):
     # same-size mutants written in one second could otherwise share one. It may be written, so that a
     # suite that starts Python many times compiles each module once, not at every start.
     cache = tempfile.mkdtemp(prefix="mutate-pyc-")
-    env = dict(os.environ, PYTHONPYCACHEPREFIX=cache)
+    own = tempfile.mkdtemp(prefix="mut-")  # this run's TMPDIR: what the suite leaves there goes with it
+    env = dict(os.environ, PYTHONPYCACHEPREFIX=cache, TMPDIR=own)
     env.pop("PYTHONDONTWRITEBYTECODE", None)
     try:
         try:
@@ -94,6 +97,8 @@ def suite(tree):
             raise LaunchError(str(e)) from e
     finally:
         shutil.rmtree(cache, ignore_errors=True)
+        if not mutate.remove_tree(own):
+            print(mutate.stays_line([own]))
 
 
 def build_tree(tree=None):
