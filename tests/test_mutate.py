@@ -1,4 +1,5 @@
 """Tests for tools/mutate.py, the generic mutation runner."""
+import errno
 import fcntl
 import contextlib
 import importlib.util
@@ -6,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import signal
 import subprocess
@@ -214,76 +216,136 @@ sys.exit(subprocess.run([sys.executable, "-I", "child.py"]).returncode)
         self.assertRegex(r.stdout, r"(?m)^  SURVIVED {5}accepted value$")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
-    def test_every_suite_run_gets_bytecode_writing_off_and_its_own_cache_prefix(self):
-        # The suite records the two bytecode settings it sees, one line per run, in a file outside
-        # the tree. The baseline and each mutant must all run with writing off and a cache prefix
-        # of their own: the settings are what keep a suite that imports the target through a link
-        # in another directory from reading another run's cached bytecode.
+    CACHE_SUITE = """import json
+import os
+import pathlib
+import subprocess
+import sys
+
+record = pathlib.Path(sys.argv[1])
+earlier = [json.loads(l)["prefix"] for l in record.read_text().splitlines()] if record.exists() else []
+prefix = os.environ.get("PYTHONPYCACHEPREFIX")
+seen = {"prefix": prefix, "flag": os.environ.get("PYTHONDONTWRITEBYTECODE"),
+        # not the whole folder: this program has compiled its own imports into it by now
+        "start": len(list(pathlib.Path(prefix).rglob("m.*.pyc"))) if prefix else None,
+        "in_tree": bool(prefix) and pathlib.Path(prefix).resolve().is_relative_to(pathlib.Path.cwd().resolve()),
+        "earlier_left": [p for p in earlier if p and os.path.exists(p)]}
+# a program that the suite starts, as a bats suite starts the tool under test
+subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'lib'); import m"], check=True)
+seen["compiled"] = len(list(pathlib.Path(prefix).rglob("m.*.pyc"))) if prefix else None
+with record.open("a") as fh:
+    fh.write(json.dumps(seen) + "\\n")
+"""
+
+    def test_no_compiled_file_goes_from_one_suite_run_into_the_next(self):
+        # Each run (the baseline and every mutant) gets a cache folder of its own: outside the tree,
+        # with nothing of the target in it when the run starts, gone before the next one starts.
+        # Nothing compiled in one run can then stand in for a mutant of another. The folder may be
+        # written: a suite that starts many Python programs compiles each module once a run, not
+        # again at every start.
         d = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, True)
         tree = d / "tree"
         tree.mkdir()
-        record = d / "record.txt"
+        record = d / "record.txt"  # outside the tree
         (tree / "lib").mkdir()
         (tree / "lib" / "m.py").write_text("def f():\n    return 1\n")
-        (tree / "suite.py").write_text(
-            "import os\n"
-            f"with open({str(record)!r}, 'a') as fh:\n"
-            "    fh.write(repr(os.environ.get('PYTHONDONTWRITEBYTECODE')) + '\\t'\n"
-            "             + repr(os.environ.get('PYTHONPYCACHEPREFIX')) + '\\n')\n")
+        (tree / "suite.py").write_text(self.CACHE_SUITE)
         subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
         subprocess.run(["git", "add", "."], cwd=tree, check=True)
         spec = tree / "m.json"
         spec.write_text(json.dumps({
-            "target": "lib/m.py", "suite": [sys.executable, "suite.py"],
+            "target": "lib/m.py", "suite": [sys.executable, "suite.py", str(record)],
             "mutants": [{"name": "first value", "old": "return 1", "new": "return 20"},
                         {"name": "second value", "old": "return 1", "new": "return 30"}]}))
-        # A caller's own bytecode settings must not leak in and stand for the runner's.
-        clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
-        with mock.patch.dict(os.environ, clean, clear=True):
+        # The caller's own settings must not reach the suite: writing off, and a folder shared by all runs.
+        shared = d / "callers-cache"
+        shared.mkdir()
+        with mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": str(shared)}):
             r = self.run_tool(tree, spec)
-        self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
-        lines = record.read_text().splitlines()
-        self.assertEqual(len(lines), 3, lines)  # the baseline and two mutants
-        seen = [line.split("\t") for line in lines]
-        for flag, prefix in seen:
-            self.assertEqual(flag, repr("1"), lines)
-            self.assertNotIn(prefix, (repr(None), repr("")), lines)
-        self.assertEqual(len({prefix for _, prefix in seen}), 3, lines)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)  # the suite accepts both mutants
+        self.assertEqual(r.stdout.count("SURVIVED"), 2, r.stdout + r.stderr)
+        runs = [json.loads(line) for line in record.read_text().splitlines()]
+        self.assertEqual(len(runs), 3, runs)  # the baseline and two mutants
+        for run in runs:
+            self.assertIsNone(run["flag"], runs)
+            self.assertTrue(run["prefix"], runs)
+            self.assertNotEqual(run["prefix"], str(shared), runs)
+            self.assertFalse(run["in_tree"], runs)
+            self.assertEqual(run["start"], 0, runs)
+            self.assertEqual(run["compiled"], 1, runs)
+            self.assertEqual(run["earlier_left"], [], runs)
+        self.assertEqual(len({run["prefix"] for run in runs}), 3, runs)
+        self.assertFalse(os.path.exists(runs[-1]["prefix"]), "the last run's cache folder is left behind")
 
-    def test_the_check_workflows_runner_gives_each_suite_run_fresh_uncached_bytecode(self):
+    def test_the_check_workflows_runner_gives_each_suite_run_a_new_empty_cache_folder(self):
         # tools/mutate-check-workflows.py has a fixed target, mutants and suite, and its tree is its
         # own temp copy, so a same-size reuse cannot be arranged from outside. What can be checked
-        # without running the real suites is the environment each suite process gets: bytecode
-        # writing off, and a cache prefix that is set and is not shared with the previous run.
+        # without running the real suites is what each suite process gets: a cache folder of its own
+        # that is empty, may be written, and is gone before the next run.
         path = SCRIPT.parent / "mutate-check-workflows.py"
         loaded = importlib.util.spec_from_file_location("mutate_check_workflows_under_test", path)
         runner = importlib.util.module_from_spec(loaded)
         loaded.loader.exec_module(runner)
         import heavy_lock
-        calls = []
+        seen = []
 
         def fake_run(argv, **kw):
-            calls.append(kw)
+            env = kw.get("env")
+            self.assertIsNotNone(env, "the suite runs with the caller's environment unchanged")
+            prefix = env.get("PYTHONPYCACHEPREFIX")
+            self.assertTrue(prefix)
+            # not assertNotIn: on a failure it would print the whole environment into the log
+            self.assertFalse("PYTHONDONTWRITEBYTECODE" in env, "the caller's PYTHONDONTWRITEBYTECODE reaches the suite")
+            self.assertEqual(os.listdir(prefix), [], "the cache folder isn't empty when the run starts")
+            self.assertEqual([p for p in seen if os.path.exists(p)], [], "an earlier run's cache folder is still there")
+            pathlib.Path(prefix, "compiled.pyc").write_bytes(b"from this run")
+            seen.append(prefix)
             # the unmutated baseline passes, every mutant "fails the suite" (is killed)
-            return mock.Mock(returncode=0 if len(calls) == 1 else 1)
+            return mock.Mock(returncode=0 if len(seen) == 1 else 1)
+
+        with tempfile.TemporaryDirectory() as shared, \
+                mock.patch.object(heavy_lock, "proof", return_value=True), \
+                mock.patch.object(runner.subprocess, "run", side_effect=fake_run), \
+                mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONPYCACHEPREFIX": shared}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            runner.main()
+            self.assertNotIn(shared, seen)
+        self.assertGreaterEqual(len(seen), 3)
+        self.assertEqual(len(set(seen)), len(seen), "a cache folder is reused between suite runs")
+        self.assertFalse(os.path.exists(seen[-1]), "the last run's cache folder is left behind")
+
+    def test_the_check_workflows_runner_gives_each_suite_run_its_own_temp_folder_and_removes_it(self):
+        path = SCRIPT.parent / "mutate-check-workflows.py"
+        loaded = importlib.util.spec_from_file_location("mutate_check_workflows_temp_folders", path)
+        runner = importlib.util.module_from_spec(loaded)
+        loaded.loader.exec_module(runner)
+        import heavy_lock
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(MutateTempFolders.drop, base)
+        seen = []
+
+        def fake_run(argv, **kw):
+            # The suite: it leaves a folder with a file in its temp folder, and takes the rights from it.
+            own = kw["env"].get("TMPDIR") or str(base)
+            seen.append((own, sorted(os.listdir(own)), [t for t, _, _ in seen if os.path.lexists(t)]))
+            shut = pathlib.Path(tempfile.mkdtemp(dir=own))
+            (shut / "file").write_text("x")
+            shut.chmod(0)
+            return mock.Mock(returncode=0 if len(seen) == 1 else 1)
 
         with mock.patch.object(heavy_lock, "proof", return_value=True), \
                 mock.patch.object(runner.subprocess, "run", side_effect=fake_run), \
-                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(tempfile, "tempdir", str(base)), \
+                mock.patch.dict(os.environ, {"TMPDIR": str(base)}), \
                 contextlib.redirect_stdout(io.StringIO()):
-            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
-            os.environ.pop("PYTHONPYCACHEPREFIX", None)
-            runner.main()
-        self.assertGreaterEqual(len(calls), 3)
-        prefixes = []
-        for kw in calls:
-            env = kw.get("env")
-            self.assertIsNotNone(env, "the suite runs with the caller's environment unchanged")
-            self.assertEqual(env.get("PYTHONDONTWRITEBYTECODE"), "1")
-            self.assertTrue(env.get("PYTHONPYCACHEPREFIX"))
-            prefixes.append(env["PYTHONPYCACHEPREFIX"])
-        self.assertEqual(len(set(prefixes)), len(prefixes), "a cache prefix is reused between suite runs")
+            self.assertEqual(runner.main(), 0)
+        self.assertGreaterEqual(len(seen), 3)
+        self.assertEqual(os.listdir(base), [])
+        self.assertEqual(len({own for own, _, _ in seen}), len(seen), "a temp folder is reused between suite runs")
+        for own, held, earlier in seen:
+            self.assertTrue(own.startswith(str(base) + os.sep), own)
+            self.assertEqual((held, earlier), ([], []), "something of an earlier run was still there")
 
     # Containment: a suite started by mutate.py cannot signal anything outside itself.
     def scope_repo(self):
@@ -1504,11 +1566,41 @@ exit $a
         self.assertEqual(out.getvalue().splitlines()[-1], "  timing: baseline 5.0 s; 2 mutants in 5.0 s, "
                                                           "2.5 s a mutant (max 3.0 s); cut short by signal 15")
 
+    def test_a_signal_while_a_runs_cache_folder_is_removed_ends_the_check_and_leaves_nothing(self):
+        real, own, left = mutate.remove_tree, [], []
+
+        def remove_tree(path):
+            path = pathlib.Path(path)
+            if path.name.startswith("tmp"):  # a suite run's own cache folder
+                own.append(path)
+                if len(own) == 2:  # the first mutant's
+                    raise SystemExit(143)
+            elif not path.name.isdigit():  # not a suite run's TMPDIR
+                left.append(path)
+            return real(path)
+
+        with mock.patch("mutate.remove_tree", side_effect=remove_tree):
+            code, out, d = self.timed_cut(self.three(), [0.0, 5.0, 5.0, 7.0, 7.0, 9.0, 9.0, 11.0], [self.OK] + [self.KILL] * 3)
+        self.assertEqual(code, 143)
+        self.assertNotIn("killed", out)
+        self.assertEqual(out.splitlines()[-1], "  timing: baseline 5.0 s; no mutants run; cut short by signal 15")
+        self.assertIn(own[1].parent, left)  # the check's own folder, with that run's folder in it
+        self.assertEqual(len(left), 2, left)  # the tree and that folder
+        self.assertEqual([p for p in own + left if p.exists()], [])
+
     def test_a_signal_after_the_timing_line_prints_nothing_more(self):
         d, spec = self.repo(self.three()[:1])
         out = io.StringIO()
+        real, stopped = mutate.remove_tree, []
+
+        def stopped_at_the_copy(path):
+            if os.path.basename(path).startswith("crewkit-mutate-") and not stopped:
+                stopped.append(path)
+                raise SystemExit(143)
+            return real(path)
+
         with mock.patch("mutate.time.monotonic", side_effect=[0.0, 5.0, 5.0, 7.0]), \
-                mock.patch("mutate.shutil.rmtree", side_effect=SystemExit(143)), \
+                mock.patch("mutate.remove_tree", side_effect=stopped_at_the_copy), \
                 mock.patch("mutate.run_suite", side_effect=[self.OK, self.KILL]), contextlib.redirect_stdout(out):
             with self.assertRaises(SystemExit):
                 mutate.run_spec(d, spec, "45")
@@ -1649,6 +1741,434 @@ exit $a
         self.assertIn("--first", r.stdout)
         self.assertIn("timing:", r.stdout)
         self.assertIn("[--slice K/N] [--first K] SPEC.json... | --baseline SPEC.json...", r.stdout)
+
+
+# Run at the start of each suite run: argv is RECORD, a file outside the tree and outside the runner's
+# temp folder. It notes the temp folder it was given, as found, then makes a folder with a file in it
+# there and leaves it, as many test files do.
+PROBE = """import json, os, stat, sys, tempfile
+record = sys.argv[1]
+before = []
+if os.path.exists(record):
+    with open(record) as fh:
+        before = [json.loads(line) for line in fh]
+tmp = os.environ['TMPDIR']
+seen = {'tmp': tmp, 'prefix': os.environ.get('PYTHONPYCACHEPREFIX'),
+        'held': sorted(os.listdir(tmp)), 'mode': stat.S_IMODE(os.stat(tmp).st_mode),
+        'left': [p for r in before for p in (r['made'], r['tmp'], r['prefix']) if os.path.lexists(p)]}
+made = seen['made'] = tempfile.mkdtemp()
+with open(os.path.join(made, 'file'), 'w') as fh:
+    fh.write('x')
+"""
+PROBE_END = """with open(record, 'a') as fh:
+    fh.write(json.dumps(seen) + '\\n')
+"""
+
+# Run mutate.py where one folder name cannot be removed, as on a file system that refuses: argv is
+# SCRIPT ARGS... (shutil is imported first: it looks at os.rmdir when it is loaded.)
+REFUSE_RMDIR = """
+import errno, os, runpy, shutil, sys, tempfile
+real = os.rmdir
+def rmdir(path, *a, **k):
+    if os.path.basename(os.fsdecode(path)) == "stuck-folder":
+        raise OSError(errno.EBUSY, "made busy by the test", path)
+    return real(path, *a, **k)
+os.rmdir = rmdir
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+NOTICED = {"name": "bound removed", "old": "[[ $1 -gt 10 ]] || return 1", "new": "true"}
+UNNOTICED = {"name": "harmless", "old": "echo ok", "new": "echo fine"}
+
+
+class MutateTempFolders(unittest.TestCase):
+    """Each suite run gets a temp folder of its own, and nothing a suite leaves there stays."""
+
+    # Mutate's helpers, without running Mutate's tests a second time.
+    repo = Mutate.repo
+    env = Mutate.env
+    run_held = Mutate.run_held
+    HANG = Mutate.HANG
+    hanging_repo = Mutate.hanging_repo
+    reap = Mutate.reap
+    start_tool = Mutate.start_tool
+    wait_for = Mutate.wait_for
+    alive = Mutate.alive
+
+    @staticmethod
+    def drop(path):
+        """Remove a test's own folder, whatever rights a suite or the test took from folders in it."""
+        for folder, names, _ in os.walk(path):
+            for name in names:
+                sub = os.path.join(folder, name)
+                if not os.path.islink(sub):
+                    os.chmod(sub, 0o700)
+        shutil.rmtree(path, ignore_errors=True)
+
+    def probe(self, body=""):
+        """(base, tmp, record, line): a folder of the test, the runner's empty temp folder in it, the
+        record of the suite runs, and the suite line that runs PROBE with BODY."""
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(self.drop, base)
+        tmp = base / "tmp"
+        tmp.mkdir()
+        script, record = base / "probe.py", base / "record.jsonl"
+        script.write_text(PROBE + body + PROBE_END)
+        line = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} {shlex.quote(str(record))} || exit 9\n"
+        return base, tmp, record, line
+
+    def piling_repo(self, line, mutants=(NOTICED, UNNOTICED), tail=SUITE, **spec_extra):
+        d, spec = self.repo(list(mutants), suite=line + tail, **spec_extra)
+        self.addCleanup(self.drop, d)
+        return d, spec
+
+    def run_piled(self, d, spec, tmp, *python):
+        """mutate.py with TMP as its temp folder, under run_held's time limit."""
+        return self.run_held(d, [sys.executable, *python, str(SCRIPT), str(spec)], TMPDIR=str(tmp))
+
+    def runs(self, record, count, r=None):
+        said = "" if r is None else r.stdout + r.stderr
+        seen = [json.loads(line) for line in record.read_text().splitlines()]
+        self.assertEqual(len(seen), count, said)
+        return seen
+
+    def test_the_folders_a_suite_leaves_do_not_pile_up_in_the_runners_temp_folder(self):
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line)
+        self.assertEqual(os.listdir(tmp), [])
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("killed       bound removed", r.stdout)
+        self.assertIn("SURVIVED     harmless", r.stdout)
+        seen = self.runs(record, 3, r)  # the baseline and two mutants
+        self.assertEqual(len({s["made"] for s in seen}), 3, seen)
+        for s in seen:
+            self.assertEqual(os.path.dirname(s["made"]), s["tmp"], seen)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_each_suite_run_gets_a_new_empty_private_temp_folder_and_the_one_before_is_gone(self):
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        seen = self.runs(record, 3, r)
+        for number, s in enumerate(seen):
+            with self.subTest(run=number):
+                self.assertEqual(s["held"], [], "the temp folder was not empty at the start of the run")
+                self.assertEqual(s["mode"], 0o700)
+                self.assertTrue(s["tmp"].startswith(str(tmp) + os.sep), s["tmp"])
+                self.assertEqual(s["left"], [], "something of an earlier run was still there")
+        self.assertEqual(len({s["tmp"] for s in seen}), 3, seen)
+
+    def test_nothing_stays_when_the_unmutated_suite_fails(self):
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line, tail="exit 1\n")
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("the unmutated suite fails", r.stdout)
+        self.runs(record, 1, r)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_nothing_stays_of_a_mutant_that_timed_out_and_it_is_gone_before_the_next_run(self):
+        base, tmp, record, line = self.probe()
+        pidfile = base / "pid"
+        hangs = {"name": "hangs", "old": "echo ok;", "new": self.HANG.format(pidfile=pidfile)}
+        d, spec = self.piling_repo(line, mutants=(hangs, NOTICED), mutant_timeout=5)
+        try:
+            r = self.run_piled(d, spec, tmp)
+        finally:
+            left = self.reap(pidfile)
+        self.assertFalse(left, "the hung suite was left running")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("TIMEOUT      hangs (5 s)", r.stdout)
+        self.assertIn("killed       bound removed", r.stdout)
+        seen = self.runs(record, 3, r)
+        self.assertEqual(seen[2]["left"], [], "something of an earlier run was still there")
+        self.assertEqual(os.listdir(tmp), [])
+
+    # Folders without rights, one inside another, and a read-only one, each holding a file.
+    SHUT = """outer = os.path.join(made, 'shut')
+inner = os.path.join(outer, 'shut-too')
+read_only = os.path.join(made, 'read-only')
+os.makedirs(inner)
+os.mkdir(read_only)
+for folder in (outer, inner, read_only):
+    with open(os.path.join(folder, 'file'), 'w') as fh:
+        fh.write('x')
+os.chmod(inner, 0)
+os.chmod(outer, 0)
+os.chmod(read_only, 0o500)
+"""
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode: the test would prove nothing")
+    def test_folders_a_suite_left_without_rights_are_removed_too(self):
+        _, tmp, record, line = self.probe(self.SHUT)
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("SURVIVED     harmless", r.stdout)
+        self.runs(record, 3, r)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_link_a_suite_left_is_removed_and_never_followed(self):
+        base, tmp, record, line = self.probe()
+        kept, lone = base / "kept", base / "lone"
+        kept.mkdir()
+        (kept / "inner").write_text("inner")
+        lone.write_text("lone")
+        # Modes a removal that gave "the rights back" through a link would change.
+        os.chmod(kept / "inner", 0o400)
+        os.chmod(kept, 0o500)
+        os.chmod(lone, 0o400)
+        body = ("read_only = os.path.join(made, 'read-only')\n"
+                "os.mkdir(read_only)\n"
+                "for folder in (tmp, made, read_only):\n"
+                "    name = os.path.join(folder, os.path.basename(made))\n"  # new in every run
+                f"    os.symlink({str(kept)!r}, name + '-to-folder')\n"
+                f"    os.symlink({str(lone)!r}, name + '-to-file')\n"
+                "os.chmod(read_only, 0o500)\n")
+        (base / "probe.py").write_text(PROBE + body + PROBE_END)  # the same suite line, with the links
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.runs(record, 3, r)
+        self.assertEqual(sorted(os.listdir(kept)), ["inner"])
+        self.assertEqual((kept / "inner").read_text(), "inner")
+        self.assertEqual(lone.read_text(), "lone")
+        for path, mode in ((kept, 0o500), (kept / "inner", 0o400), (lone, 0o400)):
+            self.assertEqual(os.stat(path).st_mode & 0o7777, mode, str(path))
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_signal_during_a_hung_mutant_leaves_nothing_in_the_runners_temp_folder(self):
+        _, tmp, record, line = self.probe()
+        d, spec, pidfile = self.hanging_repo(suite=line + SUITE, mutant_timeout=60)
+        self.addCleanup(self.drop, d)
+        self.addCleanup(self.drop, pidfile.parent)
+        p = self.start_tool(d, spec, tmp)
+        try:
+            self.wait_for(pidfile)
+            p.send_signal(signal.SIGTERM)
+            p.wait(timeout=15)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        self.assertFalse(self.alive(pidfile), "the hung suite outlived mutate.py")
+        self.assertEqual(p.returncode, 128 + signal.SIGTERM)
+        self.runs(record, 2)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_the_temp_folder_a_suite_sees_is_at_most_20_characters_longer_than_the_runners(self):
+        # Some suites make Unix sockets, whose path may have only about 100 characters.
+        _, tmp, record, line = self.probe()
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        for s in self.runs(record, 3, r):
+            self.assertLessEqual(len(s["tmp"]) - len(str(tmp)), 20, s["tmp"])
+
+    def test_a_folder_that_cannot_be_removed_is_named_and_changes_no_result(self):
+        base, tmp, record, line = self.probe("os.mkdir(os.path.join(made, 'stuck-folder'))\n")
+        d, spec = self.piling_repo(line)
+        control = base / "control"
+        control.mkdir()
+        plain = self.run_piled(d, spec, control)
+        refused = self.run_piled(d, spec, tmp, "-c", REFUSE_RMDIR)
+        self.runs(record, 6, refused)
+        left = os.listdir(tmp)
+        self.assertNotEqual(left, [], "the refusal took no effect")
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertEqual(refused.returncode, plain.returncode, refused.stdout + refused.stderr)
+
+        def results(out):
+            return [x for x in out.splitlines() if not x.startswith("  timing:") and str(base) not in x]
+
+        self.assertEqual(results(refused.stdout), results(plain.stdout))
+        lines = refused.stdout.splitlines()
+        named = [x for x in lines if str(tmp) in x]
+        self.assertEqual(len(named), 1, refused.stdout + refused.stderr)
+        self.assertEqual(lines[-1], named[0], "the line comes at the end of the spec")
+        self.assertEqual(len(left), 1, left)
+        self.assertIn(os.path.join(str(tmp), left[0]), named[0])
+
+    def stubbed(self, mutants):
+        """(d, spec, tmp) for a run_spec in this process: TMP is to be the runner's temp folder."""
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(self.drop, base)
+        tmp = base / "tmp"
+        tmp.mkdir()
+        d, spec = self.repo(list(mutants))
+        self.addCleanup(self.drop, d)
+        return d, spec, tmp
+
+    def run_stubbed(self, d, spec, tmp, run_suite, out):
+        """run_spec with RUN_SUITE in place of mutate.run_suite, printing to OUT."""
+        with mock.patch.object(tempfile, "tempdir", str(tmp)), \
+                mock.patch.object(mutate, "run_suite", run_suite), contextlib.redirect_stdout(out):
+            return mutate.run_spec(d, spec, "45")
+
+    def test_the_temp_folder_is_as_long_in_every_run_as_in_the_first(self):
+        # A socket path that just fits in the unmutated run must fit in every later one, or the
+        # mutant counts as killed for the length alone. 101 runs: past the 10th and the 100th.
+        d, spec, tmp = self.stubbed([{**NOTICED, "name": f"n{i}", "new": f"true; : {i}"} for i in range(100)])
+        given = []
+
+        def run_suite(cmd, cwd, env, timeout=None):
+            given.append(env["TMPDIR"])
+            return 0, "", False
+
+        out = io.StringIO()
+        self.run_stubbed(d, spec, tmp, run_suite, out)
+        self.assertEqual(len(given), 101, out.getvalue())
+        self.assertEqual(len(set(given)), 101, "a temp folder was given to two runs")
+        self.assertEqual(sorted({len(path) for path in given}), [len(given[0])])
+        self.assertLessEqual(len(given[0]) - len(str(tmp)), 20, given[0])
+
+    def swap_trees(self):
+        """(tree, outside): TREE/a/sub/file to be removed, and OUTSIDE/sub/file which must be left."""
+        base = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(self.drop, base)
+        tree, outside = base / "tree", base / "outside"
+        for folder in (tree / "a" / "sub", outside / "sub"):
+            folder.mkdir(parents=True)
+            (folder / "file").write_text("x")
+        return tree, outside
+
+    def remove_with_a_swap(self, tree, outside, name):
+        """remove_tree(TREE) while another program moves TREE/a aside and puts a link to OUTSIDE in
+        its place, at the first call of the os module on something called NAME: after that call when
+        it only looks (stat, lstat), before it when it does anything else. Returns whether it did."""
+        swapped = []
+
+        def watch(real, looks):
+            def call(*args, **kwargs):
+                path = args[0] if args else kwargs.get("path", ".")
+                hit = (not swapped and not isinstance(path, int)
+                       and os.path.basename(os.fsdecode(path)) == name)
+
+                def swap():
+                    swapped.append(True)
+                    # Aside within TREE: a folder without rights cannot be moved to another parent.
+                    os.rename(tree / "a", tree / "moved")
+                    os.symlink(outside, tree / "a")
+
+                if hit and not looks:
+                    swap()
+                result = real(*args, **kwargs)
+                if hit and looks:
+                    swap()
+                return result
+            return call
+
+        calls = ("stat", "lstat", "open", "chmod", "scandir", "listdir", "unlink", "rmdir")
+        with mock.patch.multiple(os, **{c: watch(getattr(os, c), c in ("stat", "lstat")) for c in calls}):
+            mutate.remove_tree(tree)
+        return bool(swapped)
+
+    def modes(self, *paths):
+        return [os.lstat(path).st_mode & 0o7777 for path in paths]
+
+    def test_a_folder_swapped_for_a_link_during_the_removal_deletes_nothing_behind_the_link(self):
+        tree, outside = self.swap_trees()
+        kept = (outside, outside / "sub", outside / "sub" / "file")
+        before = self.modes(*kept)
+        # At the first touch of `sub`: `a` has been looked at and listed, its entry is next.
+        self.assertTrue(self.remove_with_a_swap(tree, outside, "sub"), "the swap never took place")
+        self.assertTrue((outside / "sub" / "file").exists(), "a file outside the tree was deleted")
+        self.assertEqual((outside / "sub" / "file").read_text(), "x")
+        self.assertEqual(self.modes(*kept), before)
+
+    def test_a_folder_swapped_for_a_link_gets_no_rights_given_through_the_link(self):
+        tree, outside = self.swap_trees()
+        os.chmod(tree / "a", 0)
+        os.chmod(outside, 0o500)
+        # At the first touch of `a`: looked at as a folder without rights, the rights come next.
+        self.assertTrue(self.remove_with_a_swap(tree, outside, "a"), "the swap never took place")
+        self.assertEqual(self.modes(outside), [0o500], "the folder outside the tree changed its mode")
+        self.assertEqual((outside / "sub" / "file").read_text(), "x")
+
+    def test_a_signal_in_the_last_removal_still_names_everything_that_stays(self):
+        d, spec, tmp = self.stubbed([NOTICED])
+        real = os.rmdir
+        signalled = []
+
+        def rmdir(path, *args, **kwargs):
+            # Neither the copy of the tree nor the spec's one folder can be removed, and the signal
+            # arrives at the first try on the latter, after the copy was found to stay.
+            name = os.path.basename(os.fsdecode(path))
+            if name.startswith("mut-") and not signalled:
+                signalled.append(True)
+                raise SystemExit(143)
+            if name.startswith(("mut-", "crewkit-mutate-")):
+                raise OSError(errno.EBUSY, "made busy by the test", path)
+            return real(path, *args, **kwargs)
+
+        def run_suite(cmd, cwd, env, timeout=None):
+            return 0, "", False
+
+        out = io.StringIO()
+        with mock.patch.object(os, "rmdir", rmdir), self.assertRaises(SystemExit) as cm:
+            self.run_stubbed(d, spec, tmp, run_suite, out)
+        self.assertEqual(cm.exception.code, 143)
+        self.assertTrue(signalled, "the signal never arrived")
+        left = sorted(os.listdir(tmp))
+        self.assertEqual(len(left), 2, left)  # the copy of the tree and the spec's folder
+        named = [line for line in out.getvalue().splitlines() if str(tmp) in line]
+        self.assertEqual(len(named), 1, out.getvalue())
+        for name in left:
+            self.assertIn(os.path.join(str(tmp), name), named[0])
+
+    @unittest.skipIf(os.geteuid() == 0, "root makes a folder in one without write rights: nothing would fail")
+    def test_a_run_whose_folders_cannot_be_made_ends_the_run_as_a_failed_launch(self):
+        # The unmutated run takes the write right from the folder above its own temp folder.
+        _, tmp, record, line = self.probe("if not before:\n    os.chmod(os.path.dirname(tmp), 0o500)\n")
+        d, spec = self.piling_repo(line)
+        r = self.run_piled(d, spec, tmp)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("mutate.py: the suite could not be started, the run is stopped: ", r.stderr)
+        self.assertNotIn("killed", r.stdout)
+        self.assertNotIn("SURVIVED", r.stdout)
+        self.runs(record, 1, r)
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_signal_in_the_middle_of_the_last_cleanup_still_removes_everything(self):
+        _, tmp, _, line = self.probe()
+        d, spec = self.piling_repo(line)
+        real, stopped = mutate._delete_tree, []
+
+        def stopped_once(top):
+            if os.path.basename(top).startswith("crewkit-mutate-") and not stopped:
+                stopped.append(top)
+                raise SystemExit(143)
+            real(top)
+
+        with mock.patch.object(tempfile, "tempdir", str(tmp)), \
+                mock.patch("mutate._delete_tree", side_effect=stopped_once), \
+                mock.patch("mutate.run_suite", side_effect=[Mutate.OK, Mutate.KILL, Mutate.KILL]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as end:
+                mutate.run_spec(d, spec, "45")
+        self.assertEqual(end.exception.code, 143)
+        self.assertEqual(len(stopped), 1, "the signal never came")
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_removal_tries_a_second_time_and_then_gives_up(self):
+        _, tmp, _, _ = self.probe()
+        real, tops = mutate._delete_tree, []
+
+        def fails_first(top):
+            tops.append(top)
+            if len(tops) == 2:
+                real(top)
+
+        with mock.patch("mutate._delete_tree", side_effect=fails_first):
+            self.assertTrue(mutate.remove_tree(str(tmp)))
+        self.assertFalse(tmp.exists())
+        tmp.mkdir()
+        with mock.patch("mutate._delete_tree") as never_removes:
+            self.assertFalse(mutate.remove_tree(str(tmp)))
+        self.assertEqual(never_removes.call_count, 2)
 
 
 if __name__ == "__main__":

@@ -4,13 +4,33 @@
   "mutants": [
     {
       "name": "the base copy is replaced by the checkout's copy",
-      "old": "python3 -I \"$RUNNER_TEMP/ci-scope.py\"; then",
-      "new": "python3 -I tools/ci-scope.py; then"
+      "old": "python3 -I \"$RUNNER_TEMP/ci-scope.py\" || rc=$?",
+      "new": "python3 -I tools/ci-scope.py || rc=$?"
     },
     {
       "name": "the base copy runs without -I",
-      "old": "python3 -I \"$RUNNER_TEMP/ci-scope.py\"; then",
-      "new": "python3 \"$RUNNER_TEMP/ci-scope.py\"; then"
+      "old": "python3 -I \"$RUNNER_TEMP/ci-scope.py\" || rc=$?",
+      "new": "python3 \"$RUNNER_TEMP/ci-scope.py\" || rc=$?"
+    },
+    {
+      "name": "the base copy runs with no time limit",
+      "old": "timeout -k 5 \"$limit\" python3",
+      "new": "python3"
+    },
+    {
+      "name": "a base copy that ignores TERM is never killed",
+      "old": "timeout -k 5 \"$limit\"",
+      "new": "timeout \"$limit\""
+    },
+    {
+      "name": "the default time limit is longer than the job's",
+      "old": "limit=\"${CI_SCOPE_TIMEOUT:-60}\"",
+      "new": "limit=\"${CI_SCOPE_TIMEOUT:-600}\""
+    },
+    {
+      "name": "running past the time limit is reported as a plain failure",
+      "old": "[ \"$rc\" = 124 ] || [ \"$rc\" = 137 ]",
+      "new": "false"
     },
     {
       "name": "a base copy that fails fails the step instead of falling back",
@@ -19,8 +39,8 @@
     },
     {
       "name": "the exit code of the base copy is not checked",
-      "old": "            if ! GITHUB_OUTPUT=\"$scope_out\" python3 -I \"$RUNNER_TEMP/ci-scope.py\"; then",
-      "new": "            GITHUB_OUTPUT=\"$scope_out\" python3 -I \"$RUNNER_TEMP/ci-scope.py\" || true\n            if false; then"
+      "old": "            elif [ \"$rc\" != 0 ]; then",
+      "new": "            elif false; then"
     },
     {
       "name": "the output of the base copy is not validated",

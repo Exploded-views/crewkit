@@ -1,0 +1,245 @@
+{
+  "target": "tools/install-live.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/install-live.bats"
+  ],
+  "mutants": [
+    {
+      "name": "the rename becomes a write into the live file",
+      "old": "mv -f -- \"$tmp\" \"$live\" ||",
+      "new": "{ cat -- \"$tmp\" > \"$live\" && rm -f -- \"$tmp\"; } ||"
+    },
+    {
+      "name": "the temp file is made in the archive folder",
+      "old": "mktemp \"$dir.$name.install-live.XXXXXX\"",
+      "new": "mktemp \"$arch/.$name.install-live.XXXXXX\""
+    },
+    {
+      "name": "usage: a fourth argument allowed",
+      "old": "[ $# -eq 3 ] || die 64",
+      "new": "[ $# -ge 3 ] || die 64"
+    },
+    {
+      "name": "SHA256: the pattern is not anchored at the end",
+      "old": "^[0-9a-f]{64}$ ]]",
+      "new": "^[0-9a-f]{64} ]]"
+    },
+    {
+      "name": "archive: unset falls back to the home folder",
+      "old": "arch=${INSTALL_LIVE_ARCHIVE:-}",
+      "new": "arch=${INSTALL_LIVE_ARCHIVE:-$HOME}"
+    },
+    {
+      "name": "archive: a relative folder allowed",
+      "old": "case $arch in /*) ;; *) die 78",
+      "new": "case $arch in *) ;; /) die 78"
+    },
+    {
+      "name": "archive: a missing folder is made",
+      "old": "[ -d \"$arch\" ] || die 78",
+      "new": "mkdir -p \"$arch\" || die 78"
+    },
+    {
+      "name": "lock wait: not checked",
+      "old": "[[ $wait =~ ^[0-9]{1,6}$ ]] || die 78",
+      "new": "[[ $wait =~ . ]] || die 78"
+    },
+    {
+      "name": "a symlink allowed",
+      "old": "  [ ! -L \"$2\" ] || die 65 \"$1 is a symlink: $2\"\n",
+      "new": ""
+    },
+    {
+      "name": "a path that is no regular file allowed",
+      "old": "  [ -f \"$2\" ] || die 65 \"$1 is not a regular file: $2\"\n",
+      "new": ""
+    },
+    {
+      "name": "the live path not looked at first",
+      "old": "plain_file \"the live path\" \"$live\"\ndir=",
+      "new": "dir="
+    },
+    {
+      "name": "the same file on both sides allowed",
+      "old": "[ ! \"$rev\" -ef \"$live\" ] ||",
+      "new": "[ \"$rev\" != \"$live\" ] ||"
+    },
+    {
+      "name": "the reviewed copy's hash not checked first",
+      "old": "[ \"$(sha \"$rev\")\" = \"$want\" ] || die 65",
+      "new": "[ -r \"$rev\" ] || die 65"
+    },
+    {
+      "name": "no lock",
+      "old": "flock -x -w \"$wait\" 9 ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a busy lock is a failed step, not 75",
+      "old": "die 75 \"another install",
+      "new": "die 1 \"another install"
+    },
+    {
+      "name": "the temp file is left behind",
+      "old": "[ -z \"$tmp\" ] || rm -f -- \"$tmp\"; ",
+      "new": ""
+    },
+    {
+      "name": "TERM exits 0",
+      "old": "trap 'exit 143' TERM",
+      "new": "trap 'exit 0' TERM"
+    },
+    {
+      "name": "the archive stamp in local time",
+      "old": "$(date -u +",
+      "new": "$(date +"
+    },
+    {
+      "name": "an archive file that is there is written over",
+      "old": "ln -- \"$part\" \"$kept\"",
+      "new": "ln -f -- \"$part\" \"$kept\""
+    },
+    {
+      "name": "the archived copy not checked",
+      "old": "[ \"$(sha \"$part\")\" = \"$old\" ] || die 65",
+      "new": "[ -f \"$part\" ] || die 65"
+    },
+    {
+      "name": "the mode not set",
+      "old": "chmod \"$mode\" \"$tmp\" || die 1",
+      "new": "[ -n \"$mode\" ] || die 1"
+    },
+    {
+      "name": "the temp file's hash not checked",
+      "old": "[ \"$(sha \"$tmp\")\" = \"$want\" ] || die 65",
+      "new": "[ -s \"$tmp\" ] || die 65"
+    },
+    {
+      "name": "no second look for a symlink before the rename",
+      "old": "plain_file \"the live path\" \"$live\"\n[ \"$(sha",
+      "new": "[ \"$(sha"
+    },
+    {
+      "name": "a live file changed meanwhile is replaced",
+      "old": "[ \"$(sha \"$live\")\" = \"$old\" ] || die 65",
+      "new": "[ -f \"$live\" ] || die 65"
+    },
+    {
+      "name": "a signal cuts the rename's report short",
+      "old": "trap '' HUP INT TERM\n",
+      "new": ""
+    },
+    {
+      "name": "the bytes after the rename not checked",
+      "old": "[ \"$now\" = \"$want\" ] || die 74",
+      "new": "[ -n \"$now\" ] || die 74"
+    },
+    {
+      "name": "a relative LIVE stays without ./",
+      "old": "*) live=./$live ;;",
+      "new": "*) ;;"
+    },
+    {
+      "name": "a relative REVIEWED stays without ./",
+      "old": "*) rev=./$rev ;;",
+      "new": "*) ;;"
+    },
+    {
+      "name": "the lock is tried once, without waiting",
+      "old": "flock -x -w \"$wait\" 9 ||",
+      "new": "flock -x -n 9 ||"
+    },
+    {
+      "name": "every failure of flock is a busy lock",
+      "old": "[ \"$rc\" != 1 ] || die 75",
+      "new": "[ \"$rc\" = 0 ] || die 75"
+    },
+    {
+      "name": "a cut-off archive file is left behind",
+      "old": "; [ -z \"$part\" ] || rm -f -- \"$part\"",
+      "new": ""
+    },
+    {
+      "name": "HUP exits 0",
+      "old": "trap 'exit 129' HUP",
+      "new": "trap 'exit 0' HUP"
+    },
+    {
+      "name": "INT exits 0",
+      "old": "trap 'exit 130' INT",
+      "new": "trap 'exit 0' INT"
+    },
+    {
+      "name": "an archive file that is there is a failed step, not 75",
+      "old": "die 75 \"an archive file",
+      "new": "die 1 \"an archive file"
+    },
+    {
+      "name": "a closed pipe ends it without a word",
+      "old": "trap '' PIPE ",
+      "new": ": "
+    },
+    {
+      "name": "a symlink after the rename allowed",
+      "old": "[ ! -L \"$live\" ] && [ -f \"$live\" ]; then\n  now",
+      "new": "[ -f \"$live\" ]; then\n  now"
+    },
+    {
+      "name": "a failed rename always called the old file",
+      "old": "[ \"$rc\" = 0 ] || [ \"$now\" != \"$old\" ] || die 1",
+      "new": "[ \"$rc\" = 0 ] || die 1"
+    },
+    {
+      "name": "a failed rename called a replacement",
+      "old": "[ \"$rc\" = 0 ] || [ \"$now\" != \"$old\" ] || die 1 \"the rename over $live failed; the old file is still there\"\n",
+      "new": ""
+    },
+    {
+      "name": "a rename that reports a failure is a success",
+      "old": "[ \"$rc\" = 0 ] || die 74 \"$live was replaced, though the rename reported a failure; the old file is in $kept\"\n",
+      "new": ""
+    },
+    {
+      "name": "a last line that can't be written is a success",
+      "old": "die 74 \"$live was replaced, but the line",
+      "new": ": \"$live was replaced, but the line"
+    },
+    {
+      "name": "flock not looked for",
+      "old": "command -v flock > /dev/null 2>&1 || die 78",
+      "new": "command -v bash > /dev/null 2>&1 || die 78"
+    },
+    {
+      "name": "the copy gets its full name before it is checked",
+      "old": "cp -p -- \"$live\" \"$part\" ||",
+      "new": "kept=$kept; ln -- \"$part\" \"$kept\"; cp -p -- \"$live\" \"$part\" ||"
+    },
+    {
+      "name": "a folder of the archive file's name is written into",
+      "old": "if [ -d \"$kept\" ] || ! ln",
+      "new": "if ! ln"
+    },
+    {
+      "name": "a last line that can't be written is an ordinary failure",
+      "old": "die 74 \"$live was replaced, but the line",
+      "new": "die 1 \"$live was replaced, but the line"
+    },
+    {
+      "name": "wrong bytes after the rename are an ordinary failure",
+      "old": "die 74 \"$live does not hold",
+      "new": "die 1 \"$live does not hold"
+    },
+    {
+      "name": "a LIVE that can't be read after the rename is an ordinary failure",
+      "old": "die 74 \"cannot read $live after",
+      "new": "die 1 \"cannot read $live after"
+    },
+    {
+      "name": "a refusal that can't be written loses its code",
+      "old": ">&2 || true; exit",
+      "new": ">&2; exit"
+    }
+  ]
+}

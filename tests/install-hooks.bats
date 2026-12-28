@@ -147,10 +147,20 @@ md_commit() { # md_commit FILE...: stage the files (Markdown or not) and commit 
 @test "staged Markdown and no npx: the commit is refused, saying what to install" {
   cd "$T"; run tools/install-hooks.sh; [ "$status" -eq 0 ]
   rm "$BATS_TEST_TMPDIR/bin/npx"
-  # Drop every PATH directory that has an npx (git, sh and the rest stay).
-  local d keep=()
+  # For every PATH directory that has an npx, use one with links to all the rest of it: git and sh may lie beside npx.
+  local d n=0 keep=()
   IFS=: read -ra dirs <<<"$PATH"
-  for d in "${dirs[@]}"; do [[ -x $d/npx ]] || keep+=("$d"); done
+  for d in "${dirs[@]}"; do
+    if [[ -x $d/npx ]]; then
+      [[ -r $d ]] || continue   # can't be listed, so not linked: left out
+      n=$((n + 1))
+      mkdir "$BATS_TEST_TMPDIR/no-npx-$n"
+      ln -s "$d"/* "$BATS_TEST_TMPDIR/no-npx-$n/"
+      d="$BATS_TEST_TMPDIR/no-npx-$n"
+      rm "$d/npx"
+    fi
+    keep+=("$d")
+  done
   PATH=$(IFS=:; echo "${keep[*]}")
   [ -z "$(command -v npx)" ]
   head=$(git -C "$T" rev-parse HEAD)

@@ -1,0 +1,35 @@
+The herdr step names a herdr installed elsewhere (issue 35): the failing run, before any change to install.sh.
+
+Command: bats -f 'herdr elsewhere' tests/install.bats   (<tmp> stands for the test's own temporary folder)
+
+1..6
+not ok 1 herdr elsewhere: a dry run names a Homebrew copy with the version from its link, and changes nothing
+# missing line:   another herdr found: <tmp>/homebrew/bin/herdr (version 0.9.1, read from its Homebrew link; not run)
+not ok 2 herdr elsewhere: --yes installs beside a Homebrew copy, names it and leaves it alone
+# missing line:   another herdr found: <tmp>/homebrew/bin/herdr (version 0.9.1, read from its Homebrew link; not run)
+not ok 3 herdr elsewhere: a plain file later on PATH is named without a version, and the command herdr runs ours
+# missing line:   another herdr found: <tmp>/other/herdr (version not read, it was not run; `<tmp>/other/herdr --version` prints it)
+ok 4 herdr elsewhere: ours on PATH, and a link to it from another directory, are not another copy
+not ok 5 herdr elsewhere: a second --yes run, with the pinned release installed already, still names the other copy
+# missing line:   another herdr found: <tmp>/homebrew/bin/herdr (version 0.9.1, read from its Homebrew link; not run)
+not ok 6 herdr elsewhere: a directory listed twice on PATH names its copy once
+# missing line:   another herdr found: <tmp>/homebrew/bin/herdr (version 0.9.1, read from its Homebrew link; not run)
+
+Test 4 passes without the change: it only says that the new lines are absent.
+
+Added after the first code, and failing against it:
+not ok 5 herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named
+The code took any copy that is the same file as ~/.local/bin/herdr for ours, also when ours is only a link to it.
+
+After review, the wording and the conditions of the advice, quoting, and one file under two folder names.
+Against the code of the first version, 10 of the 11 "herdr elsewhere" tests fail (all but the one that says
+the new lines are absent).
+
+After the second look: the Homebrew removal was still offered when ~/.local/bin/herdr only linked to that copy.
+not ok 5 herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named
+
+After the third: the removal was offered with a broken, wrapping or directory ~/.local/bin/herdr, and the server note
+spoke of "this install" on a run that installs nothing.
+not ok 3 herdr elsewhere: a plain file later on PATH is named without a version, and the command herdr runs ours
+not ok 6 herdr elsewhere: a second --yes run, with the pinned release installed already, still names the other copy
+not ok 9 herdr elsewhere: no removal is offered unless ~/.local/bin/herdr is the installed pinned build

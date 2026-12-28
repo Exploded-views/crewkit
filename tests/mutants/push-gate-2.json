@@ -53,7 +53,7 @@
     },
     {
       "name": "doctor-watch: state never saved",
-      "old": "    mkdir -p \"${f%/*}\" && printf '%s\\n%s\\n%s\\n' \"$state\" \"$ex\" \"$vd\" > \"$f.new\" && mv \"$f.new\" \"$f\"",
+      "old": "    mkdir -p \"${f%/*}\" && printf '%s\\n%s\\n%s\\n%s\\n' \"$state\" \"$ex\" \"$vd\" \"$rr\" > \"$f.new\" && mv \"$f.new\" \"$f\"",
       "new": "    :"
     },
     {

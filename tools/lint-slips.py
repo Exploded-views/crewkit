@@ -49,9 +49,13 @@ label counts as the field's name. List items and fences inside a blockquote are 
 bullet with a bold label nested in a field ends the field. A stray backtick earlier on a line can
 hide the labels after it. `__Mechanism:__` is not a label. A `#` heading right under a list item ends
 the field but does not close the item. A date in an HTML tag or in another form (03/02/2026, 2 March)
-is not seen as a date, so such a bullet under a heading entry is part of it. The count cannot see one
-old entry fixed while a new one is added with an old date or none. A look-again date moved by an edit
-is only visible in the log's own history.
+is not seen as a date, so such a bullet under a heading entry is part of it. A path such as
+2026/03/03.md at the start of a wrapped line is taken for a date and reported. An inverted or a
+full-width question mark before a name is skipped as punctuation. The count cannot see one old entry
+fixed while a new one is added with an old date or none. An N above the real count is a finding, but
+one that passes as soon as more old entries fill it, new ones or ones a later version of this lint
+begins to catch: lower it at once. A look-again date moved by an edit is only visible in the log's
+own history.
 
 Exit 0 clean; 1 findings on stdout (line, date, reason; never the entry's text); 2 cannot judge
 (usage, a bad --today, LOG or FILE missing, unreadable or malformed, no entries), on stderr.

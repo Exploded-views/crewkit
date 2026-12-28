@@ -294,7 +294,7 @@ EOF
 
 # sandbox [URL]: a fresh repo W cloned from bare R, with one commit; pushes go to R.
 sandbox() {
-  SB="$BATS_TEST_TMPDIR/sb$RANDOM"
+  SB=$(mktemp -d "$BATS_TEST_TMPDIR/sbXXXXXX")
   R="$SB/origin.git" W="$SB/work"
   git init -q --bare -b main "$R"
   git clone -q "$R" "$W" 2>/dev/null
@@ -312,6 +312,16 @@ gate() { run bash -c 'printf "%s\n" "$1" | "$2" hook origin "$3"' _ "$1" "$GATE"
 line_new() { echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $Z"; }
 line_upd() { echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $1"; }
 installed() { run "$GATE" install --global-hooks --yes; [ "$status" -eq 0 ]; }
+
+# --- this file's own sandbox -------------------------------------------------------------------
+
+@test "sandbox: two in one test get folders of their own, even when RANDOM repeats" {
+  local first
+  RANDOM=1; sandbox; first=$W
+  RANDOM=1; sandbox
+  [ "$W" != "$first" ]
+  [ -d "$first/.git" ]; [ -d "$W/.git" ]
+}
 
 # --- the hook: scope ---------------------------------------------------------------------------
 
@@ -800,6 +810,24 @@ expr_push() {
   git rm -q z.txt; git commit -qm "remove it"
   gate "$(line_new)"
   [ "$status" -eq 1 ]
+}
+
+# A name without a line of its own: the gate reads it in git's own header of the merge.
+@test "a merge that adds an empty file named as a token blocks" {
+  sandbox; git checkout -q -b side; commit s.txt side; git checkout -q main; commit m.txt main
+  git merge -q --no-commit side >/dev/null; : > "$TOKEN_FAKE"; git add -A; git commit -qm merge
+  gate "$(line_new)"
+  [ "$status" -eq 1 ]
+  [[ $output == *"gitleaks: a secret"* ]]
+}
+
+@test "a merge that adds a submodule named as a token blocks" {
+  sandbox; git checkout -q -b side; commit s.txt side; git checkout -q main; commit m.txt main
+  git merge -q --no-commit side >/dev/null
+  git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),$TOKEN_FAKE"; git commit -qm merge
+  gate "$(line_new)"
+  [ "$status" -eq 1 ]
+  [[ $output == *"gitleaks: a secret"* ]]
 }
 
 # big_file FILE OFFSET: a text file of x lines with no blank line, the fake token starting
@@ -1330,6 +1358,21 @@ print("z" + b58(bytes([0xed, 0x01]) + seed), "z" + b58(bytes([0x80, 0x26]) + see
   [ "$status" -eq 1 ]
   sandbox; git config i18n.logOutputEncoding CP037; commit b.txt fine "mention $TERM_FAKE"; gate "$(line_new)"
   [ "$status" -eq 1 ]
+}
+
+# EBCDIC garbles so much that the encoding-header step refuses by itself. An encoding that leaves ASCII alone
+# garbles only the term, and nothing else in the gate notices.
+@test "a non-ASCII term in a commit message blocks when the repository's log output encoding is Latin-1" {
+  sandbox; printf '%s\n' "$TERM_FAKE" 'kundé' > "$HOME/.config/crewkit/denylist.txt"
+  git config i18n.logOutputEncoding ISO-8859-1; commit b.txt fine "for kundé only"; gate "$(line_new)"
+  [ "$status" -eq 1 ]
+  grep -q '^push-gate: denylist: commit ' <<<"$output"
+  none -q 'kund' <<<"$output"
+}
+
+@test "a clean commit passes when the repository's log output encoding is EBCDIC" {
+  sandbox; git config i18n.logOutputEncoding CP037; commit b.txt fine "a clean message"; gate "$(line_new)"
+  [ "$status" -eq 0 ]
 }
 
 @test "a non-ASCII term in a path blocks (core.quotePath can't escape it)" {
@@ -3147,12 +3190,12 @@ vec_repo() { vec_files "$@"; vec_commit; }
   run "$GATE" doctor-watch
   [ "$status" -eq 0 ]
   [ ! -e "$NOTES" ]
-  [ "$(wc -l < "$st")" -eq 3 ]
+  [ "$(wc -l < "$st")" -eq 4 ]
   head -2 "$st" > "$st.new"; mv "$st.new" "$st"   # a state file from before the vendored line
   run "$GATE" doctor-watch
   [ "$status" -eq 0 ]
   [ ! -e "$NOTES" ]
-  [ "$(wc -l < "$st")" -eq 3 ]
+  [ "$(wc -l < "$st")" -eq 4 ]
   printf 'vec/b/ %s %s\n' "$p" "$u" >> "$HOME/.config/crewkit/push-gate-vendored"
   run "$GATE" doctor-watch
   [ "$status" -eq 0 ]
