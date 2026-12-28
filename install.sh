@@ -355,7 +355,7 @@ still_running() {
 # command itself is killed, not what it started. (Called in an `if`, so set -e is off in here.)
 installed_output() {
   local pid polls=0 limit=50 nap=0.1 rc=0
-  # Before the start, for on_exit: a signal can come right after it. It stays set: descriptor 9 does.
+  # For on_exit, and set before the start: a signal can come right after it.
   asked=1
   "$@" </dev/null >"$tmp/installed-version" 2>/dev/null 9>&- &
   pid=$!
@@ -367,6 +367,7 @@ installed_output() {
   done
   if still_running "$pid"; then kill -KILL "$pid" || true; fi
   wait "$pid" || rc=$?
+  asked=0
   return "$rc"
 }
 
