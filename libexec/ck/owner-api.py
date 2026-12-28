@@ -3,7 +3,10 @@
 
     python3 -I libexec/ck/owner-api.py URL TOKEN_FILE WALLED
 
-URL is the API's base (http:// or https://, no query); TOKEN_FILE holds the bearer token (the token is
+URL is the API's base: exactly http:// or https:// (lowercase), then a host with an optional :port (1-65535)
+and an optional path; a host that is a name of letters, digits, . _ - or an IPv6
+address in brackets; no user info, query, fragment or %, only printable ASCII, and
+http:// only to 127.0.0.1, [::1] or localhost; TOKEN_FILE holds the bearer token (the token is
 never an argument); WALLED is a comma-separated list of codenames (may be empty) whose blocked count is
 unknown. It does GET /api/v1/meta, then GET /api/v1/home (docs/clients.md of crewkit-app):
 the bearer token only (no cookie, no If-None-Match), redirects never followed, proxies ignored, one 5 s
@@ -20,6 +23,7 @@ the needs-owner pages (schema crewkit.owner.needs/v1, followed by cursor, at mos
 string with a control byte (C0 or DEL) anywhere in a body. The command line above is unchanged.
 """
 import http.client
+import ipaddress
 import json
 import re
 import signal
@@ -33,6 +37,11 @@ SOURCE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,63}")
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
 URL_CHARS = re.compile(r"[\x21-\x7e]+")
+# host plus an optional :port of 1 to 5 digits; the host is a bracketed form (read_base then needs an IPv6
+# address inside the brackets) or a name of letters, digits, ".", "_" and "-"
+AUTHORITY = re.compile(r"(\[[^\]/]+\]|[A-Za-z0-9._-]*)(?::([0-9]{1,5}))?")
+# plain http is for these hosts only; https may go to any host
+LOOPBACK_HOSTS = ("127.0.0.1", "[::1]", "localhost")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 PAGE_LIMIT = 50
 PAGE_BOUND = 3
@@ -112,7 +121,7 @@ def fetch(base, route, token):
     conn_class = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
     signal.alarm(DEADLINE)
     try:
-        conn = conn_class(host, port, timeout=DEADLINE)
+        conn = conn_class(host, port or (443 if scheme == "https" else 80), timeout=DEADLINE)
         try:
             conn.request("GET", prefix + route, headers={
                 "Authorization": "Bearer " + token,
@@ -259,10 +268,37 @@ def read_token(path):
 def read_base(url):
     if not URL_CHARS.fullmatch(url):
         refuse()
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    scheme, sep, rest = url.partition("://")
+    if not sep or scheme not in ("http", "https"):
         refuse()
-    return parts.scheme, parts.hostname, parts.port, parts.path.rstrip("/")
+    if "?" in url:
+        refuse()
+    if "#" in url:
+        refuse()
+    auth, slash, path = rest.partition("/")
+    if "@" in auth:
+        refuse()
+    m = AUTHORITY.fullmatch(auth)
+    if not m:
+        refuse()
+    host = m.group(1).lower()
+    if not host:
+        refuse()
+    if "%" in host:
+        refuse()
+    port = int(m.group(2)) if m.group(2) else None
+    if port is not None and not 1 <= port <= 65535:
+        refuse()
+    if host.startswith("["):
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            refuse()
+    if scheme == "http" and host not in LOOPBACK_HOSTS:
+        refuse()
+    if host.startswith("["):
+        host = host[1:-1]
+    return scheme, host, port, (slash + path).rstrip("/")
 
 
 def summary(base, token, walled):
