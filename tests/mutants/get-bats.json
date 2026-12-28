@@ -1,0 +1,60 @@
+{
+  "target": "tools/get-bats.sh",
+  "suite": [
+    "bash",
+    "-c",
+    "git init -q . && python3 -m unittest tests.test_get_bats"
+  ],
+  "mutants": [
+    {
+      "name": "one try only",
+      "old": "tries=3",
+      "new": "tries=1"
+    },
+    {
+      "name": "a fourth try",
+      "old": "tries=3",
+      "new": "tries=4"
+    },
+    {
+      "name": "no connect timeout",
+      "old": " --connect-timeout 20",
+      "new": ""
+    },
+    {
+      "name": "no limit on a try's whole time",
+      "old": " --max-time 120",
+      "new": ""
+    },
+    {
+      "name": "the last failed try goes on to the checksum",
+      "old": "|| exit \"$rc\"",
+      "new": "|| break"
+    },
+    {
+      "name": "no wait between tries",
+      "old": "sleep \"$((try * 5))\"",
+      "new": "sleep 0"
+    },
+    {
+      "name": "the checksum is not checked",
+      "old": "| sha256sum -c --quiet - >&2",
+      "new": ">&2"
+    },
+    {
+      "name": "the temporary directory is left behind",
+      "old": "; trap 'rm -rf \"$tmp\"' EXIT",
+      "new": ""
+    },
+    {
+      "name": "curl's exit code is lost",
+      "old": "|| exit \"$rc\"",
+      "new": "|| exit 1"
+    },
+    {
+      "name": "the retry message goes to stdout",
+      "old": "(curl exit $rc)\" >&2",
+      "new": "(curl exit $rc)\""
+    }
+  ]
+}

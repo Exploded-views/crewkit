@@ -31,10 +31,11 @@ installed rtk that is older, newer, slow or hanging, since a dry run with nothin
 reaches the downgrade check. In `bash32` that shows bash 3.2, not macOS's own `sleep` and `ps`.
 
 `tests/run.sh` fetches the pinned bats-core release into `.cache/` the first time
-(`tools/get-bats.sh` checks its sha256 before unpacking). `tools/coverage.sh` needs Docker: it
-runs the bats suites under kcov, as your user, unprivileged, with no network and the repo
-mounted read-only, and covers `install.sh` and the plugins' bash scripts. `docs.bats` and
-`settings.bats` are left out, because kcov's trace hook breaks under `bash -u -c`.
+(`tools/get-bats.sh` tries a failed download up to 3 times and checks its sha256 before
+unpacking). `tools/coverage.sh` needs Docker: it runs the bats suites under kcov, as your
+user, unprivileged, with no network and the repo mounted read-only, and covers `install.sh` and
+the plugins' bash scripts. `docs.bats` and `settings.bats` are left out, because kcov's trace
+hook breaks under `bash -u -c`.
 
 `tests/run.sh` sets `umask 022` itself, and `tools/coverage.sh` sets it inside the kcov container
 (a container does not inherit the caller's umask), so a shell with umask 0002 runs the suite fine. Running bats directly (not through `tests/run.sh`) under 0002 makes the
