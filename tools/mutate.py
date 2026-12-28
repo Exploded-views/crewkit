@@ -52,7 +52,13 @@ a TIMEOUT: put a longer "mutant_timeout" in the spec for such a suite. The unmut
 bounded too, at 3600 s. The suite runs in its own process group; past the limit the group gets TERM, then KILL after 2 s, and the
 mutant is reported `TIMEOUT`. A hung mutant is not a killed one: the suite may hang for a reason
 unrelated to the mutated line (load, a stuck tool), so a timeout is counted apart from the kills
-and fails the run like a survivor, to be looked at and either fixed or given a longer limit. (The
+and fails the run like a survivor, to be looked at and either fixed or given a longer limit. The
+line gives both figures: `TIMEOUT      <name> (limit L s, baseline B s)`, B the unmutated suite's
+wall time in this run. When B is more than half of L, the first TIMEOUT of a spec is followed by a
+`too loaded to judge` line: the suite was close to the limit before any mutant, so the TIMEOUT says
+little about the mutated line. It still fails the run. The default L is 3 x B or more, up to the
+3600 s ceiling, so this comes up with a "mutant_timeout" in the spec, or a baseline over 1800 s;
+load that starts after the baseline doesn't show in B. (The
 bats watchdog above still ends a test that hangs inside bats; that failure is a kill, so a mutant
 that only makes a test slower than the watchdog under load is counted killed and can hide a
 survivor: rerun a kill that looks too easy on an idle machine.)
@@ -686,7 +692,10 @@ def run_spec(root, spec_path, test_timeout, slice_=None, baseline_only=False, fi
                 if timed_out:
                     timeouts += 1
                     bad = 1
-                    say(f"  TIMEOUT      {m['name']} ({limit} s)")
+                    say(f"  TIMEOUT      {m['name']} (limit {limit} s, baseline {baseline_secs:.1f} s)")
+                    if timeouts == 1 and baseline_secs > limit / 2:
+                        say(f"  too loaded to judge: the unmutated suite alone took {baseline_secs:.1f} s, more than"
+                            f" half the {limit} s limit; a TIMEOUT still fails the run")
                     continue
                 killed = rc != 0
                 by = first_failing(output) if killed else None

@@ -536,6 +536,36 @@
       "name": "a refused group in sweep_group swallowed (killed by the refused group test)",
       "old": "    except (ProcessLookupError, PermissionError):\n        pass\n\n\n_HANDLED",
       "new": "    except (ProcessLookupError, PermissionError, ValueError):\n        pass\n\n\n_HANDLED"
+    },
+    {
+      "name": "a TIMEOUT line without its limit",
+      "old": "(limit {limit} s, baseline {baseline_secs:.1f} s)",
+      "new": "(baseline {baseline_secs:.1f} s)"
+    },
+    {
+      "name": "a TIMEOUT line without the baseline time",
+      "old": "(limit {limit} s, baseline {baseline_secs:.1f} s)",
+      "new": "(limit {limit} s)"
+    },
+    {
+      "name": "too loaded never said",
+      "old": "if timeouts == 1 and baseline_secs > limit / 2:",
+      "new": "if False:"
+    },
+    {
+      "name": "too loaded said at exactly half the limit",
+      "old": "and baseline_secs > limit / 2:",
+      "new": "and baseline_secs >= limit / 2:"
+    },
+    {
+      "name": "too loaded said only past the whole limit",
+      "old": "and baseline_secs > limit / 2:",
+      "new": "and baseline_secs > limit:"
+    },
+    {
+      "name": "too loaded said at every TIMEOUT",
+      "old": "if timeouts == 1 and baseline_secs",
+      "new": "if baseline_secs"
     }
   ]
 }

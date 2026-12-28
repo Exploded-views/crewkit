@@ -1,0 +1,14 @@
+# RED: a TIMEOUT line of tools/mutate.py showed only its limit, and nothing said when the unmutated suite was already
+# slow (public issue 5). The five new tests, the two updated ones in tests.test_mutate and tests.test_signal_scope,
+# before the change: 68 tests ran (the two new passing ones are pins: nothing is said at exactly half the limit, or
+# when nothing timed out).
+
+ERROR: test_a_baseline_over_half_the_limit_says_the_run_was_too_loaded_to_judge
+FAIL: test_a_timeout_line_shows_the_limit_and_the_baseline_time
+  '  TIMEOUT      m0 (limit 30 s, baseline 4.0 s)' not found; the line was '  TIMEOUT      m0 (30 s)'
+FAIL: test_too_loaded_is_said_once_however_many_mutants_time_out
+  0 != 1
+FAIL: test_a_mutant_that_outlasts_mutant_timeout_is_a_timeout_not_a_kill
+FAIL: test_a_suite_that_ignores_term_is_killed_after_two_seconds
+FAIL: test_mutate_py_run_through_the_launcher_times_out_a_hung_mutant_and_leaves_nothing
+FAILED (failures=5, errors=1)
