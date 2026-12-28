@@ -294,7 +294,7 @@ EOF
 
 # sandbox [URL]: a fresh repo W cloned from bare R, with one commit; pushes go to R.
 sandbox() {
-  SB="$BATS_TEST_TMPDIR/sb$RANDOM"
+  SB=$(mktemp -d "$BATS_TEST_TMPDIR/sbXXXXXX")
   R="$SB/origin.git" W="$SB/work"
   git init -q --bare -b main "$R"
   git clone -q "$R" "$W" 2>/dev/null
@@ -312,6 +312,16 @@ gate() { run bash -c 'printf "%s\n" "$1" | "$2" hook origin "$3"' _ "$1" "$GATE"
 line_new() { echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $Z"; }
 line_upd() { echo "refs/heads/main $(git rev-parse HEAD) refs/heads/main $1"; }
 installed() { run "$GATE" install --global-hooks --yes; [ "$status" -eq 0 ]; }
+
+# --- this file's own sandbox -------------------------------------------------------------------
+
+@test "sandbox: two in one test get folders of their own, even when RANDOM repeats" {
+  local first
+  RANDOM=1; sandbox; first=$W
+  RANDOM=1; sandbox
+  [ "$W" != "$first" ]
+  [ -d "$first/.git" ]; [ -d "$W/.git" ]
+}
 
 # --- the hook: scope ---------------------------------------------------------------------------
 

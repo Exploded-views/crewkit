@@ -57,11 +57,17 @@ jobs:
             full "git show $BASE:tools/ci-scope.py failed (the base commit has no such file)"
           else
             # The base copy writes to a temp file, not to $GITHUB_OUTPUT: a copy that fails (a syntax
-            # error, an import error, a crash) or writes nonsense must not fail this job, or the pull
-            # request that fixes it could never run. Its file is taken only after exit 0 and exactly
-            # one scope line (draft or full) and one install line (true or false).
+            # error, an import error, a crash), hangs or writes nonsense must not fail this job, or the
+            # pull request that fixes it could never run. It gets CI_SCOPE_TIMEOUT seconds (60), then
+            # TERM, then KILL 5 s later. Its file is taken only after exit 0 and exactly one scope line
+            # (draft or full) and one install line (true or false).
             scope_out="$RUNNER_TEMP/scope.out"
-            if ! GITHUB_OUTPUT="$scope_out" python3 -I "$RUNNER_TEMP/ci-scope.py"; then
+            limit="${CI_SCOPE_TIMEOUT:-60}"
+            rc=0
+            GITHUB_OUTPUT="$scope_out" timeout -k 5 "$limit" python3 -I "$RUNNER_TEMP/ci-scope.py" || rc=$?
+            if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+              full "the base commit's copy of the scope tool ran past its time limit of $limit s"
+            elif [ "$rc" != 0 ]; then
               full "the base commit's copy of the scope tool failed"
             elif [ "$(grep -c '' "$scope_out")" = 2 ] \
                 && [ "$(grep -Ecx 'scope=(draft|full)' "$scope_out")" = 1 ] \
