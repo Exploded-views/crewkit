@@ -84,17 +84,18 @@ closing_groups() {
 # that got past its options (started=1), prints the one closing line: "done" and "dry run" on
 # stdout, the rest on stderr. It never changes the exit code, so errexit and the ERR trap are off.
 on_exit() {
-  local rc=$? list='' where
+  local rc=$? list='' where job
   set +e
   trap - ERR
-  # A version command still running (a background job, which a signal to this script alone would
-  # not reach) is killed. A signal then finds stderr sent to /dev/null (guard_downgrade), so it is
-  # taken back from descriptor 9 for the closing line.
-  if [[ -n ${version_pid:-} ]]; then
-    if still_running "$version_pid"; then
-      disown "$version_pid" # no job notice after the closing line
-      kill -KILL "$version_pid" || true
-    fi
+  # A version command still running (our only background job, which a signal to this script alone
+  # would not reach) is killed. bash's own job list names it from the moment it starts; a variable
+  # would have its pid only a line later. A signal then finds stderr sent to /dev/null
+  # (guard_downgrade), so it is taken back from descriptor 9 for the closing line.
+  if ((${asked:-0})); then
+    for job in $(jobs -rp); do
+      disown "$job" # no job notice after the closing line
+      kill -KILL "$job" || true
+    done
     exec 2>&9
   fi
   [[ -z ${tmp:-} ]] || rm -rf "$tmp" || true
@@ -140,7 +141,7 @@ current=''
 started=0
 sig=''
 bootstrap_paused=0
-version_pid=''
+asked=0
 steps=()
 bootstrap_args=()
 paused=()
@@ -354,9 +355,10 @@ still_running() {
 # command itself is killed, not what it started. (Called in an `if`, so set -e is off in here.)
 installed_output() {
   local pid polls=0 limit=50 nap=0.1 rc=0
+  # For on_exit, and set before the start: a signal can come right after it.
+  asked=1
   "$@" </dev/null >"$tmp/installed-version" 2>/dev/null 9>&- &
   pid=$!
-  version_pid=$pid
   while still_running "$pid" && ((polls < limit)); do
     if sleep "$nap"; then polls=$((polls + 1))
     elif [[ $nap == 1 ]]; then break   # no sleep works at all: give up rather than spin
@@ -365,7 +367,7 @@ installed_output() {
   done
   if still_running "$pid"; then kill -KILL "$pid" || true; fi
   wait "$pid" || rc=$?
-  version_pid=''
+  asked=0
   return "$rc"
 }
 

@@ -246,8 +246,13 @@ fi'
   'downgrade: a build unknown under a tag with no pre-release@@$installed == "$base" && $pin == *-* ]]@@$installed == "$base" ]]@@downgrade, herdr: no build-number line for an older base, or without HERDR_VERSION'
   'downgrade: the directory check dropped@@[[ ! -d $bin ]] || die@@true || die@@downgrade: a directory, or a link to one, is refused for each of the five, with --allow-downgrade too'
   'downgrade: --allow-downgrade lets a directory through@@[[ ! -d $bin ]] || die@@[[ ! -d $bin ]] || ((allow_downgrade)) || die@@downgrade: a directory, or a link to one, is refused for each of the five, with --allow-downgrade too'
-  'downgrade: the version command not killed on exit@@kill -KILL "$version_pid" || true@@:@@downgrade: a TERM to the installer while it asks a version kills that command too'
-  'downgrade: the version command pid not recorded@@version_pid=$pid@@:@@downgrade: a TERM to the installer while it asks a version kills that command too'
+  'downgrade: the version command not killed on exit@@kill -KILL "$job" || true@@:@@downgrade: a TERM to the installer while it asks a version kills that command too'
+  'downgrade: on_exit not told that a version was asked@@asked=1@@:@@downgrade: a TERM to the installer while it asks a version kills that command too'
+  'downgrade: on_exit told only once the pid is read@@  asked=1
+  "$@" </dev/null >"$tmp/installed-version" 2>/dev/null 9>&- &
+  pid=$!@@  "$@" </dev/null >"$tmp/installed-version" 2>/dev/null 9>&- &
+  pid=$!
+  asked=1@@downgrade: a TERM between the start of a version command and the line that reads its pid kills it too'
   'downgrade: the sleep fallback dropped@@else nap=1 limit=5@@else polls=$((polls + 1))@@downgrade: where sleep takes no fractions, a tool that needs a while is still read'
   'downgrade: no limit where sleep takes no fractions@@nap=1 limit=5@@nap=1 limit=100000@@downgrade: where sleep takes no fractions, a hanging version command is still limited and killed'
 )

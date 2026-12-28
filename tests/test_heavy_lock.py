@@ -961,11 +961,11 @@ exec %(py)s "$@"
     def test_mutate_sh_reads_no_result_of_an_earlier_run(self):
         # The first mutant is killed; the second one's first set crashes without a word. A "not ok" left over from the
         # first would make that a kill.
-        r, runs = self.first_set(("not ok 1 downgrade: a", 1), ("", 1), install="allow_downgrade=0\nversion_pid=$pid\n")
+        r, runs = self.first_set(("not ok 1 downgrade: a", 1), ("", 1), install="allow_downgrade=0\nasked=1\n")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertRegex(r.stdout, rf"killed +{self.NAME}")
-        self.assertRegex(r.stderr, "'downgrade: the version command pid not recorded'.*proves nothing")
-        self.assertNotIn("pid not recorded", r.stdout)
+        self.assertRegex(r.stderr, "'downgrade: on_exit not told that a version was asked'.*proves nothing")
+        self.assertNotIn("not told that a version was asked", r.stdout)
         self.assertEqual(runs, [*self.UNMUTATED, *[*self.NAMED, "first:^downgrade:mutant"] * 2])
 
     @unittest.skipUnless(sys.platform == "linux", "Landlock signal scope is Linux only")

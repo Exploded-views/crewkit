@@ -2931,6 +2931,23 @@ exec sleep 20 3>&-"
   gone "$cmd" || { echo "the version command outlived the installer"; return 1; }
 }
 
+# The signal is sent by the installer's own bash, from a DEBUG trap that BASH_ENV sets, when the
+# version command has started and the next line, which reads its pid, has not run: no timing.
+@test "downgrade: a TERM between the start of a version command and the line that reads its pid kills it too" {
+  dg rtk
+  put_bin "$DG_BIN" "exec sleep 20 3>&-"
+  cat > "$BATS_TEST_TMPDIR/gap.env" <<'ENV'
+set -T
+trap 'if [[ $BASH_COMMAND == "pid=\$!" && ! -e $GAP_PID ]]; then echo "$!" > "$GAP_PID"; kill -TERM "$$"; fi' DEBUG
+ENV
+  BASH_ENV="$BATS_TEST_TMPDIR/gap.env" GAP_PID="$BATS_TEST_TMPDIR/gap.pid" \
+    run "$TREE/install.sh" --only rtk 3>&-
+  [ -s "$BATS_TEST_TMPDIR/gap.pid" ] || { echo "the signal was never sent: no line pid=\$!"; return 1; }
+  gone "$(cat "$BATS_TEST_TMPDIR/gap.pid")" || { echo "the version command outlived the installer"; return 1; }
+  [ "$status" -eq 143 ]
+  [ "${lines[${#lines[@]}-1]}" = "interrupted: the rtk step (SIGTERM), exit 143" ]
+}
+
 # no_fraction_sleep: a sleep on PATH that takes whole seconds only.
 no_fraction_sleep() {
   put_bin "$BATS_TEST_TMPDIR/stubs/sleep" "case \$1 in *.*) echo 'sleep: whole seconds only' >&2; exit 1 ;; esac
