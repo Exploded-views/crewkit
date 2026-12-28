@@ -1880,7 +1880,7 @@ class MutateTempFolders(unittest.TestCase):
             left = self.reap(pidfile)
         self.assertFalse(left, "the hung suite was left running")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("TIMEOUT      hangs (5 s)", r.stdout)
+        self.assertIn("TIMEOUT      hangs (limit 5 s, baseline ", r.stdout)
         self.assertIn("killed       bound removed", r.stdout)
         seen = self.runs(record, 3, r)
         self.assertEqual(seen[2]["left"], [], "something of an earlier run was still there")
