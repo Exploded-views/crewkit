@@ -509,8 +509,8 @@ default comes from the baseline, see its docstring). A run past the limit is
 `TIMEOUT      <name> (limit L s, baseline B s)`, B the unmutated suite's wall time: not a kill, and
 it fails the run. When B is more than half of L, one `too loaded to judge` line per spec follows
 the first TIMEOUT: rerun on a quieter machine, or give the spec a longer `mutant_timeout`. The
-default L is at least 3 x B, so the line comes up with a set `mutant_timeout` or a baseline over
-1800 s; load that starts after the baseline doesn't show in B.
+default L is 3 x B or more, up to the 3600 s ceiling, so the line comes up with a set
+`mutant_timeout` or a baseline over 1800 s; load that starts after the baseline doesn't show in B.
 Both `tools/mutate.py` and `tools/mutate-check-workflows.py` also run every suite with
 a new, empty `PYTHONPYCACHEPREFIX` directory outside the tree, removed when that run ends: cached
 bytecode is keyed by the source's mtime in whole seconds and its size, so two same-size mutants of

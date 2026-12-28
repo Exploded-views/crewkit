@@ -56,8 +56,8 @@ and fails the run like a survivor, to be looked at and either fixed or given a l
 line gives both figures: `TIMEOUT      <name> (limit L s, baseline B s)`, B the unmutated suite's
 wall time in this run. When B is more than half of L, the first TIMEOUT of a spec is followed by a
 `too loaded to judge` line: the suite was close to the limit before any mutant, so the TIMEOUT says
-little about the mutated line. It still fails the run. The default limit is at least 3 x B, so
-this comes up with a "mutant_timeout" in the spec, or a baseline over 1800 s (the 3600 s ceiling);
+little about the mutated line. It still fails the run. The default L is 3 x B or more, up to the
+3600 s ceiling, so this comes up with a "mutant_timeout" in the spec, or a baseline over 1800 s;
 load that starts after the baseline doesn't show in B. (The
 bats watchdog above still ends a test that hangs inside bats; that failure is a kill, so a mutant
 that only makes a test slower than the watchdog under load is counted killed and can hide a
