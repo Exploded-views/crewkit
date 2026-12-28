@@ -5,6 +5,7 @@
     "-m",
     "unittest",
     "-f",
+    "tests.test_repo_names",
     "tests.test_export"
   ],
   "mutants": [
@@ -80,8 +81,38 @@
     },
     {
       "name": "a file with NULs goes through the text transforms",
-      "old": "        if b\"\\x00\" not in raw:",
-      "new": "        if True:"
+      "old": "(every byte below 0x80).\n        if b\"\\x00\" not in raw:",
+      "new": "(every byte below 0x80).\n        if True:"
+    },
+    {
+      "name": "the denylist views keep the crew-host lines under --private-infra",
+      "old": "load_denylist(denylist_path(), (\"crew-host\",) if a.private_infra else ())",
+      "new": "load_denylist(denylist_path(), ())"
+    },
+    {
+      "name": "the denylist views read a file with NULs as UTF-8 text",
+      "old": "            text = None\n            if b\"\\x00\" not in raw:",
+      "new": "            text = None\n            if True:"
+    },
+    {
+      "name": "the denylist views count only the views after the raw one",
+      "old": "    for view in dict.fromkeys(views):\n        if not any(p.search(view) for p in patterns):\n            continue",
+      "new": "    for view in list(dict.fromkeys(views))[1:]:\n        if not any(p.search(view) for p in patterns):\n            continue"
+    },
+    {
+      "name": "the denylist views leave out the text as transform() leaves it",
+      "old": "    if closed_up:\n        closed = closed_up_view(text)\n        views += name_views(closed) + name_views(folded_view(closed))\n",
+      "new": ""
+    },
+    {
+      "name": "the denylist views fold only a line that a removed citation emptied",
+      "old": " + name_views(folded_view(closed))",
+      "new": ""
+    },
+    {
+      "name": "the closed-up view raises on an unbalanced drop marker",
+      "old": "    except ValueError:\n        pass  # an unbalanced marker: no region is dropped",
+      "new": "    except ZeroDivisionError:\n        pass  # an unbalanced marker: no region is dropped"
     },
     {
       "name": "a BOM without NULs is not read as UTF-16",
@@ -320,8 +351,8 @@
     },
     {
       "name": "the denylist is case-sensitive",
-      "old": "re.IGNORECASE | re.MULTILINE))",
-      "new": "re.MULTILINE))"
+      "old": "re.IGNORECASE | re.MULTILINE), tag))",
+      "new": "re.MULTILINE), tag))"
     },
     {
       "name": "a denylist match quotes the match",
@@ -957,6 +988,16 @@
       "name": "the cut-mark refusal quotes the file text",
       "old": "raise ValueError(f\"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently\")",
       "new": "raise ValueError(f\"{rel}: holds the export's internal cut mark (U+E000 U+E001); it would be removed silently: {text}\")"
+    },
+    {
+      "name": "repo-name lint: a non-public slug passes",
+      "old": "hit = text_problem(rel, text)",
+      "new": "hit = None"
+    },
+    {
+      "name": "repo-name lint: directory export-ignore not applied",
+      "old": " and not any(n[:i + 1] in ignored for i, c in enumerate(n) if c == \"/\")",
+      "new": ""
     }
   ]
 }

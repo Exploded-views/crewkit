@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# crewkit staterow check LINE
+# crewkit staterow check --file PATH
+# crewkit staterow waits PATH [--record]
+#
+# The write-time check of a crew state row, and the owner-waits report. A row is
+# `<key> <owner> <eta> <status> [title=".."] [link=..] [private=..] next=<text>`. `check LINE` prints
+# `ok` (exit 0) or one `refused <key>: <why> (<rule>)` line (exit 65); `check --file PATH` prints one
+# such line per refused row (the first row of a key only; a line that is not a row is `line-N`), then
+# `checked N rows, M refused` (exit 65 when M is more than 0). It first prints
+# `refused file: no final newline (final-newline)` when the file does not end in a newline, and
+# `refused line-N: two row ids on one line, K1 and K2 (glued-row)` for a line holding a second row id
+# `<scope>:<item>@<rev>` followed by an owner token, before that line's own answer and even for a
+# repeated key; M counts every refused line. `waits PATH` prints one line,
+# `owner-waits: N older than Hh: <key> <days>d, ...`, for the rows that wait on the owner longer than
+# staterow.wait_hours, oldest first, or nothing; with --record it first rewrites the first-seen stamps
+# (<state_dir>/staterow/first-seen.tsv). The library, libexec/ck/staterow.sh, holds the rules; the
+# settings are the user-only staterow.* keys (docs/settings.md).
+#
+# PATH must be absolute (the verb runs from the home directory): else usage, 64, before any setting is
+# read or file opened, and the path is never printed. A state file with a NUL byte is 65. `waits
+# --record` takes no lock: the last writer wins, so run it from one schedule.
+#
+# Nothing ever prints the text of a row, a state file or a setting value: only a key that fits the safe
+# key pattern (else -), counts, ages and fixed words. A row is never run or evaluated.
+#
+# Exit (docs/exit-codes.md): 0 ok, 1 the first-seen file cannot be written (or is not a regular file), 64 usage, 65 a refused
+# row, or a state file that cannot be read, 78 a bad or missing setting.
+set -euo pipefail
+: "${CK_ROOT:?crewkit-staterow is run by bin/crewkit}"
+export LC_ALL=C
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/staterow.sh"
+# settings-keys: staterow.human staterow.wait_hours
+
+usage() {
+  printf '%s\n' "$CK_SR_USAGE" >&2
+  exit 64
+}
+
+(($# >= 1)) || usage
+sub=$1
+shift
+rc=0
+
+case $sub in
+  check)
+    (($# >= 1)) || usage
+    if [[ $1 == --file ]]; then
+      (($# == 2)) || usage
+      [[ $2 == /* ]] || usage
+      ck_sr_human_get 0
+      ck_sr_check_file "$2" || rc=$?
+    else
+      (($# == 1)) || usage
+      ck_sr_human_get 0
+      ck_sr_check_line "$1" || rc=$?
+    fi
+    ;;
+
+  waits)
+    pos=() record=0
+    while (($#)); do
+      case $1 in
+        --record)
+          ((! record)) || usage
+          record=1
+          ;;
+        -*) usage ;;
+        *) pos+=("$1") ;;
+      esac
+      shift
+    done
+    ((${#pos[@]} == 1)) || usage
+    [[ ${pos[0]} == /* ]] || usage
+    ck_sr_human_get 1
+    ck_sr_wait_get
+    ck_sr_dir_get
+    ck_sr_waits "${pos[0]}" "$record" || rc=$?
+    ;;
+
+  *) usage ;;
+esac
+exit "$rc"

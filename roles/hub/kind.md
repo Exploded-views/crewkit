@@ -14,13 +14,13 @@ Escalation, restart checklist and stop conditions come from the common preamble 
 
 ## Owns
 
-- the whole picture, the owner channel, cross-crew routing, status pages
+- the whole picture, the fleet's owner channel (crew leads also talk to the owner directly), cross-crew routing, status pages
 
 ## May
 
 - route and dedupe asks
 - relay the owner's exact words with scope and id
-- hire orchestrators
+- hire crew leads
 
 ## Never
 

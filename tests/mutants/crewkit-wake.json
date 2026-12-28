@@ -1,0 +1,330 @@
+{
+  "target": "libexec/crewkit-wake",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-wake.bats"
+  ],
+  "mutants": [
+    {
+      "name": "resume ignores the terminal: a claude that exits in its own terminal is resumed",
+      "old": "  if [[ -z $term || -z $pterm || $pterm == \"$term\" ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a stopped session is resumed anyway after a reboot",
+      "old": "  [[ $(get \"$st\" '.stopped') != true ]] || return 0",
+      "new": "  true"
+    },
+    {
+      "name": "a stopped session seen live again stays stopped",
+      "old": "      .pane = $p | .cwd = $c | .term = (if $t == \"\" then null else $t end) | .stopped = false",
+      "new": "      .pane = $p | .cwd = $c | .term = (if $t == \"\" then null else $t end)"
+    },
+    {
+      "name": "the token goes through env(1)'s argv",
+      "old": "  exec \"$yh\" \"$@\" < /dev/null 9>&-",
+      "new": "  exec env YH_BUS_TOKEN=\"$bus_token\" \"$yh\" \"$@\" < /dev/null 9>&-"
+    },
+    {
+      "name": "yo-human inherits the lock descriptor",
+      "old": "  exec \"$yh\" \"$@\" < /dev/null 9>&-",
+      "new": "  exec \"$yh\" \"$@\" < /dev/null"
+    },
+    {
+      "name": "herdr inherits the lock descriptor",
+      "old": "hd() { \"$herdr_bin\" \"$@\" 9>&-; }",
+      "new": "hd() { \"$herdr_bin\" \"$@\"; }"
+    },
+    {
+      "name": "flock is assumed: a host without it can never start",
+      "old": "if type -P \"$flock_bin\" > /dev/null 2>&1; then",
+      "new": "if true; then"
+    },
+    {
+      "name": "a step runs without errexit: a failed state write passes silently",
+      "old": "    (set -e; step \"$i\" 0 > /dev/null)",
+      "new": "    (step \"$i\" 0 > /dev/null)"
+    },
+    {
+      "name": "any lowercase word passes as a kind",
+      "old": "                         k: (.kind | kind)}] as $new",
+      "new": "                         k: (.kind | ok(\"\\\\A[a-z]{1,12}\\\\z\"))}] as $new"
+    },
+    {
+      "name": "an id needs no -<n>",
+      "old": "{0,30}-[0-9]{1,9}(@[1-9]",
+      "new": "{0,40}(@[1-9]"
+    },
+    {
+      "name": "check ignores an adopted session id",
+      "old": "    r=$(resolve \"$(sid_now \"$i\")\"",
+      "new": "    r=$(resolve \"${sids[$i]}\""
+    },
+    {
+      "name": "the name fallback matches any agent kind",
+      "old": "select(.name == $name and .agent == \"claude\"\n",
+      "new": "select(.name == $name\n"
+    },
+    {
+      "name": "a bus below the cursor is not logged",
+      "old": "  if [[ -n $nb && $nb != \"$back\" ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "resume into a pane another agent holds is attempted",
+      "old": "    busy) log \"$s: not resuming: another agent holds its pane $pane\"; return 0 ;;\n",
+      "new": ""
+    },
+    {
+      "name": "resume ignores the pane's directory",
+      "old": "  if [[ $pcwd != \"$cwd\" ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a refused resume is retried at once, not after RESUME_GAP",
+      "old": "  (( now >= $(get \"$st\" '.last_resume // 0') + RESUME_GAP )) || return 0",
+      "new": "  true"
+    },
+    {
+      "name": "a typed resume does not use up the restore: retyped every 10 min",
+      "old": "  save \"$s\" \"$(jq -c --arg t \"$pterm\" '.term = $t' <<< \"$(load \"$s\")\")\"\n  if ((rc == 0)); then log \"$s: resumed claude session $sid",
+      "new": "  true\n  if ((rc == 0)); then log \"$s: resumed claude session $sid"
+    },
+    {
+      "name": "every failed start counts as typed: a refusal is never retried",
+      "old": "  if ((rc != 0)) && [[ $err =~",
+      "new": "  if false && [[ $err =~"
+    },
+    {
+      "name": "one sighting of a restored shell is enough",
+      "old": "  if [[ $(get \"$st\" '.restored_term // empty') != \"$pterm\" ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "the second sighting may come at once",
+      "old": "  (( now >= $(get \"$st\" '.restored_at // 0') + SETTLE )) || return 0",
+      "new": "  true"
+    },
+    {
+      "name": "workers share the waker's process group",
+      "old": "main_pid=$$\nset -m\n",
+      "new": "main_pid=$$\n"
+    },
+    {
+      "name": "TERM kills the workers but not their process groups",
+      "old": "kill -TERM -- \"-$p\" 2> /dev/null",
+      "new": "kill -TERM \"$p\" 2> /dev/null"
+    },
+    {
+      "name": "workers keep the lock descriptor",
+      "old": "  exec 9>&-\n  while :; do",
+      "new": "  while :; do"
+    },
+    {
+      "name": "the name fallback takes another session's id",
+      "old": " and ((.agent_session.value? // null) == null or ([idof] | inside($others) | not))",
+      "new": ""
+    },
+    {
+      "name": "the woken state is saved only after typing: a failed write repeats the wake",
+      "old": "  save \"$s\" \"$(jq -c --argjson now \"$now\" '.batches |= map(select(.state != \"pending\")) | .last_wake = $now' <<< \"$st\")\"\n",
+      "new": ""
+    },
+    {
+      "name": "@0 passes as a rev",
+      "old": "(@[1-9][0-9]{0,8})?",
+      "new": "(@[0-9]{1,9})?"
+    },
+    {
+      "name": "a blocked pane with no news is never looked at",
+      "old": "    watch_block \"$i\" \"$st\" \"$now\" 0\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "the coalesce wait skips the block check",
+      "old": "then watch_block \"$i\" \"$st\" \"$now\" \"$count\"; echo $((first",
+      "new": "then echo $((first"
+    },
+    {
+      "name": "the blocked alert fires a minute late",
+      "old": "now - since >= blocked_minutes * 60",
+      "new": "now - since > blocked_minutes * 60"
+    },
+    {
+      "name": "the blocked alert repeats every pass, not hourly",
+      "old": "st=$(jq -c --argjson now \"$now\" '.blocked_alerted_at = $now' <<< \"$st\")",
+      "new": "st=$st"
+    },
+    {
+      "name": "the hourly repeat never comes",
+      "old": "(at == 0 || now - at >= 3600)",
+      "new": "(at == 0)"
+    },
+    {
+      "name": "an unblocked pane keeps its blocked clock",
+      "old": "UNBLOCK='.blocked_since = null | .blocked_alerted_at = 0'",
+      "new": "UNBLOCK='.'"
+    },
+    {
+      "name": "wake.blocked_minutes is not checked",
+      "old": "  ck_die 78 \"wake.blocked_minutes must be a whole number of minutes, 1 to 9999\"\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "a first-seen block with no news is not logged",
+      "old": "    [[ $(get \"$st\" .blocked_since) != null ]] || log \"$s: pane $pane is blocked (a dialog is open)\"\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "the rate-limit wait skips the block check",
+      "old": "then watch_block \"$i\" \"$st\" \"$now\" \"$count\"; echo $((last",
+      "new": "then echo $((last"
+    },
+    {
+      "name": "a cleared block keeps its hourly limit",
+      "old": "UNBLOCK='.blocked_since = null | .blocked_alerted_at = 0'",
+      "new": "UNBLOCK='.blocked_since = null'"
+    },
+    {
+      "name": "a busy restored pane is not told apart: it goes the may-have-typed way",
+      "old": "  if ((rc != 0)) && [[ $err == *'\"agent_pane_busy\"'* ]]; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "a busy restored pane keeps its restore, so it is tried again",
+      "old": "    save \"$s\" \"$(jq -c --arg t \"$pterm\" '.term = $t' <<< \"$(load \"$s\")\")\"\n    log \"$s: not resuming: pane $pane is in use",
+      "new": "    log \"$s: not resuming: pane $pane is in use"
+    },
+    {
+      "name": "agent_name_taken is not a refusal that typed nothing",
+      "old": "agent_pane_unavailable|agent_name_taken|",
+      "new": "agent_pane_unavailable|"
+    },
+    {
+      "name": "access_bridge_input_mode is not a refusal that typed nothing",
+      "old": "|access_bridge_input_mode)",
+      "new": "|bridge_input_mode)"
+    },
+    {
+      "name": "refusals are retried for ever",
+      "old": "  if (( now >= $(get \"$st\" '.restored_at // 0') + RESTORE_MAX )); then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "the cap does not use up the restore",
+      "old": "    save \"$s\" \"$(jq -c --arg t \"$pterm\" '.term = $t' <<< \"$st\")\"\n    log \"$s: not resuming: gave up",
+      "new": "    log \"$s: not resuming: gave up"
+    },
+    {
+      "name": "a refused restore is logged as claude exiting",
+      "old": "    if [[ -n $pterm && $(get \"$st\" '.restored_term // empty') == \"$pterm\" ]]; then",
+      "new": "    if false; then"
+    },
+    {
+      "name": "a worker never notices the main waker is gone",
+      "old": "    main_alive || { log \"${sessions[$i]}: the main waker is gone; this worker stops\"; exit 0; }\n",
+      "new": "    :\n"
+    },
+    {
+      "name": "HUP leaves the workers running",
+      "old": "trap 'stop_workers; exit 0' TERM INT HUP",
+      "new": "trap 'stop_workers; exit 0' TERM INT"
+    },
+    {
+      "name": "a failing ps reads as a gone waker",
+      "old": "  pp=$(ps -o ppid= -p \"$worker_pid\" 2> /dev/null | tr -d ' ') || return 0",
+      "new": "  pp=$(ps -o ppid= -p \"$worker_pid\" 2> /dev/null | tr -d ' ') || return 1"
+    },
+    {
+      "name": "an empty ps answer reads as a gone waker",
+      "old": "  [[ -z $pp || $pp == \"$main_pid\" ]]",
+      "new": "  [[ $pp == \"$main_pid\" ]]"
+    },
+    {
+      "name": "no check after the inbox wait",
+      "old": "  if [[ -n ${worker_pid:-} ]] && ! main_alive; then return 0; fi\n",
+      "new": ""
+    },
+    {
+      "name": "check never calls a map stale",
+      "old": "      if [[ $how == name && $msid != - && -n ${live:-} && $live != \"$msid\" ]]; then",
+      "new": "      if false; then"
+    },
+    {
+      "name": "check passes with a session that has no live agent",
+      "old": "  ((bad == 0)) || ck_die 1 \"not every mapped session",
+      "new": "  true || ck_die 1 \"not every mapped session"
+    },
+    {
+      "name": "a missing agent does not fail check",
+      "old": "      printf '%s\\t-\\t%s\\n' \"${sessions[$i]}\" \"no live agent with that session id or name\"\n      bad=1\n",
+      "new": "      printf '%s\\t-\\t%s\\n' \"${sessions[$i]}\" \"no live agent with that session id or name\"\n"
+    },
+    {
+      "name": "resolve joins its fields with tabs again",
+      "old": "elif has(\"completion_seq\") and .completion_seq == null then \"null\" else \"\" end)]\n    | join(\"\\u001f\")' \\",
+      "new": "elif has(\"completion_seq\") and .completion_seq == null then \"null\" else \"\" end)]\n    | join(\"\\t\")' \\"
+    },
+    {
+      "name": "track splits on a tab",
+      "old": "IFS=$'\\x1f' read -r pane status how cwd sid term _ <<< \"$r\"",
+      "new": "IFS=$'\\t' read -r pane status how cwd sid term _ <<< \"$r\""
+    },
+    {
+      "name": "watch_block splits on a tab",
+      "old": "\"$(others \"$i\")\") || return 0\n  IFS=$'\\x1f' read -r pane status _ <<< \"$r\"\n  if [[ -n $r && $status == blocked ]]",
+      "new": "\"$(others \"$i\")\") || return 0\n  IFS=$'\\t' read -r pane status _ <<< \"$r\"\n  if [[ -n $r && $status == blocked ]]"
+    },
+    {
+      "name": "one worker's exit leaves the other workers running",
+      "old": "stop_workers\nlog \"a worker stopped (exit $rc); stopping\"",
+      "new": ": stop_workers\nlog \"a worker stopped (exit $rc); stopping\""
+    },
+    {
+      "name": "a stalled working pane's alert says it was woken",
+      "old": "    if ((prompted > 0)); then text=",
+      "new": "    if true; then text="
+    },
+    {
+      "name": "the stall prompt is skipped only in the very second of a news wake",
+      "old": "  if ((now - $(get \"$st\" '.last_wake // 0') < GAP)); then return 0; fi",
+      "new": "  if (($(get \"$st\" '.last_wake // 0') == now)); then return 0; fi"
+    },
+    {
+      "name": "news is not held back after a check-in prompt",
+      "old": "  if ((now < sp + GAP)); then watch_block",
+      "new": "  if false; then watch_block"
+    },
+    {
+      "name": "wake.stall_gap_minutes is not checked",
+      "old": "  ck_die 78 \"wake.stall_gap_minutes must be a whole number of minutes, 1 to 9999\"\n",
+      "new": "  :\n"
+    },
+    {
+      "name": "the stall gap is always an hour",
+      "old": "now - ref >= stall_gap_minutes * 60",
+      "new": "now - ref >= 3600"
+    },
+    {
+      "name": "a bad checkin.minutes is kept by the waker",
+      "old": "then checkin_minutes=55; fi",
+      "new": "then :; fi"
+    },
+    {
+      "name": "a newer last check-in does not clear a stall",
+      "old": "(st_lt > since || st_lc > since)",
+      "new": "(st_lt > since)"
+    },
+    {
+      "name": "wake check drops the stamp line",
+      "old": "check-in stamp: next_by %s",
+      "new": "no check-in stamp%.0s"
+    },
+    {
+      "name": "the stall alert copies herdr's status unchecked",
+      "old": "    [[ $status =~ ^[a-z_]{1,32}$ ]] || status=unknown\n",
+      "new": ""
+    }
+  ]
+}

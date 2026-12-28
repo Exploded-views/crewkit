@@ -22,29 +22,79 @@
       "new": "if false; then"
     },
     {
-      "name": "the scrub left out of the hook",
-      "old": "\"$root/tools/scrub.sh\"\npython3",
-      "new": "python3"
-    },
-    {
-      "name": "the lint left out of the hook",
-      "old": "python3 \"$root/tools/lint-skills.py\"\n\"$root/tools/lint-markdown.sh\"",
-      "new": "\"$root/tools/lint-markdown.sh\""
-    },
-    {
       "name": "any scope's core.hooksPath refused",
       "old": " && $hp != \"$(git config --global core.hooksPath || true)\"",
       "new": ""
     },
     {
-      "name": "markdownlint left out of the hook",
-      "old": "\"$root/tools/lint-markdown.sh\"\nHOOK",
-      "new": "HOOK"
-    },
-    {
       "name": "only the local core.hooksPath read (includes, includeIf and config.worktree missed)",
       "old": "hp=$(git config core.hooksPath || true)",
       "new": "hp=$(git config --local core.hooksPath || true)"
+    },
+    {
+      "name": "pre-merge-commit hook not written",
+      "old": "for name in pre-commit pre-merge-commit; do",
+      "new": "for name in pre-commit; do"
+    },
+    {
+      "name": "merge trailer: hook not written",
+      "old": "cat > \"$hooks/commit-msg\" <<'HOOK'",
+      "new": "cat > /dev/null <<'HOOK'"
+    },
+    {
+      "name": "merge trailer: checked with crewkit.mergeTrailer unset",
+      "old": "[[ -n $key ]] || exit 0\n",
+      "new": ""
+    },
+    {
+      "name": "merge trailer: ordinary commits checked too",
+      "old": "git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 0\n",
+      "new": ""
+    },
+    {
+      "name": "merge trailer: key matched case-sensitively",
+      "old": "tolower($1) == tolower(k)",
+      "new": "$1 == k"
+    },
+    {
+      "name": "merge trailer: the whole message searched, not the trailer block",
+      "old": "git interpret-trailers --parse <\"$1\" |",
+      "new": "cat \"$1\" |"
+    },
+    {
+      "name": "merge trailer: result inverted",
+      "old": "END { exit !f }",
+      "new": "END { exit f }"
+    },
+    {
+      "name": "--only: the other hooks written too",
+      "old": "  if ((only)); then break; fi\n",
+      "new": ""
+    },
+    {
+      "name": "--only: the flag never set",
+      "old": "  only=1\n",
+      "new": "  only=0\n"
+    },
+    {
+      "name": "--only: any argument accepted",
+      "old": "elif (($# != 0)); then\n",
+      "new": "elif false; then\n"
+    },
+    {
+      "name": "--only: any value after --only accepted",
+      "old": "[[ $1 == --only && $2 == commit-msg ]]",
+      "new": "[[ $1 == --only ]]"
+    },
+    {
+      "name": "--only: the full install's tail runs too",
+      "old": "every other hook left as it was\"\n  exit 0\n",
+      "new": "every other hook left as it was\"\n"
+    },
+    {
+      "name": "usage: exits 0",
+      "old": "  exit 64\n",
+      "new": "  exit 0\n"
     }
   ]
 }

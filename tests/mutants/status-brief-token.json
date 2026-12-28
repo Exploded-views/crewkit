@@ -1,0 +1,16 @@
+{
+  "target": "tools/status-brief.py",
+  "suite": ["python3", "-m", "unittest", "tests.test_status_brief_token"],
+  "mutants": [
+    {
+      "name": "the owner of the token file is not checked",
+      "old": "        if st.st_uid != os.geteuid():",
+      "new": "        if False:"
+    },
+    {
+      "name": "only the user's own token file is refused",
+      "old": "        if st.st_uid != os.geteuid():",
+      "new": "        if st.st_uid == os.geteuid():"
+    }
+  ]
+}

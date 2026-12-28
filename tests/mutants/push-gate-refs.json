@@ -1,0 +1,65 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "ref list: TMOUT kept",
+      "old": "unset TMOUT   #",
+      "new": "#"
+    },
+    {
+      "name": "ref list: a cat failure ignored",
+      "old": "refs=$(cat) || fatal \"the list of refs can't be read\"",
+      "new": "refs=$(cat)"
+    },
+    {
+      "name": "ref list: the count check removed",
+      "old": "((seen == ${#refs} - ${#rest} + 1)) || fatal \"the list of refs was cut short\"",
+      "new": ":"
+    },
+    {
+      "name": "ref list: lines counted only after the blank line's continue",
+      "old": "    seen=$((seen + 1))\n    [[ -z $line ]] && continue\n",
+      "new": "    [[ -z $line ]] && continue\n    seen=$((seen + 1))\n"
+    },
+    {
+      "name": "ref line: a sha of any length from one hex digit",
+      "old": "local sha='([0-9a-f]{40}|[0-9a-f]{64})'",
+      "new": "local sha='([0-9a-f]+)'"
+    },
+    {
+      "name": "ref line: a sha from 40 to 64 hex digits",
+      "old": "local sha='([0-9a-f]{40}|[0-9a-f]{64})'",
+      "new": "local sha='([0-9a-f]{40,64})'"
+    },
+    {
+      "name": "ref line: no sha256",
+      "old": "local sha='([0-9a-f]{40}|[0-9a-f]{64})'",
+      "new": "local sha='([0-9a-f]{40})'"
+    },
+    {
+      "name": "ref line: the source may be missing",
+      "old": "local shape=\"^.* $sha ([^ ]+) $sha\\$\"",
+      "new": "local shape=\"^.*$sha ([^ ]+) $sha\\$\""
+    },
+    {
+      "name": "ref line: not anchored at the end",
+      "old": "local shape=\"^.* $sha ([^ ]+) $sha\\$\"",
+      "new": "local shape=\"^.* $sha ([^ ]+) $sha\""
+    },
+    {
+      "name": "ref line: any leading zero read as a delete",
+      "old": "[[ $lsha =~ ^0+$ ]] && continue",
+      "new": "[[ $lsha =~ ^0 ]] && continue"
+    },
+    {
+      "name": "ref line: a delete not skipped",
+      "old": "[[ $lsha =~ ^0+$ ]] && continue",
+      "new": ":"
+    }
+  ]
+}

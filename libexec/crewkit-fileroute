@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# crewkit fileroute add --sha SHA --item ITEM --session NAME --relay RELAY --words-file FILE
+# crewkit fileroute run SCRIPT [ARGS...]
+# crewkit fileroute list
+# crewkit fileroute --help
+#
+# A single-use approval record for owner-approved scripts. A script runs through `fileroute run` only
+# when a row of <state_dir>/fileroute/record.jsonl names its exact bytes (sha256), is unused, and
+# names the session that asks. The library, libexec/ck/fileroute.sh, holds the rules.
+#
+# Exit (docs/exit-codes.md): 0 ok (for run, the script's own exit code), 1 the record directory or a
+# temporary copy cannot be made, 64 usage (a missing or unknown argument, a SCRIPT that is not an
+# absolute path), 65 a refusal (one stderr line `crewkit: fileroute: ...`; nothing written or run;
+# a record that cannot be read or written is one), 75 the lock is held, 78 a bad setting.
+set -euo pipefail
+: "${CK_ROOT:?crewkit-fileroute is run by bin/crewkit}"
+export LC_ALL=C
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/herdr.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/fileroute.sh"
+
+usage() {
+  cat >&2 << 'USAGE'
+usage: crewkit fileroute add --sha SHA --item ITEM --session NAME --relay RELAY --words-file FILE
+       crewkit fileroute run SCRIPT [ARGS...]
+       crewkit fileroute list
+       crewkit fileroute --help
+USAGE
+  exit 64
+}
+
+show_help() {
+  cat << 'HELP'
+crewkit fileroute: a single-use approval record for owner-approved scripts.
+
+  add --sha SHA --item ITEM --session NAME --relay RELAY --words-file FILE
+      Record one approval: the sha256 of the exact script bytes (64 lowercase hex), the item id, the
+      one session allowed to run it, who relayed the approval, and the owner's words (read from
+      FILE, kept verbatim). The row also records added_by: the session running this command, never
+      an option. Refused (65, nothing written) when the words are empty or do not name the item, the
+      relay is not one the setting fileroute.relays lists, the sha is malformed or already recorded,
+      or the session that runs this command is the session named by --session.
+  run SCRIPT [ARGS...]
+      SCRIPT must be an absolute path. Reads SCRIPT's bytes once into a private copy, hashes that
+      copy, and runs `bash COPY ARGS` only when a row has that sha, is unused and names this session.
+      The row is marked used before the script starts, so a crash never leaves it usable twice. The
+      script's exit code is passed through. Otherwise 65 and nothing runs.
+  list
+      One line per row: sha prefix, item, session, at, used. Never the owner's words.
+
+The record is <state_dir>/fileroute/record.jsonl (directory mode 700, file mode 600).
+
+Which session is running: herdr's agent name for the pane in HERDR_PANE_ID, looked up in the herdr
+session HERDR_SESSION names (herdr sets it in a named session), else in the default session. There is
+no fallback of any kind: no host name, no user name, no name from a row, and no default session when
+HERDR_SESSION is set. The tool refuses (65) when HERDR_PANE_ID is unset or empty, when HERDR_SESSION is
+set but empty, not a plain session name or not a session herdr has, when herdr does not list that pane,
+and when the pane has no name.
+
+Limit: this catches mistakes, not a hostile session.
+
+Relays: fileroute.relays in ~/.claude/crewkit.md (and only there: no project file or environment
+sets it) lists the relays, separated by spaces or commas, for example `fileroute.relays: lead,
+coordinator`. It is empty by default, and then every add refuses.
+
+Exit: 0 ok (run: the script's own code), 1 the record directory or a temporary copy cannot be made,
+64 usage, 65 a refusal (a record that cannot be read or written is one), 75 the lock is held, 78 a
+bad setting (a fileroute.relays entry that is not a plain session name).
+HELP
+}
+
+(($# >= 1)) || usage
+sub=$1
+shift
+rc=0
+
+case $sub in
+  --help | -h)
+    (($# == 0)) || usage
+    show_help
+    ;;
+
+  add)
+    sha='' item='' sess='' relay='' words=''
+    seen=' '
+    while (($#)); do
+      (($# >= 2)) || usage
+      case $1 in
+        --sha | --item | --session | --relay | --words-file) ;;
+        *) usage ;;
+      esac
+      [[ $seen != *" $1 "* ]] || usage
+      seen+="$1 "
+      case $1 in
+        --sha) sha=$2 ;;
+        --item) item=$2 ;;
+        --session) sess=$2 ;;
+        --relay) relay=$2 ;;
+        --words-file) words=$2 ;;
+      esac
+      shift 2
+    done
+    [[ $seen == *" --sha "* && $seen == *" --item "* && $seen == *" --session "* && $seen == *" --relay "* && $seen == *" --words-file "* ]] || usage
+    caller=$(ck_fileroute_session_name) || ck_die 65 "fileroute: no session name: HERDR_PANE_ID must name a herdr pane that has an agent name (no fallback)"
+    ck_fileroute_add "$sha" "$item" "$sess" "$relay" "$words" "$caller" || rc=$?
+    ;;
+
+  run)
+    (($# >= 1)) || usage
+    [[ $1 == /* ]] || usage
+    script=$1
+    shift
+    caller=$(ck_fileroute_session_name) || ck_die 65 "fileroute: no session name: HERDR_PANE_ID must name a herdr pane that has an agent name (no fallback)"
+    ck_fileroute_run "$script" "$caller" "$@" || rc=$?
+    ;;
+
+  list)
+    (($# == 0)) || usage
+    ck_fileroute_list || rc=$?
+    ;;
+
+  *) usage ;;
+esac
+exit "$rc"

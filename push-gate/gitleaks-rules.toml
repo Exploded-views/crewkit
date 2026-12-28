@@ -1,5 +1,16 @@
 # The push gate's own gitleaks config: push-gate.sh hook passes it with --config, so a
 # repository's .gitleaks.toml, $GITLEAKS_CONFIG or $GITLEAKS_CONFIG_TOML never apply. It is
-# gitleaks's default rules and nothing else. Installed with the gate.
+# gitleaks's default rules plus one allowance below. Installed with the gate.
 [extend]
 useDefault = true
+
+# A did:key identifier for an Ed25519 key is a public key, published on purpose (W3C did:key).
+# This allows only z6Mk and 44 base58 characters, on the one rule that matched them: every
+# Ed25519 public key (multicodec 0xed01, base58btc) has that form, and no private key form does
+# (those start z3u2 to z4Eh).
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "public Ed25519 did:key identifier"
+regexTarget = "secret"
+regexes = ['''^z6Mk[1-9A-HJ-NP-Za-km-z]{44}$''']

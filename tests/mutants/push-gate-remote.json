@@ -1,0 +1,60 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "remote answer: the URL comparison always equal",
+      "old": "[[ $u == \"$url\" ]] || return 0",
+      "new": "[[ $u == \"$u\" ]] || return 0"
+    },
+    {
+      "name": "remote answer: a failing --get-url trusted",
+      "old": "u=$(git ls-remote --get-url \"$url\" 2>/dev/null) || return 0",
+      "new": "u=$(git ls-remote --get-url \"$url\" 2>/dev/null)"
+    },
+    {
+      "name": "remote answer: the section check removed",
+      "old": "if [[ ${name%.*} == \"$url\" ]]; then return 0; fi",
+      "new": "if [[ ${name%.*} == \"$url\" ]]; then :; fi"
+    },
+    {
+      "name": "remote answer: the URL read as a pattern",
+      "old": "if [[ ${name%.*} == \"$url\" ]]; then return 0; fi",
+      "new": "if [[ ${name%.*} == $url ]]; then return 0; fi"
+    },
+    {
+      "name": "remote answer: a longer section name taken for the URL's",
+      "old": "if [[ ${name%.*} == \"$url\" ]]; then return 0; fi",
+      "new": "if [[ $name == \"$url\".* ]]; then return 0; fi"
+    },
+    {
+      "name": "remote answer: a failing config listing trusted",
+      "old": "git config --list --name-only 2>/dev/null) || return 0",
+      "new": "git config --list --name-only 2>/dev/null)"
+    },
+    {
+      "name": "remote answer: nothing said",
+      "old": "say \"git config may change who answers for the remote (or git failed), so the whole history is scanned; see docs/push-gate.md\"",
+      "new": ":"
+    },
+    {
+      "name": "remote answer: GIT_CONFIG left to choose what is listed",
+      "old": "unset GIT_CONFIG; git config --list",
+      "new": "git config --list"
+    },
+    {
+      "name": "remote answer: a skipped section loop trusted",
+      "old": "done <<<\"$names\" || return 0",
+      "new": "done <<<\"$names\""
+    },
+    {
+      "name": "remote answer: nocasematch left on",
+      "old": "shopt -u nocasematch",
+      "new": ":"
+    }
+  ]
+}

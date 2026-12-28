@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "owner": "owner@",
+  "link_user": "relay-link",
+  "crews": {
+    "el": {"nodes": ["mid-one", "lap-one", "pod-a"]},
+    "hub": {"nodes": ["hub-one"]}
+  },
+  "nodes": {
+    "mid-one": {"mode": "system", "role": "member"},
+    "lap-one": {"mode": "system", "role": "member"},
+    "pod-a": {"mode": "container", "role": "member"},
+    "hub-one": {"mode": "system", "role": "member"},
+    "hq-node": {"mode": "userspace", "role": "lead"},
+    "run-1": {"mode": "container", "role": "rented", "job": "bitc-build"}
+  },
+  "jobs": {
+    "bitc-build": {"targets": ["mid-one"]}
+  }
+}

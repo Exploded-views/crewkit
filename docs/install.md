@@ -10,6 +10,9 @@ It needs no admin rights and writes no org-managed settings.
   `crewkit` command needs bash 4.4 or newer first on your `PATH`: the cli step checks that and,
   if it isn't, fails (exit 1) naming `brew install bash` and links nothing.
 - Claude Code (`claude`) on your `PATH`.
+- A umask of 022 (or stricter) in your shell. `crewkit doctor` warns on a looser one, such as
+  0002, which makes new files group- or other-writable; to fix it, put `umask 022` in your shell profile
+  (`~/.profile`, `~/.bashrc` or `~/.zshrc`).
 - `bash`, `curl`, `tar` and `sha256sum` (or `shasum` on macOS).
 - For the crew-orchestrator landers only: bash 4.4 or later (stock macOS bash is 3.2, so on a
   Mac run `brew install bash`), plus `gh`, `git`, `jq` and `flock` (on a Mac, `brew install flock`).
@@ -17,6 +20,14 @@ It needs no admin rights and writes no org-managed settings.
   exit 78 naming it when it is missing.
 - For claude-memsync: a private git repo for your memory, and the details its bootstrap asks
   for (see claude-memsync's own docs).
+
+If an AI agent runs the installer for you, its permission check may ask you first or stop
+`install.sh`, even the dry run. That is meant to be so: with `--yes` the same script changes your
+user's settings and tools. What happens next is your choice, not the agent's: run it yourself in
+your own terminal (the lines under [Usage](#usage) that set the inputs and define
+`crewkit_install` too), or give the agent leave by changing your settings yourself. An agent that
+is stopped should tell you and wait. Nothing on this page is leave for it to run the installer, to
+change its own settings or to try another way.
 
 ## Inputs
 
@@ -67,15 +78,98 @@ To run one step, add `--only bitc`, `--only gitleaks`, `--only memsync`, `--only
 `crewkit_install --yes --only plugins`. The installer exits 0 when everything is done, 1
 when a step failed, and 3 when it paused for a human (see [exit-codes.md](exit-codes.md)).
 
+## No silent downgrade
+
+The bitc, gitleaks, claude-memsync, herdr and rtk steps replace a tool only after asking the
+installed one its version. They ask the binary at the path they would replace, never the one on
+`PATH`:
+
+| Tool | Path under `$HOME` | Command |
+|---|---|---|
+| bitc | `.local/bin/bitc` | `version --json` (with `"release":true`) |
+| gitleaks | `.local/share/crewkit/gitleaks/gitleaks` | `version` |
+| claude-memsync | `.local/bin/claude-memsync` | `version` |
+| herdr | `.local/bin/herdr` | `--version` |
+| rtk | `.local/bin/rtk` | `--version` |
+
+- Nothing there, or a version older than or equal to the pin (by semver precedence): the step
+  installs as usual, so a stale record is put right. The exception is an equal version whose
+  records match, which is not downloaded again (see
+  [A release that is installed already](#a-release-that-is-installed-already)).
+- A version newer than the pin: the step fails (exit 1), naming both versions, and changes
+  nothing.
+- Something there that gives no version (a dangling link, a file that isn't executable, a failing
+  command, unexpected output, a bitc without `"release":true`, or no answer within 5 seconds, after
+  which the command is killed): the step fails the same way.
+- A directory at the path, or a link to one: the step fails with or without `--allow-downgrade`,
+  since the new file would land inside it. Move it away, then re-run.
+
+The check comes before that step's download. Steps run in order, so an earlier step may already
+have installed its tool when a later one is refused. A dry run makes it too, so it runs the installed tool's
+version command, and it exits 1 with the same message when the check fails. `--allow-downgrade`
+lets both cases through for the steps being run, printing what is replaced. It does not imply
+`--yes`, and `--yes` alone does not let either through.
+
+claude-memsync is checked only when its bootstrap would run (flags after `--`): without flags the
+step replaces nothing.
+
+**The time limit.** Only the command the installer started is killed, when it runs past the limit
+or when the installer itself is stopped. If the installed tool is a wrapper script, a process the
+script started can outlive it.
+
+**herdr.** The fork's binary prints only its base version today, so the step reads the installed
+version against one of two things. The base version is the pin's `HERDR_VERSION`, or else the tag
+without its pre-release part.
+
+- A version with a pre-release part (`0.9.5-ev.4`) is compared with the tag, as for any other
+  tool: a newer build is refused.
+- A bare version that equals the base, under a tag with a pre-release part: the build is unknown.
+  The step installs, and when the file differs from the download it says that the build number
+  cannot be compared, so it might go back a build. A dry run has no download, so it always says so.
+  Neither happens when `herdr.sha256` names that file and the pinned archive: the build is then
+  known, and the step says it is installed already.
+- A bare version that differs from the base is compared with the base: a newer one is refused.
+- Under a tag without a pre-release part, a version equal to the tag is simply equal.
+
+So a downgrade between two fork builds that both print the bare base is not seen.
+
+## A release that is installed already
+
+The bitc, gitleaks, herdr and rtk steps download nothing when the pinned release is installed
+already. The step says so and counts as already current, in a dry run too. All of these must hold:
+
+- the installed binary gives the pinned version to the same version command as above (herdr:
+  `herdr <version>`, as in step 4 below);
+- the binary and its record are plain files of yours, not links;
+- the record holds the binary's sha256. bitc's record is `~/.local/share/crewkit/bitc.sha256`,
+  gitleaks's is `gitleaks.sha256` beside the binary, and herdr and rtk have `herdr.sha256` and
+  `rtk.sha256` in `~/.local/share/crewkit/`;
+- the pinned archive's sha256 is recorded too, so a newly pinned build that prints the same
+  version is installed: after the binary's in `herdr.sha256` and `rtk.sha256`. bitc's and
+  gitleaks's records hold one hash only, so each of them has a second file beside it
+  (`bitc.pin.sha256` and `gitleaks.pin.sha256`) with one line of both: the binary's sha256, then
+  the archive's.
+
+Otherwise the step installs the release, as far as the downgrade check above lets it. A tool
+installed before the record of its archive existed is downloaded once more.
+
+With `--yes`, a step that downloads nothing still gives the binary mode 0755 (and bitc's two
+records 0644). herdr still runs its integration for each agent CLI on PATH, so one added since gets its
+own; the step counts as already current all the same. rtk still runs `rtk init` when its hook or
+the `@RTK.md` line is missing, and then counts as installed.
+
+The claude-memsync step is not skipped: its bootstrap writes host config and routes from your
+flags.
+
 ## What it does
 
 1. **bitc.** Downloads `bitc_<version>_<os>_<arch>.tar.gz` and the release's `checksums.txt`,
    checks the archive's sha256 against the pin and that `checksums.txt` lists the same hash,
    then runs the new binary's `bitc version --json`: it must report the pinned version with
    `"release":true` before it replaces any existing `bitc` in `~/.local/bin`. On macOS, the pinned
-   bitc runs local pools only: any `[providers.*]` table is refused (exit 78) until a later
-   release adds remote providers there. bitc 0.1.0 also refused a pool with a memory floor on
-   macOS; the release notes since then don't say whether that changed.
+   bitc refuses the built-in remote providers (`ssh`, `runpod` and `sprites`, exit 78); only
+   exec plugin providers run there, behind `[host] experimental_remote = true`. A pool's
+   `memory` floor is also refused there (exit 78).
 2. **gitleaks,** for the [push gate](push-gate.md). Downloads
    `gitleaks_<version>_<os>_<x64|arm64>.tar.gz` and the release's
    `gitleaks_<version>_checksums.txt`, checks the archive's sha256 against the pin and that the
@@ -103,7 +197,14 @@ when a step failed, and 3 when it paused for a human (see [exit-codes.md](exit-c
    memsync is already set up, without flags, also exits 3 for this reason. Run the finishing command with your flags (see
    claude-memsync's `docs/bootstrap.md`); the steps already done are skipped or re-checked as
    on any re-run.
-4. **herdr.** Downloads the Exploded-views fork's release tarball
+4. **herdr.** The step names any other `herdr` on your `PATH` (one installed by Homebrew, for
+   example) and says which one the command `herdr` runs, or will run once installed. It does not
+   run them to learn their version, which is shown only when a Homebrew link gives it, and it
+   removes none of them (its older downgrade check still runs whatever `~/.local/bin/herdr` is, a
+   link to another copy included). A herdr server that is already running keeps its build until it
+   is restarted. Stopping it ends every session in its panes: when you can lose them, run
+   `herdr server stop`, then start herdr again. Removing a Homebrew copy is suggested only when
+   the pinned build is installed already. The step downloads the Exploded-views fork's release tarball
    `herdr-<tag>-<triple>.tar.gz` (triple `x86_64-unknown-linux-musl`,
    `aarch64-unknown-linux-musl`, `x86_64-apple-darwin` or `aarch64-apple-darwin`) and checks its
    sha256 against the pin. It then fetches the release's `<asset>.sha256` file, which must
@@ -155,7 +256,7 @@ when a step failed, and 3 when it paused for a human (see [exit-codes.md](exit-c
    full run that would pause at claude-memsync ends at this failure (exit 1) instead, without
    the closing "paused" summary line.
 
-A tool whose pin file still says `TAG=TODO` is skipped. bitc is pinned at v0.1.4, gitleaks at
+A tool whose pin file still says `TAG=TODO` is skipped. bitc is pinned at v0.1.8, gitleaks at
 v8.30.1, herdr at v0.9.5-ev.3 (the Exploded-views fork), rtk at v1.1.0 and claude-memsync at v0.3.0-ev.1 (a pre-release of the fork its pin's URL names).
 
 ### What it refuses
@@ -169,6 +270,8 @@ v8.30.1, herdr at v0.9.5-ev.3 (the Exploded-views fork), rtk at v1.1.0 and claud
   your locale.
 - Archive members with absolute paths or `..` parts, and anything but plain files and
   directories (links, devices, FIFOs).
+- Replacing an installed tool that is newer than its pin, or gives no version, without
+  `--allow-downgrade` (see [No silent downgrade](#no-silent-downgrade)).
 - A claude-memsync release without `claude-memsync`, `claude-memmerge` and
   `scripts/bootstrap.sh` in its `claude-utils-<tag>-<os>-<arch>/` directory, or whose
   `claude-memsync version` isn't the pinned tag (its bootstrap never runs).
@@ -212,7 +315,7 @@ between.
 | Code | Meaning |
 |---|---|
 | 0 | Done, or the dry run printed its plan. |
-| 1 | A step failed. Nothing after it ran. A failing command never leaks its own exit code. |
+| 1 | A step failed. Nothing after it ran. A failing command never leaks its own exit code. A dry run exits 1 too when an installed tool is newer than its pin or gives no version (without `--allow-downgrade`), and when the cli step finds no bash 4.4. |
 | 64 | Usage error (the codes are shared by every crewkit script; see [exit-codes.md](exit-codes.md)). |
 | 3 | Paused: claude-memsync's bootstrap needs a human. Do what it says, then re-run. |
 | 130 | Interrupted (SIGINT). The work directory is removed first. |
@@ -233,11 +336,12 @@ order), joined by a semicolon and a space, with empty groups left out:
 
 For example, `done: 3 steps run (1 installed: plugins; 1 already current: cli; 1 skipped: memsync), exit 0`.
 A step that paused (memsync without bootstrap flags) is in no group; the run exits 3 with its
-`paused` line instead. The binary steps (bitc, gitleaks, memsync, herdr, rtk) have no "already
-current" check: each reports installed on every run that installs it, even when the same release
-is already in place. Only plugins (the marketplace, the three plugins and the rules fragment all
-already present) and cli (the link already in place) can be already current. A dry run never
-reports already current for plugins, since it makes no Claude Code calls.
+`paused` line instead. bitc, gitleaks, herdr and rtk can be already current (see
+[A release that is installed already](#a-release-that-is-installed-already)), as can plugins (the
+marketplace, the three plugins and the rules fragment all already present) and cli (the link
+already in place). memsync has no such check: it reports installed on every run that runs its
+bootstrap. A dry run never reports already current for plugins, since it makes no Claude Code
+calls.
 
 A TERM sent to install.sh's process alone takes effect when the command it is running ends (a
 download can take minutes); Ctrl-C, or a TERM to its process group (as timeout(1) sends), stops the

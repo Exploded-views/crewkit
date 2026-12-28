@@ -1,0 +1,807 @@
+{
+  "target": "push-gate/dirty-guard-hook.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "-f",
+    "tests.test_dirty_guard_hook"
+  ],
+  "mutants": [
+    {
+      "name": "git checkout is not judged",
+      "old": "SUBCOMMANDS = (\"checkout\", \"restore\", \"reset\", \"switch\")",
+      "new": "SUBCOMMANDS = (\"none\", \"restore\", \"reset\", \"switch\")"
+    },
+    {
+      "name": "git restore is not judged",
+      "old": "SUBCOMMANDS = (\"checkout\", \"restore\", \"reset\", \"switch\")",
+      "new": "SUBCOMMANDS = (\"checkout\", \"none\", \"reset\", \"switch\")"
+    },
+    {
+      "name": "git reset is not judged",
+      "old": "SUBCOMMANDS = (\"checkout\", \"restore\", \"reset\", \"switch\")",
+      "new": "SUBCOMMANDS = (\"checkout\", \"restore\", \"none\", \"switch\")"
+    },
+    {
+      "name": "git switch is not judged",
+      "old": "SUBCOMMANDS = (\"checkout\", \"restore\", \"reset\", \"switch\")",
+      "new": "SUBCOMMANDS = (\"checkout\", \"restore\", \"reset\", \"none\")"
+    },
+    {
+      "name": "longer time limit for one call",
+      "old": "CALL_SECONDS = 3\n",
+      "new": "CALL_SECONDS = 30\n"
+    },
+    {
+      "name": "the limit for all calls is not applied",
+      "old": "min(CALL_SECONDS, shell.deadline - time.monotonic())",
+      "new": "CALL_SECONDS"
+    },
+    {
+      "name": "git has no time limit",
+      "old": "timeout=seconds)",
+      "new": "timeout=None)"
+    },
+    {
+      "name": "a conflict is not an edit",
+      "old": "return not settling",
+      "new": "return False"
+    },
+    {
+      "name": "--ours and --theirs do not settle a conflict",
+      "old": "return not settling",
+      "new": "return True"
+    },
+    {
+      "name": "a staged edit is never lost",
+      "old": "(xy if both else xy[1])",
+      "new": "xy[1]"
+    },
+    {
+      "name": "a staged edit is always lost",
+      "old": "(xy if both else xy[1])",
+      "new": "xy"
+    },
+    {
+      "name": "a deleted file is an edit",
+      "old": "c not in \" D\"",
+      "new": "c not in \" \""
+    },
+    {
+      "name": "$ and backtick paths are read as names",
+      "old": "r\"[$`]|\\{",
+      "new": "r\"\\{"
+    },
+    {
+      "name": "a brace list is read as a name",
+      "old": "(?:,|\\.\\.)",
+      "new": "(?:\\.\\.)"
+    },
+    {
+      "name": "the {} of find is read as a name",
+      "old": "|\\{\\}\")",
+      "new": "\")"
+    },
+    {
+      "name": "unreadable text is not searched for checkout and restore",
+      "old": "(?:checkout|restore|reset",
+      "new": "(?:reset"
+    },
+    {
+      "name": "a long option never takes a value",
+      "old": "for name in valued.split()",
+      "new": "for name in []"
+    },
+    {
+      "name": "-b takes no value",
+      "old": "\"bBU\"),",
+      "new": "\"U\"),"
+    },
+    {
+      "name": "-s takes no value",
+      "old": "\"sU\"),",
+      "new": "\"U\"),"
+    },
+    {
+      "name": "-- does not end the options",
+      "old": "return flags, before, args[i:]",
+      "new": "continue"
+    },
+    {
+      "name": "shortened long options are not read",
+      "old": "else [o for o in long if o.startswith(name)]",
+      "new": "else [name]"
+    },
+    {
+      "name": "--x=value also takes the next word",
+      "old": "if not eq and names and",
+      "new": "if names and"
+    },
+    {
+      "name": "unreadable paths are read as names",
+      "old": "if any(UNREADABLE.search(p) for p in paths):",
+      "new": "if False:"
+    },
+    {
+      "name": "~ in a path is not HOME",
+      "old": "home + p[1:] if p == \"~\" or p.startswith(\"~/\") else p",
+      "new": "p"
+    },
+    {
+      "name": "-p is not a patch",
+      "old": "patch = flags & {\"p\", \"patch\"}",
+      "new": "patch = flags & {\"patch\"}"
+    },
+    {
+      "name": "reset --hard is ignored",
+      "old": "if \"hard\" in flags else None",
+      "new": "if \"none\" in flags else None"
+    },
+    {
+      "name": "switch -f is ignored",
+      "old": "flags & {\"f\", \"force\", \"discard-changes\"}",
+      "new": "flags & {\"force\", \"discard-changes\"}"
+    },
+    {
+      "name": "switch --force is ignored",
+      "old": "flags & {\"f\", \"force\", \"discard-changes\"}",
+      "new": "flags & {\"f\", \"discard-changes\"}"
+    },
+    {
+      "name": "switch --discard-changes is ignored",
+      "old": "flags & {\"f\", \"force\", \"discard-changes\"}",
+      "new": "flags & {\"f\", \"force\"}"
+    },
+    {
+      "name": "paths from xargs are not noticed",
+      "old": "unlisted = extra or \"pathspec-from-file\" in flags",
+      "new": "unlisted = \"pathspec-from-file\" in flags"
+    },
+    {
+      "name": "--pathspec-from-file is not noticed",
+      "old": "unlisted = extra or \"pathspec-from-file\" in flags",
+      "new": "unlisted = extra"
+    },
+    {
+      "name": "restore --staged touches the work tree",
+      "old": "if staged and not flags & {\"W\", \"worktree\"}:",
+      "new": "if False:"
+    },
+    {
+      "name": "restore -W beside -S is not seen",
+      "old": "not flags & {\"W\", \"worktree\"}",
+      "new": "not flags & {\"worktree\"}"
+    },
+    {
+      "name": "restore with unreadable paths passes",
+      "old": "return True, None, False",
+      "new": "return None"
+    },
+    {
+      "name": "restore -S -W keeps the index",
+      "old": "return (*named(paths, bool(staged)), False)",
+      "new": "return (*named(paths, False), False)"
+    },
+    {
+      "name": "restore -p with no path passes",
+      "old": "return (bool(staged), [], False) if patch else None",
+      "new": "return None"
+    },
+    {
+      "name": "--ours and --theirs do not settle",
+      "old": "{\"2\", \"3\", \"ours\", \"theirs\"}",
+      "new": "{\"2\", \"3\"}"
+    },
+    {
+      "name": "a new branch name is read as a path",
+      "old": "flags & {\"b\", \"B\", \"d\", \"t\", \"orphan\", \"detach\", \"track\"}",
+      "new": "flags & {\"d\", \"t\", \"orphan\", \"detach\", \"track\"}"
+    },
+    {
+      "name": "checkout with unreadable paths passes",
+      "old": "return None if branching else (True, None, settling)",
+      "new": "return None"
+    },
+    {
+      "name": "paths after -- are not read",
+      "old": "tree, paths = (before[0] if before else None), after",
+      "new": "tree, paths = None, []"
+    },
+    {
+      "name": "checkout $X passes",
+      "old": "if UNREADABLE.search(before[0]):\n            return True, None, settling",
+      "new": "if UNREADABLE.search(before[0]):\n            return None"
+    },
+    {
+      "name": "a commit word is read as a path",
+      "old": "before[0] == \"-\" or forced and len(before) == 1 or is_tree(before[0])",
+      "new": "forced and len(before) == 1"
+    },
+    {
+      "name": "checkout -p is not judged without paths",
+      "old": "return tree is not None or bool(before), [], settling",
+      "new": "return None"
+    },
+    {
+      "name": "checkout -f is ignored",
+      "old": "flags & {\"f\", \"force\"}\n",
+      "new": "flags & {\"force\"}\n"
+    },
+    {
+      "name": "git -C is ignored",
+      "old": "dirs.append(value)",
+      "new": "pass"
+    },
+    {
+      "name": "--git-dir and --work-tree are not noticed",
+      "old": "if option in (\"--git-dir\", \"--work-tree\"):",
+      "new": "if False:"
+    },
+    {
+      "name": "core.worktree is not noticed",
+      "old": "value.lower().startswith(\"core.worktree\")",
+      "new": "False"
+    },
+    {
+      "name": "a hidden state is judged anyway",
+      "old": "        if hidden:\n",
+      "new": "        if False:\n"
+    },
+    {
+      "name": "an unknown folder passes",
+      "old": "raise unread(\"the folder can't be read\")",
+      "new": "raise Gone"
+    },
+    {
+      "name": "git -C to a missing folder is refused",
+      "old": "if not os.path.exists(folder):",
+      "new": "if False:"
+    },
+    {
+      "name": "env -C DIR is ignored",
+      "old": "if w in (\"-C\", \"--chdir\") and",
+      "new": "if w in (\"--chdir\",) and"
+    },
+    {
+      "name": "env --chdir=DIR is ignored",
+      "old": "elif w.startswith(\"--chdir=\"):",
+      "new": "elif False:"
+    },
+    {
+      "name": "a GIT_* prefix is not noticed",
+      "old": "here.hidden = shell.hidden or assigned",
+      "new": "here.hidden = shell.hidden"
+    },
+    {
+      "name": "a GIT_* assignment alone is forgotten",
+      "old": "shell.hidden = here.hidden          #",
+      "new": "pass          #"
+    },
+    {
+      "name": "export GIT_DIR is not noticed",
+      "old": "shell.hidden = shell.hidden or any(GIT_VARIABLE.match(a) for a in args)",
+      "new": "pass"
+    },
+    {
+      "name": "cd is not followed",
+      "old": "shell.folder = to\n",
+      "new": "pass\n"
+    },
+    {
+      "name": "pushd keeps the folder known",
+      "old": "if name == \"cd\" else None",
+      "new": "if name == \"cd\" else shell.folder"
+    },
+    {
+      "name": "xargs paths are taken as complete",
+      "old": "        here.extra = True\n        rest = xargs_command(args)",
+      "new": "        rest = xargs_command(args)"
+    },
+    {
+      "name": "find is not read",
+      "old": "find_command(here, args, depth)\n    elif",
+      "new": "pass\n    elif"
+    },
+    {
+      "name": "a shell -c string is not read",
+      "old": "read(args[k], here, depth + 1)",
+      "new": "pass"
+    },
+    {
+      "name": "eval runs in its own shell",
+      "old": "read(\" \".join(args), shell, depth + 1)",
+      "new": "read(\" \".join(args), here, depth + 1)"
+    },
+    {
+      "name": "flock -c is not read",
+      "old": "if string is not None:\n            read(string, here, depth + 1)\n        elif",
+      "new": "if False:\n            pass\n        elif"
+    },
+    {
+      "name": "parallel ::: commands are not read",
+      "old": "read(a, here.copy(), depth + 1)",
+      "new": "pass"
+    },
+    {
+      "name": "parallel arguments are taken as complete",
+      "old": "            here.extra = True\n            read(\" \".join(rest[:end])",
+      "new": "            read(\" \".join(rest[:end])"
+    },
+    {
+      "name": "find -execdir keeps the folder",
+      "old": "if w.endswith(\"dir\"):",
+      "new": "if False:"
+    },
+    {
+      "name": "a failed cd lasts past every separator",
+      "old": "shell.folder, shell.back = shell.back[0], None",
+      "new": "shell.back = None"
+    },
+    {
+      "name": "a new line after && ends the chain",
+      "old": "while k and tokens[k][:2] == (\"sep\", \";\") and",
+      "new": "while False and"
+    },
+    {
+      "name": "a missing folder is not marked",
+      "old": "elif to is not None and not os.path.isdir(to):",
+      "new": "elif False:"
+    },
+    {
+      "name": "a later cd in the chain keeps the folder known",
+      "old": "shell.back = (None,)",
+      "new": "pass"
+    },
+    {
+      "name": "a child shell inherits the pending fallback",
+      "old": "other.back = None",
+      "new": "pass"
+    },
+    {
+      "name": "a substitution is judged in one folder only",
+      "old": "for folder in list(shell.visited):",
+      "new": "for folder in [shell.folder]:"
+    },
+    {
+      "name": "too deep is allowed",
+      "old": "raise unread(\"a command nested deeper than the hook follows\")",
+      "new": "return"
+    },
+    {
+      "name": "an unparsed command is allowed",
+      "old": "raise unread(\"a command that can't be parsed\") from None",
+      "new": "return"
+    },
+    {
+      "name": "substitutions are not judged",
+      "old": "elsewhere(sub, shell, depth)\n    for body",
+      "new": "pass\n    for body"
+    },
+    {
+      "name": "a heredoc fed to a shell is not read",
+      "old": "elsewhere(body, shell, depth)",
+      "new": "pass"
+    },
+    {
+      "name": "an ssh heredoc is judged here",
+      "old": "command_word(opener[:pos], False) != \"ssh\"",
+      "new": "True"
+    },
+    {
+      "name": "an unquoted heredoc's substitutions are not judged",
+      "old": "elsewhere(sub, shell, depth)\n\n\ndef judge",
+      "new": "pass\n\n\ndef judge"
+    },
+    {
+      "name": "inherited GIT_* variables are kept",
+      "old": "if not k.startswith(\"GIT_\")}",
+      "new": "}"
+    },
+    {
+      "name": "the index is refreshed",
+      "old": "GIT_OPTIONAL_LOCKS=\"0\", ",
+      "new": ""
+    },
+    {
+      "name": "lazy fetch is on",
+      "old": "GIT_NO_LAZY_FETCH=\"1\", ",
+      "new": ""
+    },
+    {
+      "name": "git may prompt",
+      "old": "GIT_TERMINAL_PROMPT=\"0\", ",
+      "new": ""
+    },
+    {
+      "name": "git answers in the user's language",
+      "old": ", LC_ALL=\"C\",",
+      "new": ","
+    },
+    {
+      "name": "the config is not passed",
+      "old": "GIT_CONFIG_COUNT=str(len(config)))",
+      "new": "GIT_CONFIG_COUNT=\"0\")"
+    },
+    {
+      "name": "fsmonitor stays on",
+      "old": "[(\"core.fsmonitor\", \"false\")]",
+      "new": "[]"
+    },
+    {
+      "name": "the clean filter stays on",
+      "old": "(\"clean\", \"smudge\", \"process\")",
+      "new": "(\"smudge\", \"process\")"
+    },
+    {
+      "name": "the smudge filter stays on",
+      "old": "(\"clean\", \"smudge\", \"process\")",
+      "new": "(\"clean\", \"process\")"
+    },
+    {
+      "name": "the process filter stays on",
+      "old": "(\"clean\", \"smudge\", \"process\")",
+      "new": "(\"clean\", \"smudge\")"
+    },
+    {
+      "name": "a required filter stays required",
+      "old": "config.append((f\"filter.{name}.required\", \"false\"))",
+      "new": "pass"
+    },
+    {
+      "name": "untracked files are reported",
+      "old": "\"--untracked-files=no\", ",
+      "new": ""
+    },
+    {
+      "name": "renames are reported as one entry",
+      "old": "\"--no-renames\", ",
+      "new": ""
+    },
+    {
+      "name": "submodules are looked into",
+      "old": ", \"--ignore-submodules=all\"]",
+      "new": "]"
+    },
+    {
+      "name": "a failing git status is a clean tree",
+      "old": "if rc != 0:\n        raise failure(err)",
+      "new": "if False:\n        raise failure(err)"
+    },
+    {
+      "name": "every file name is listed",
+      "old": "edited[:SHOWN]) +",
+      "new": "edited) +"
+    },
+    {
+      "name": "--install writes without --yes",
+      "old": "    if not yes:\n",
+      "new": "    if False:\n"
+    },
+    {
+      "name": "--install makes no backup",
+      "old": "shutil.copy2(path, path + \".bak-dirty-guard\")",
+      "new": "pass"
+    },
+    {
+      "name": "--install adds the hook twice",
+      "old": "h.get(\"command\") == line",
+      "new": "False"
+    },
+    {
+      "name": "unreadable input is allowed",
+      "old": "can't be read\", file=sys.stderr)\n        return 2",
+      "new": "can't be read\", file=sys.stderr)\n        return 0"
+    },
+    {
+      "name": "an error in the hook allows",
+      "old": "__name__})\", file=sys.stderr)\n        return 2",
+      "new": "__name__})\", file=sys.stderr)\n        return 0"
+    },
+    {
+      "name": "any (( is arithmetic",
+      "old": "return j + 2 if command.startswith(\"))\", j) else 0",
+      "new": "return j + 2"
+    },
+    {
+      "name": "a quoted ) ends the arithmetic",
+      "old": "elif c in \"'\\\"\":\n            k = command.find(c, j + 1)",
+      "new": "elif False:\n            k = command.find(c, j + 1)"
+    },
+    {
+      "name": "a shift in $(( )) inside quotes opens a heredoc",
+      "old": "                arithmetic = max(arithmetic, arithmetic_end(command, i + 1))\n",
+      "new": ""
+    },
+    {
+      "name": "a shift in (( )) opens a heredoc",
+      "old": "                arithmetic = max(arithmetic, arithmetic_end(command, i))\n",
+      "new": ""
+    },
+    {
+      "name": "a << in arithmetic is a heredoc",
+      "old": "command.startswith(\"<<\", i) and i >= arithmetic:",
+      "new": "command.startswith(\"<<\", i):"
+    },
+    {
+      "name": "a glued here-string is lost",
+      "old": "out.append(m.group(1) or \"\".join(words[k + 1:k + 2]))",
+      "new": "out.append(\"\".join(words[k + 1:k + 2]))"
+    },
+    {
+      "name": "a glued here-string of two lines is missed",
+      "old": ", w, re.S)",
+      "new": ", w)"
+    },
+    {
+      "name": "a here-string to any command is run",
+      "old": "if fed and effective_command(words) in SHELLS:",
+      "new": "if fed:"
+    },
+    {
+      "name": "a here-string behind a wrapper is missed",
+      "old": "effective_command(words) in SHELLS:",
+      "new": "name in SHELLS:"
+    },
+    {
+      "name": "a here-string is not one level deeper",
+      "old": "read(t, here.copy(), depth + 1)",
+      "new": "read(t, here.copy(), depth)"
+    },
+    {
+      "name": "a new line in quotes is a separator",
+      "old": "walk(separated(text), shell, depth)",
+      "new": "walk(text.replace(\"\\n\", \" ; \"), shell, depth)"
+    },
+    {
+      "name": "a quote does not end at its close",
+      "old": "quotes[-1] = \"\" if c == \"'\" else \"'\"",
+      "new": "quotes[-1] = \"'\""
+    },
+    {
+      "name": "an escaped quote opens a string",
+      "old": "        elif c == \"\\\\\":\n            i += 1\n        elif text",
+      "new": "        elif False:\n            i += 1\n        elif text"
+    },
+    {
+      "name": "$( inside quotes does not restart them",
+      "old": "elif text.startswith(\"$(\", i) or c == \"(\" and not quote:",
+      "new": "elif c == \"(\" and not quote:"
+    },
+    {
+      "name": "a ) does not return to the quotes",
+      "old": "            quotes.pop()\n",
+      "new": "            pass\n"
+    },
+    {
+      "name": "a session GIT_DIR is dropped",
+      "old": "MOVES_GIT = (\"GIT_DIR\", \"GIT_WORK_TREE\", \"GIT_INDEX_FILE\", \"GIT_COMMON_DIR\")",
+      "new": "MOVES_GIT = (\"NONE\", \"GIT_WORK_TREE\", \"GIT_INDEX_FILE\", \"GIT_COMMON_DIR\")"
+    },
+    {
+      "name": "a session GIT_WORK_TREE is dropped",
+      "old": "MOVES_GIT = (\"GIT_DIR\", \"GIT_WORK_TREE\", \"GIT_INDEX_FILE\", \"GIT_COMMON_DIR\")",
+      "new": "MOVES_GIT = (\"GIT_DIR\", \"NONE\", \"GIT_INDEX_FILE\", \"GIT_COMMON_DIR\")"
+    },
+    {
+      "name": "a session GIT_INDEX_FILE is dropped",
+      "old": "MOVES_GIT = (\"GIT_DIR\", \"GIT_WORK_TREE\", \"GIT_INDEX_FILE\", \"GIT_COMMON_DIR\")",
+      "new": "MOVES_GIT = (\"GIT_DIR\", \"GIT_WORK_TREE\", \"NONE\", \"GIT_COMMON_DIR\")"
+    },
+    {
+      "name": "a session GIT_COMMON_DIR is dropped",
+      "old": "MOVES_GIT = (\"GIT_DIR\", \"GIT_WORK_TREE\", \"GIT_INDEX_FILE\", \"GIT_COMMON_DIR\")",
+      "new": "MOVES_GIT = (\"GIT_DIR\", \"GIT_WORK_TREE\", \"GIT_INDEX_FILE\", \"NONE\")"
+    },
+    {
+      "name": "GIT_CONFIG_PARAMETERS is dropped",
+      "old": " or \"core.worktree\" in env.get(\"GIT_CONFIG_PARAMETERS\", \"\").lower()",
+      "new": ""
+    },
+    {
+      "name": "an inherited core.worktree key is dropped",
+      "old": "v.lower() == \"core.worktree\"",
+      "new": "False"
+    },
+    {
+      "name": "config keys count without GIT_CONFIG_COUNT",
+      "old": "return \"GIT_CONFIG_COUNT\" in env and any(",
+      "new": "return any("
+    },
+    {
+      "name": "the session is not looked at",
+      "old": "if session_moves_git(os.environ):",
+      "new": "if False:"
+    },
+    {
+      "name": "--install does not keep the mode",
+      "old": "stat.S_IMODE(os.stat(path).st_mode) if",
+      "new": "0o644 if"
+    },
+    {
+      "name": "a new settings file is open to others",
+      "old": "else 0o600\n",
+      "new": "else 0o644\n"
+    },
+    {
+      "name": "a here-string opens a heredoc",
+      "old": "elif command.startswith(\"<<\", i) and i >= arithmetic:",
+      "new": "elif command.startswith(\"<<\", i) and not command.startswith(\"<<<\", i) and i >= arithmetic:"
+    },
+    {
+      "name": "a pipeline's cd lasts",
+      "old": "apart = k and tokens[k - 1][0] == \"pipe\" or tokens[k + 1][0] == \"pipe\"\n",
+      "new": "apart = False\n"
+    },
+    {
+      "name": "the last command of a pipeline moves the folder",
+      "old": "k and tokens[k - 1][0] == \"pipe\" or ",
+      "new": ""
+    },
+    {
+      "name": "a background list moves the folder",
+      "old": "if joined == \"&\":",
+      "new": "if False:"
+    },
+    {
+      "name": "a list never starts anew",
+      "old": "if joined not in (\"&&\", \"||\"):",
+      "new": "if False:"
+    },
+    {
+      "name": "|| starts a new list",
+      "old": "if joined not in (\"&&\", \"||\"):",
+      "new": "if joined != \"&&\":"
+    },
+    {
+      "name": "&& starts a new list",
+      "old": "if joined not in (\"&&\", \"||\"):",
+      "new": "if joined != \"||\":"
+    },
+    {
+      "name": "a new line after an operator is a ; of its own",
+      "old": "and tokens[k - 1][0] == \"sep\":\n        k -= 1",
+      "new": "and tokens[k - 1][0] == \"sep\":\n        break"
+    },
+    {
+      "name": "a failed cd does not last along &&",
+      "old": "elif shell.back and joined != \"&&\":",
+      "new": "elif shell.back:"
+    },
+    {
+      "name": "a subshell's cd lasts",
+      "old": "if opened == \"(\":",
+      "new": "if False:"
+    },
+    {
+      "name": "a { } group's cd is undone",
+      "old": "if opened == \"(\":",
+      "new": "if True:"
+    },
+    {
+      "name": "a subshell inherits the pending fallback",
+      "old": "            if piece == \"(\":\n                shell.back = None\n",
+      "new": ""
+    },
+    {
+      "name": "a group does not start a list",
+      "old": "                shell.back = None\n            start = (shell.folder, shell.hidden, shell.back)\n",
+      "new": "                shell.back = None\n"
+    },
+    {
+      "name": "the list around a group is forgotten",
+      "old": "opened, start, before = stack.pop()",
+      "new": "opened, _, before = stack.pop()"
+    },
+    {
+      "name": "unstaging is not noticed",
+      "old": "shell.index.add(\"unstaged\")",
+      "new": "pass"
+    },
+    {
+      "name": "unstaging by restore is not noticed",
+      "old": "if sub in (\"reset\", \"restore\"):",
+      "new": "if sub == \"reset\":"
+    },
+    {
+      "name": "unstaging by reset is not noticed",
+      "old": "if sub in (\"reset\", \"restore\"):",
+      "new": "if sub == \"restore\":"
+    },
+    {
+      "name": "what was unstaged is not used",
+      "old": "both = both or \"unstaged\" in shell.index",
+      "new": "both = bool(both)"
+    },
+    {
+      "name": "the shell's wildcards are not expanded",
+      "old": "args += [\"--\", *paths, *named_by_shell]",
+      "new": "args += [\"--\", *paths]"
+    },
+    {
+      "name": "git's own patterns are not asked",
+      "old": "args += [\"--\", *paths, *named_by_shell]",
+      "new": "args += [\"--\", *(named_by_shell or paths)]"
+    },
+    {
+      "name": "the whole tree is asked for named paths",
+      "old": "args += [\"--\", *paths, *named_by_shell]",
+      "new": "pass"
+    },
+    {
+      "name": "only * is a wildcard",
+      "old": "re.search(r\"[*?\\[]\", p)\n",
+      "new": "re.search(r\"[*]\", p)\n"
+    },
+    {
+      "name": "GIT_PAGER hides the state",
+      "old": "GIT_(?!(?:PAGER|",
+      "new": "GIT_(?!(?:"
+    },
+    {
+      "name": "a name that starts like a harmless one passes",
+      "old": "OPTIONAL_LOCKS)(?:=|$))",
+      "new": "OPTIONAL_LOCKS))"
+    },
+    {
+      "name": "text without git that can't be parsed is refused",
+      "old": "if depth == 0 and re.search(r\"\\bgit\\b\", bare):",
+      "new": "if depth == 0:"
+    },
+    {
+      "name": "quotes hide the word git",
+      "old": "re.search(r\"\\bgit\\b\", bare)",
+      "new": "re.search(r\"\\bgit\\b\", text)"
+    },
+    {
+      "name": "a linked settings file is replaced",
+      "old": "os.replace(tmp, target)",
+      "new": "os.replace(tmp, path)"
+    },
+    {
+      "name": "a missing settings folder is a crash",
+      "old": "if not os.path.isdir(os.path.dirname(target)):",
+      "new": "if False:"
+    },
+    {
+      "name": "[^ is not the shell's [!",
+      "old": "p.replace(\"[^\", \"[!\")",
+      "new": "p"
+    },
+    {
+      "name": "wildcards in the folder's own name count",
+      "old": "glob.escape(folder)",
+      "new": "folder"
+    },
+    {
+      "name": "heredoc bodies are left out of unparsed text",
+      "old": ", *(body for body, *_ in bodies)]",
+      "new": "]"
+    },
+    {
+      "name": "a word } closes a ( )",
+      "old": "any(o[0] == PAIRS[piece] for o in stack):",
+      "new": "stack:"
+    },
+    {
+      "name": "a word { is closed by a )",
+      "old": "while stack[-1][0] != PAIRS[piece]:",
+      "new": "while False:"
+    },
+    {
+      "name": "a forced name git does not know is a path",
+      "old": "or forced and len(before) == 1 ",
+      "new": ""
+    },
+    {
+      "name": "several words after checkout -f are a switch",
+      "old": "forced and len(before) == 1",
+      "new": "forced"
+    },
+    {
+      "name": "checkout --force is ignored",
+      "old": "flags & {\"f\", \"force\"}\n",
+      "new": "flags & {\"f\"}\n"
+    }
+  ]
+}

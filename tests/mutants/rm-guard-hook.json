@@ -1,0 +1,456 @@
+{
+  "target": "push-gate/rm-guard-hook.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_rm_guard_hook"
+  ],
+  "mutants": [
+    {
+      "name": "-R not a recursive flag",
+      "old": "re.search(\"[rR]\", a[1:])",
+      "new": "re.search(\"r\", a[1:])"
+    },
+    {
+      "name": "-r not a recursive flag",
+      "old": "re.search(\"[rR]\", a[1:])",
+      "new": "re.search(\"R\", a[1:])"
+    },
+    {
+      "name": "rm: -- does not end the options",
+      "old": "if a == \"--\":\n            return False",
+      "new": "if False:\n            return False"
+    },
+    {
+      "name": "rm: no abbreviation of --recursive",
+      "old": "if len(opt) >= 3 and \"--recursive\".startswith(opt):",
+      "new": "if opt == \"--recursive\":"
+    },
+    {
+      "name": "rm: --recursive missed",
+      "old": "if len(opt) >= 3 and \"--recursive\".startswith(opt):",
+      "new": "if False:"
+    },
+    {
+      "name": "a path-qualified rm is another command",
+      "old": "return word.rsplit(\"/\", 1)[-1]",
+      "new": "return word"
+    },
+    {
+      "name": "find -delete ignored",
+      "old": "elif w == \"-delete\":\n            return RECURSIVE",
+      "new": "elif False:\n            return RECURSIVE"
+    },
+    {
+      "name": "find -exec ignored",
+      "old": "elif w in FIND_EXEC:\n            end = i",
+      "new": "elif False:\n            end = i"
+    },
+    {
+      "name": "find -name PATTERN not skipped",
+      "old": "        if w in FIND_PATTERN_TESTS:\n            i += 1",
+      "new": "        if False:\n            i += 1"
+    },
+    {
+      "name": "find -exec runs to the end, not to +",
+      "old": "while end < len(words) and words[end] != \"+\":",
+      "new": "while end < len(words):"
+    },
+    {
+      "name": "xargs skipped",
+      "old": "    if name == \"xargs\":\n        cmd = xargs_command(args)",
+      "new": "    if False:\n        cmd = xargs_command(args)"
+    },
+    {
+      "name": "xargs -n takes no value",
+      "old": "XARGS_SHORT_ARG = set(\"aEILnPsd\")",
+      "new": "XARGS_SHORT_ARG = set(\"aEILPsd\")"
+    },
+    {
+      "name": "xargs -I takes no value",
+      "old": "XARGS_SHORT_ARG = set(\"aEILnPsd\")",
+      "new": "XARGS_SHORT_ARG = set(\"aEnLPsd\")"
+    },
+    {
+      "name": "sudo is not a prefix",
+      "old": "    \"sudo\": {\"-u\", \"-g\", \"-h\", \"-p\", \"-C\", \"-D\", \"-R\", \"-T\", \"-U\", \"-r\", \"-t\"},\n",
+      "new": ""
+    },
+    {
+      "name": "sudo -u takes no value",
+      "old": "\"sudo\": {\"-u\", \"-g\",",
+      "new": "\"sudo\": {\"-g\","
+    },
+    {
+      "name": "env -u takes no value",
+      "old": "\"env\": {\"-u\", \"-C\", \"-S\",",
+      "new": "\"env\": {\"-C\", \"-S\","
+    },
+    {
+      "name": "env -S string not read",
+      "old": "string = words[i]",
+      "new": "string = None"
+    },
+    {
+      "name": "VAR=x prefix not skipped",
+      "old": "if ASSIGNMENT.match(w) or w in KEYWORDS:",
+      "new": "if w in KEYWORDS:"
+    },
+    {
+      "name": "shell keywords not skipped",
+      "old": "KEYWORDS = {\"!\", \"{\", \"then\", \"else\", \"do\", \"if\", \"elif\", \"while\", \"until\"}",
+      "new": "KEYWORDS = set()"
+    },
+    {
+      "name": "a redirection before the command not skipped",
+      "old": "elif REDIRECT.fullmatch(w):\n            i += 1",
+      "new": "elif False:\n            i += 1"
+    },
+    {
+      "name": "timeout's duration not skipped",
+      "old": "if name == \"timeout\" and i < n and",
+      "new": "if False and i < n and"
+    },
+    {
+      "name": "separators do not end a command",
+      "old": "if SEPARATOR.fullmatch(w):\n            if segment:",
+      "new": "if False:\n            if segment:"
+    },
+    {
+      "name": "git clean -d never refused",
+      "old": "and git_clean_dirs(args[j + 1:])",
+      "new": "and False"
+    },
+    {
+      "name": "git global options take no value",
+      "old": "j += 2 if args[j] in GIT_ARG_OPTS else 1",
+      "new": "j += 1"
+    },
+    {
+      "name": "git clean: --dry-run ignored",
+      "old": "\"--dry-run\".startswith(opt):\n                dry = True",
+      "new": "\"--dry-run\".startswith(opt):\n                dry = False"
+    },
+    {
+      "name": "git clean: --dry not accepted for --dry-run",
+      "old": "if len(opt) >= 4 and \"--dry-run\".startswith(opt):",
+      "new": "if opt == \"--dry-run\":"
+    },
+    {
+      "name": "git clean: -n ignored",
+      "old": "dry = dry or ch == \"n\"",
+      "new": "dry = dry"
+    },
+    {
+      "name": "git clean: -d missed",
+      "old": "dirs = dirs or ch == \"d\"",
+      "new": "dirs = dirs"
+    },
+    {
+      "name": "git clean: -e PATTERN not skipped",
+      "old": "if ch == \"e\":",
+      "new": "if False:"
+    },
+    {
+      "name": "sh -c: only a bare -c",
+      "old": "r\"-[A-Za-z]*c[A-Za-z]*\", a)",
+      "new": "r\"-c\", a)"
+    },
+    {
+      "name": "eval not read",
+      "old": "if name == \"eval\":",
+      "new": "if False:"
+    },
+    {
+      "name": "ssh remote command not read",
+      "old": "if name == \"ssh\":",
+      "new": "if False:"
+    },
+    {
+      "name": "ssh options take no value",
+      "old": "SSH_ARG_OPTS = set(\"BbcDEeFIiJLlmOopQRSWw\")",
+      "new": "SSH_ARG_OPTS = set(\"\")"
+    },
+    {
+      "name": "backtick substitution not read",
+      "old": "elif c == \"`\":",
+      "new": "elif False:"
+    },
+    {
+      "name": "$( inside quotes not read",
+      "old": "elif c == \"$\" and text.startswith(\"(\", i + 1):",
+      "new": "elif False:"
+    },
+    {
+      "name": "single quotes do not hide a substitution",
+      "old": "elif quotes and c == \"'\" and not double:\n            single = True",
+      "new": "elif False:\n            single = True"
+    },
+    {
+      "name": "a heredoc body is never run as commands",
+      "old": "        if runs_body(opener, pos):\n            found = found or nested(body, depth)",
+      "new": "        if False:\n            found = found or nested(body, depth)"
+    },
+    {
+      "name": "every heredoc body is run as commands",
+      "old": "        if runs_body(opener, pos):\n            found",
+      "new": "        if True:\n            found"
+    },
+    {
+      "name": "an unquoted heredoc's substitutions not read",
+      "old": "        elif not quoted:",
+      "new": "        elif False:"
+    },
+    {
+      "name": "a quoted heredoc's substitutions read",
+      "old": "        elif not quoted:",
+      "new": "        elif True:"
+    },
+    {
+      "name": "heredoc body read with shell quoting",
+      "old": "substitutions(body, quotes=False)",
+      "new": "substitutions(body)"
+    },
+    {
+      "name": "sh -c: options after -c not skipped",
+      "old": "while k < len(args) - 1 and args[k].startswith(\"-\"):",
+      "new": "while False:"
+    },
+    {
+      "name": "ssh: the remote command starts at the first word after the host",
+      "old": "                host, j = True, j + 1",
+      "new": "                host, j = True, j + 1\n                break"
+    },
+    {
+      "name": "prefix cluster: no letter takes a value",
+      "old": "if \"-\" + ch in takes:",
+      "new": "if False:"
+    },
+    {
+      "name": "prefix cluster: a last letter takes no next word",
+      "old": "if k == len(opt) - 1 and i < n:",
+      "new": "if False:"
+    },
+    {
+      "name": "flock -w takes no value",
+      "old": "            i += 2\n        elif a.startswith(\"-\") and a != \"-\":\n            i += 1\n        elif not locked:",
+      "new": "            i += 1\n        elif a.startswith(\"-\") and a != \"-\":\n            i += 1\n        elif not locked:"
+    },
+    {
+      "name": "watch ignored",
+      "old": "    if name == \"watch\":\n        rest = watch_parts",
+      "new": "    if False:\n        rest = watch_parts"
+    },
+    {
+      "name": "parallel ignored",
+      "old": "    if name == \"parallel\":\n        rest = parallel_parts",
+      "new": "    if False:\n        rest = parallel_parts"
+    },
+    {
+      "name": "parallel -j takes no value",
+      "old": "PARALLEL_ARG = {\"-j\", \"-n\",",
+      "new": "PARALLEL_ARG = {\"-n\","
+    },
+    {
+      "name": "chronic is not a prefix",
+      "old": "    \"chronic\": set(),\n",
+      "new": ""
+    },
+    {
+      "name": "fakeroot is not a prefix",
+      "old": "    \"fakeroot\": {\"-l\", \"-i\", \"-s\", \"-u\", \"-b\"},\n",
+      "new": ""
+    },
+    {
+      "name": "function's name read as the command",
+      "old": "            i += 2\n        elif REDIRECT",
+      "new": "            i += 1\n        elif REDIRECT"
+    },
+    {
+      "name": "the RAW_RISK search for a nested unparseable string off",
+      "old": "m = RAW_RISK.search(re.sub(r\"[\\\\'\\\"]\", \"\", text))",
+      "new": "m = None"
+    },
+    {
+      "name": "install: a PreToolUse that isn't a list crashes",
+      "old": "if not isinstance(pre, list):",
+      "new": "if False:"
+    },
+    {
+      "name": "install: the path is not quoted",
+      "old": "shlex.quote(me)",
+      "new": "me"
+    },
+    {
+      "name": "install: an entry whose hooks isn't a list crashes",
+      "old": "isinstance(e.get(\"hooks\"), list)",
+      "new": "True"
+    },
+    {
+      "name": "no nesting cap",
+      "old": "if depth >= MAX_DEPTH:",
+      "new": "if depth >= 99:"
+    },
+    {
+      "name": "a command that can't be parsed passes",
+      "old": "if depth == 0:\n            return \"a command that can't be parsed\"",
+      "new": "if False:\n            return \"a command that can't be parsed\""
+    },
+    {
+      "name": "unreadable input passes",
+      "old": "print(\"rm guard: refused: the hook input can't be read\", file=sys.stderr)\n        return 2",
+      "new": "print(\"rm guard: refused: the hook input can't be read\", file=sys.stderr)\n        return 0"
+    },
+    {
+      "name": "other tools refused too",
+      "old": "if event.get(\"tool_name\") != \"Bash\":",
+      "new": "if False:"
+    },
+    {
+      "name": "a refusal exits 1",
+      "old": "print(REASON.format(what=what), file=sys.stderr)\n        return 2",
+      "new": "print(REASON.format(what=what), file=sys.stderr)\n        return 1"
+    },
+    {
+      "name": "install: dry run writes",
+      "old": "if not yes:",
+      "new": "if False:"
+    },
+    {
+      "name": "install: no backup",
+      "old": "shutil.copy2(path, path + \".bak-rm-guard\")",
+      "new": "pass"
+    },
+    {
+      "name": "install: not idempotent",
+      "old": "if any(h.get(\"command\") == command",
+      "new": "if False and any(h.get(\"command\") == command"
+    },
+    {
+      "name": "install: a flag is not a usage error",
+      "old": "or any(a.startswith(\"-\") for a in rest):",
+      "new": "or False:"
+    },
+    {
+      "name": "install: two paths allowed",
+      "old": "if len(rest) > 1 or",
+      "new": "if len(rest) > 2 or"
+    },
+    {
+      "name": "source and . do not run a heredoc",
+      "old": "RUNNERS = SHELLS | {\"ssh\", \"eval\", \"source\", \".\"}",
+      "new": "RUNNERS = SHELLS | {\"ssh\", \"eval\"}"
+    },
+    {
+      "name": "ssh does not run a heredoc",
+      "old": "RUNNERS = SHELLS | {\"ssh\", \"eval\", \"source\", \".\"}",
+      "new": "RUNNERS = SHELLS | {\"eval\", \"source\", \".\"}"
+    },
+    {
+      "name": "flock -c string not read",
+      "old": "return args[i + 1], []",
+      "new": "return None, []"
+    },
+    {
+      "name": "flock's command after the lock file ignored",
+      "old": "return None, args[i:]",
+      "new": "return None, []"
+    },
+    {
+      "name": "a heredoc is matched to the first command of its line",
+      "old": "own = next((j for j, t in enumerate(toks) if t[0] == \"seg\" and t[2] <= pos < t[3]), None)",
+      "new": "own = next((j for j, t in enumerate(toks) if t[0] == \"seg\"), None)"
+    },
+    {
+      "name": "|& is not a pipe",
+      "old": "emit(\"sep\" if line.startswith(\"||\", i) else \"pipe\", i, i + width)",
+      "new": "emit(\"sep\" if line.startswith((\"||\", \"|&\"), i) else \"pipe\", i, i + width)"
+    },
+    {
+      "name": "a command after a group closes still reads the pipe",
+      "old": "if left or enclosing <= 0:",
+      "new": "if left and enclosing <= 0:"
+    },
+    {
+      "name": "a command outside any group still reads the pipe",
+      "old": "if left or enclosing <= 0:",
+      "new": "if left:"
+    },
+    {
+      "name": "group contents inside a piped stage not nested",
+      "old": "        elif kind == \"open\":\n            depth += 1",
+      "new": "        elif kind == \"open\":\n            pass"
+    },
+    {
+      "name": "$( inside double quotes opens no context",
+      "old": "elif ctx[0] == '\"' and line.startswith(\"$(\", i):",
+      "new": "elif False:"
+    },
+    {
+      "name": "flock not unwrapped to find a shell",
+      "old": "if name == \"flock\":\n            string, rest = flock_parts(args)\n            words",
+      "new": "if False:\n            string, rest = flock_parts(args)\n            words"
+    },
+    {
+      "name": "flock -c string not unwrapped to find a shell",
+      "old": "words = shlex_words(string) if string is not None else rest",
+      "new": "words = rest"
+    },
+    {
+      "name": "watch not unwrapped to find a shell",
+      "old": "elif name == \"watch\":\n            words = watch_parts(args)",
+      "new": "elif False:\n            words = watch_parts(args)"
+    },
+    {
+      "name": "parallel with no command is not a shell",
+      "old": "return \"sh\"",
+      "new": "return \"\""
+    },
+    {
+      "name": "parallel --halt takes no value",
+      "old": "\"--halt\", \"--timeout\",",
+      "new": "\"--timeout\","
+    },
+    {
+      "name": "parallel --timeout takes no value",
+      "old": "\"--timeout\", \"--retries\",",
+      "new": "\"--retries\","
+    },
+    {
+      "name": "parallel with no command: its arguments not read",
+      "old": "if rest and rest[0] == \":::\":",
+      "new": "if False:"
+    },
+    {
+      "name": "xargs not unwrapped to find a shell",
+      "old": "elif name == \"xargs\":\n            words = xargs_command(args)",
+      "new": "elif False:\n            words = xargs_command(args)"
+    },
+    {
+      "name": "parallel: redirections taken for its command",
+      "old": "args, j = strip_redirects(args), 0",
+      "new": "args, j = args, 0"
+    },
+    {
+      "name": "a backslash escapes inside single quotes",
+      "old": "if ctx[0] == \"'\":           # no escapes inside single quotes",
+      "new": "if ctx[0] == \"'\" and c != \"\\\\\":"
+    },
+    {
+      "name": "a heredoc on a group is not traced into it",
+      "old": "if own and toks[own - 1][0] == \"close\" and not effective_command(",
+      "new": "if False and toks[own - 1][0] == \"close\" and not effective_command("
+    },
+    {
+      "name": "a heredoc on a group reads past the group's opener",
+      "old": "            if depth < 0:\n                break",
+      "new": "            if False:\n                break"
+    },
+    {
+      "name": "<< glued to the command word",
+      "old": "text = re.sub(r\"(?<=[^\\s<])<<\", \" <<\", text)",
+      "new": "text = text"
+    }
+  ]
+}

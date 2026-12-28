@@ -1,0 +1,86 @@
+{
+  "target": "tools/downgrade-cases.sh",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_bash32_contract.DowngradeCases"
+  ],
+  "mutants": [
+    {
+      "name": "bad usage exits 1",
+      "old": "exit 2",
+      "new": "exit 1"
+    },
+    {
+      "name": "another bash is accepted",
+      "old": "if [[ $running != \"$1\" ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the pin is not read from the file",
+      "old": "pin=$(sed -n 's/^RTK_TAG=v//p' \"$root/pins/rtk.env\")",
+      "new": "pin=1.1.0"
+    },
+    {
+      "name": "a pin file with no version is accepted",
+      "old": "if [[ ! $pin =~ ^[0-9]+\\.[0-9]+\\.[0-9]+ ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "a fake that was never asked passes",
+      "old": "asked || note \"the fake rtk was never asked\"",
+      "new": ":"
+    },
+    {
+      "name": "older: any exit code passes",
+      "old": "want_exit 0\nverdict older",
+      "new": "verdict older"
+    },
+    {
+      "name": "newer: any exit code passes",
+      "old": "want_exit 1\nwant_text \"the installed",
+      "new": "want_text \"the installed"
+    },
+    {
+      "name": "newer: the two versions are not looked for",
+      "old": "want_text \"the installed rtk is $newer, newer than the pinned $pin\"\n",
+      "new": ""
+    },
+    {
+      "name": "newer: the flag is not looked for",
+      "old": "want_text --allow-downgrade\n",
+      "new": ""
+    },
+    {
+      "name": "slow: any exit code passes",
+      "old": "want_exit 0\nverdict slow",
+      "new": "verdict slow"
+    },
+    {
+      "name": "hangs: any exit code passes",
+      "old": "want_exit 1\n((took",
+      "new": "((took"
+    },
+    {
+      "name": "hangs: the time limit is not held",
+      "old": "((took < 15))",
+      "new": "((took < 100))"
+    },
+    {
+      "name": "hangs: the reason is not looked for",
+      "old": "want_text \"can't be read\"\n",
+      "new": ""
+    },
+    {
+      "name": "hangs: a fake left running passes",
+      "old": "kill -0 \"$pid\" 2>/dev/null",
+      "new": "false"
+    },
+    {
+      "name": "a failed case exits 0",
+      "old": "((failed == 0)) || exit 1",
+      "new": "((failed == 0)) || exit 0"
+    }
+  ]
+}

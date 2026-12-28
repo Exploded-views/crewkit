@@ -1,0 +1,285 @@
+{
+  "target": "tools/lint-skills.py",
+  "suite": [
+    "bash",
+    "-c",
+    "git init -q . && python3 -m unittest tests.test_lint_node_stack"
+  ],
+  "mutants": [
+    {
+      "name": "an unknown key in the pins file is allowed [test_an_unknown_key_fails]",
+      "old": "if key not in NODE_STACK_KEYS:",
+      "new": "if False:"
+    },
+    {
+      "name": "a duplicate key in the pins file is allowed [test_a_duplicate_key_fails]",
+      "old": "if key in seen:",
+      "new": "if False:"
+    },
+    {
+      "name": "a missing key in the pins file is not reported [test_a_missing_key_fails]",
+      "old": "if key not in seen:",
+      "new": "if False:"
+    },
+    {
+      "name": "the pins image regex accepts an uppercase name [test_an_uppercase_name_fails]",
+      "old": "[a-z0-9][a-z0-9._/-]*@sha256",
+      "new": "[A-Za-z0-9][A-Za-z0-9._/-]*@sha256"
+    },
+    {
+      "name": "UNPINNED is accepted in lower case [test_a_lowercase_unpinned_fails]",
+      "old": "value != \"UNPINNED\" and",
+      "new": "value.upper() != \"UNPINNED\" and"
+    },
+    {
+      "name": "the :latest scan of the template is removed [test_latest_in_the_template_fails]",
+      "old": "elif \":latest\" in p:",
+      "new": "elif False:"
+    },
+    {
+      "name": "the host-path mount scan of the template is removed [test_a_host_path_mount_fails]",
+      "old": "elif NS_MOUNT_RE.search(line):",
+      "new": "elif False:"
+    },
+    {
+      "name": "a literal image in the template is allowed [test_a_literal_image_fails, test_a_literal_image_in_another_service_fails]",
+      "old": "if value is not None and value not in (NS_VAR_TAILNET, NS_VAR_CREW):",
+      "new": "if False:"
+    },
+    {
+      "name": "the option scan (privileged, devices, cap_add, env_file, ports) is removed [test_privileged_fails, test_devices_fails, test_cap_add_fails, test_env_file_fails, test_ports_fails]",
+      "old": "elif NS_TOKEN_RE.search(p):",
+      "new": "elif False:"
+    },
+    {
+      "name": "the host scan (network_mode, pid, ipc set to host) is removed [test_network_mode_host_fails, test_pid_host_and_ipc_host_fail]",
+      "old": "elif NS_HOST_RE.search(p):",
+      "new": "elif False:"
+    },
+    {
+      "name": "stack rule 1: a service other than tailnet and crew is accepted [test_a_third_service_fails]",
+      "old": "if cur not in var_of:",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 2: a service may carry the other service's image variable [test_a_service_without_its_image_variable_fails, test_each_requirement_is_reported_once]",
+      "old": "if text != f\"image: {image}\":",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 3: network_mode is accepted in the tailnet service [test_network_mode_on_the_tailnet_service_fails]",
+      "old": "elif cur == \"crew\" and text == 'network_mode: \"service:tailnet\"':",
+      "new": "elif text == 'network_mode: \"service:tailnet\"':"
+    },
+    {
+      "name": "stack rule 3: a crew network_mode with another value is not named [test_a_crew_service_in_another_network_mode_fails]",
+      "old": "elif cur == \"crew\" and text.startswith(\"network_mode:\"):",
+      "new": "elif False:"
+    },
+    {
+      "name": "stack rule 3: the crew service may have no network_mode [test_a_crew_service_outside_the_tailnet_namespace_fails, test_each_requirement_is_reported_once]",
+      "old": "if not netmode:",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 4: the tailnet service may lack TS_USERSPACE=true [test_a_tailnet_service_with_no_environment_block_fails_for_the_userspace_flag]",
+      "old": "if not userspace:",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 4: TS_USERSPACE=true under the crew service counts for the tailnet service [test_the_userspace_flag_under_the_crew_service_does_not_count_for_the_tailnet_service]",
+      "old": "if cur == \"tailnet\":\n                userspace = True",
+      "new": "if True:\n                userspace = True"
+    },
+    {
+      "name": "stack rule 5: the tailnet service may mount a volume other than tailnet-state [test_the_tailnet_service_mounts_only_tailnet_state]",
+      "old": "if cur == \"tailnet\" and item.group(1) != \"tailnet-state\":",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 5: the crew service may mount tailnet-state [test_the_crew_service_cannot_mount_the_tailnet_state]",
+      "old": "if cur == \"crew\" and item.group(1) == \"tailnet-state\":",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 6: a template with no tailnet service passes [test_a_missing_tailnet_service_fails]",
+      "old": "if \"tailnet\" not in services:",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 6: a template with no crew service passes [test_a_missing_crew_service_fails]",
+      "old": "if \"crew\" not in services:",
+      "new": "if False:"
+    },
+    {
+      "name": "main() no longer calls check_node_stack [test_main_runs_the_check]",
+      "old": "    check_pins()\n    check_node_stack()\n",
+      "new": "    check_pins()\n"
+    },
+    {
+      "name": "a present file is reported missing and a missing one is read (the is_file test is inverted) [test_a_good_pair_passes]",
+      "old": "        if path.is_file():\n            check(path)\n        else:",
+      "new": "        if not path.is_file():\n            check(path)\n        else:"
+    },
+    {
+      "name": "a CR line ending in the pins file is no longer refused (a comment line carrying one passes, a data line fails with another message) [test_a_cr_in_a_comment_line_fails_and_says_so]",
+      "old": "if \"\\r\" in text:\n        err(path, \"CR line endings (use LF)\")",
+      "new": "if False:\n        err(path, \"CR line endings (use LF)\")"
+    },
+    {
+      "name": "the docker.sock scan of the template is removed (a socket in a mount line is still caught as a host path) [test_the_docker_socket_outside_a_mount_line_fails]",
+      "old": "if \"docker.sock\" in p:",
+      "new": "if False:"
+    },
+    {
+      "name": "the long-form source scan of the template is removed [test_a_long_form_volume_with_a_host_path_source_fails]",
+      "old": "elif NS_SOURCE_RE.search(p):",
+      "new": "elif False:"
+    },
+    {
+      "name": "the long-form bind scan of the template is removed [test_a_long_form_volume_of_type_bind_fails]",
+      "old": "elif NS_BIND_RE.search(p):",
+      "new": "elif False:"
+    },
+    {
+      "name": "the leftover-variable scan of the template is removed [test_a_leftover_variable_fails_naming_it]",
+      "old": "if \"$\" in rest:",
+      "new": "if False:"
+    },
+    {
+      "name": "TS_USERSPACE is accepted with any value [test_userspace_networking_set_to_anything_but_true_fails]",
+      "old": "if text != \"- TS_USERSPACE=true\":\n                return n, \"an environment item other than TS_USERSPACE=true\"",
+      "new": "if not text.startswith(\"- TS_USERSPACE=\"):\n                return n, \"an environment item other than TS_USERSPACE=true\""
+    },
+    {
+      "name": "a tree with neither file is no longer left alone [test_neither_file_present_passes_silently]",
+      "old": "if not env.exists() and not compose.exists():",
+      "new": "if False:"
+    },
+    {
+      "name": "a tree with only one of the two files is left alone too [test_only_the_pins_file_present_is_an_error_naming_the_template, test_only_the_template_present_is_an_error_naming_the_pins_file]",
+      "old": "if not env.exists() and not compose.exists():",
+      "new": "if not env.exists() or not compose.exists():"
+    },
+    {
+      "name": "the trailing whitespace of an image value is not trimmed [test_an_image_value_with_trailing_whitespace_passes]",
+      "old": "value = im.group(1).strip() if im else None",
+      "new": "value = im.group(1).lstrip() if im else None"
+    },
+    {
+      "name": "grammar: any byte is accepted",
+      "old": "if NS_BYTE_RE.search(body):",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: a NUL byte is not looked for",
+      "old": "if nul:",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: a service with no image passes when another line follows it",
+      "old": "if \"image\" not in keys:",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: a last service with no image passes",
+      "old": "if service and \"image\" not in keys:",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: any top-level line is accepted",
+      "old": "if text not in (\"services:\", \"volumes:\"):",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: a top-level block may be given twice",
+      "old": "if text in tops:",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: a name line may carry anything",
+      "old": "NS_NAME_RE = re.compile(r\"([a-z][a-z0-9_-]*):\")",
+      "new": "NS_NAME_RE = re.compile(r\"(.*)\")"
+    },
+    {
+      "name": "grammar: any service line is accepted",
+      "old": "return n, \"a service line outside the allowed shapes\"",
+      "new": "word = \"other\""
+    },
+    {
+      "name": "grammar: a service key may be given twice",
+      "old": "if word in keys:",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: any environment item is accepted",
+      "old": "if text != \"- TS_USERSPACE=true\":",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: any volume item is accepted",
+      "old": "NS_ITEM_RE = re.compile(r\"- ([a-z][a-z0-9_-]*):(/[A-Za-z0-9._/-]+)\")",
+      "new": "NS_ITEM_RE = re.compile(r\"- ([^:]*):(.*)\")"
+    },
+    {
+      "name": "grammar: a volume path may hold an empty segment",
+      "old": "\"//\" in target or ",
+      "new": ""
+    },
+    {
+      "name": "grammar: a volume path may end in a slash",
+      "old": "target.endswith(\"/\") or ",
+      "new": ""
+    },
+    {
+      "name": "grammar: a volume path may hold a .. segment",
+      "old": " or \"/../\" in f\"{target}/\"",
+      "new": ""
+    },
+    {
+      "name": "grammar: a line at a wrong indent is accepted",
+      "old": "return n, \"a line at an indent where nothing is allowed\"",
+      "new": "continue"
+    },
+    {
+      "name": "grammar: an undeclared volume name is accepted",
+      "old": "if name not in declared:",
+      "new": "if False:"
+    },
+    {
+      "name": "the grammar is never run",
+      "old": "outside = None if named else ns_grammar(lines)",
+      "new": "outside = None"
+    },
+    {
+      "name": "a pins NAME may start with a dot, dash or slash",
+      "old": "[a-z0-9][a-z0-9._/-]*@sha256",
+      "new": "[a-z0-9._/-]+@sha256"
+    },
+    {
+      "name": "a NUL byte in the pins file is not looked for [test_a_nul_byte_in_the_pins_file_fails_in_a_comment_too]",
+      "old": "if at >= 0:",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: a service name may be given twice [test_a_service_name_or_a_volume_name_given_twice_fails]",
+      "old": "if cur in services:",
+      "new": "if False:"
+    },
+    {
+      "name": "grammar: a volume name may be given twice [test_a_service_name_or_a_volume_name_given_twice_fails]",
+      "old": "if name.group(1) in declared:",
+      "new": "if False:"
+    },
+    {
+      "name": "stack rule 6: no top-level volumes: block passes [test_no_volumes_block_and_no_mounts_is_reported_as_that_alone]",
+      "old": "    if \"volumes:\" not in tops:\n        return 0, \"no top-level volumes: block\"",
+      "new": "    if False:\n        return 0, \"no top-level volumes: block\""
+    },
+    {
+      "name": "a missing thing is reported with a line number [test_a_missing_thing_is_reported_with_no_line_number]",
+      "old": "where = f\"line {outside[0]}: \" if outside[0] else \"\"",
+      "new": "where = f\"line {outside[0]}: \""
+    }
+  ]
+}

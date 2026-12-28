@@ -26,7 +26,7 @@ not ok 1 check with no --model asks for review_model (default opus), and an empt
 not ok 1 CREWKIT_REVIEW_MODEL can't change the model check, to empty or to another model; a settings file can
 FAILED (failures=1)
 
-## Settings come from the main checkout (owner-approved, 2026-10-26)
+## Settings come from the main checkout
 
 not ok 1 settings come from the main checkout: a lane worktree's crewkit.local.md can't weaken lane-land
 #   `[ "$status" -eq 33 ]' failed

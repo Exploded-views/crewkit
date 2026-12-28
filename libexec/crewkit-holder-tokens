@@ -62,9 +62,17 @@ export NTFY_AUTH_FILE=$work NTFY_AUTH_DEFAULT_ACCESS=deny-all
 if [[ ! -s $work ]]; then
   # `ntfy user add` needs a database to exist, and only a server start makes one: start one on
   # loopback until the file appears, then stop it.
-  NTFY_LISTEN_HTTP=127.0.0.1:$((20000 + RANDOM % 20000)) ntfy serve >/dev/null 2>&1 &
+  # The server is long-lived: without the lock's descriptor, so it cannot keep the lock if we are killed.
+  (
+    lock_fd=${CK_LOCK_FD[holder-tokens]}
+    exec {lock_fd}>&-
+    NTFY_LISTEN_HTTP=127.0.0.1:$((20000 + RANDOM % 20000)) exec ntfy serve
+  ) >/dev/null 2>&1 &
   pid=$!
-  for _ in $(seq 40); do [[ -s $work ]] && break; sleep 0.5; done
+  # The bound is 20 seconds of the clock, not 40 passes: a `sleep` that returns early (a stub, a signal)
+  # must not shorten the wait.
+  deadline=$((SECONDS + 20))
+  while ((SECONDS < deadline)); do [[ -s $work ]] && break; sleep 0.5; done
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   [[ -s $work ]] || ck_die 1 "ntfy did not create its user database"

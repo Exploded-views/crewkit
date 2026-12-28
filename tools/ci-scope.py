@@ -36,9 +36,10 @@ import subprocess
 import sys
 
 # tools/mutate.sh, and every file it reads or runs (it says so itself: the suite is
-# tests/install.bats, and it calls tools/get-bats.sh and tools/heavy_lock.py).
+# tests/install.bats, and it calls tools/get-bats.sh, tools/heavy_lock.py and tools/signal_scope.py).
 MUTATE_SH = "tools/mutate.sh"
-MUTATE_READS = ("install.sh", "tools/get-bats.sh", "tools/heavy_lock.py", "tests/install.bats")
+MUTATE_READS = ("install.sh", "tools/get-bats.sh", "tools/heavy_lock.py", "tools/signal_scope.py",
+                "tests/install.bats")
 # What tests/install.bats (the suite tools/mutate.sh runs) loads: a test checks it is every `load`.
 BATS_LOADS = ("tests/helpers.bash",)
 # The workflow that defines the install-mutants job: a change to it could break that job.

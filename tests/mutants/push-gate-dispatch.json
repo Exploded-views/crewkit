@@ -7,6 +7,11 @@
   ],
   "mutants": [
     {
+      "name": "dispatcher: a cat failure on the ref list ignored",
+      "old": "input=$(cat) || { echo \"push-gate: gate error: refusing push (the list of refs can't be read)\" >&2; exit 1; }",
+      "new": "input=$(cat)"
+    },
+    {
       "name": "dispatcher: gate failure ignored",
       "old": "\"${0%/*}/../push-gate.sh\" hook \"$@\" || exit 1",
       "new": "\"${0%/*}/../push-gate.sh\" hook \"$@\""

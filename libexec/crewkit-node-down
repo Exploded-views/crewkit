@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# crewkit node down [--purge] [--dry-run]
+#
+# Stop and remove the node stack's containers and network: docker compose, project crewkit-node.
+# The named volumes are kept unless --purge is given. Compose's own output goes to stderr.
+#
+#   --purge    remove the stack's volumes too.
+#   --dry-run  print the command and run no docker.
+#
+# Exit: 0 done; 1 docker compose failed; 64 usage; 78 docker compose is not available.
+set -uo pipefail
+: "${CK_ROOT:?crewkit-node-down is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+
+usage() { ck_die 64 "usage: crewkit node down [--purge] [--dry-run]"; }
+
+purge=0 dry=0
+while (($#)); do
+  case $1 in
+    --purge) ((!purge)) || usage; purge=1 ;;
+    --dry-run) ((!dry)) || usage; dry=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+cmd=(docker compose -p crewkit-node down)
+volumes=kept
+if ((purge)); then
+  cmd+=(--volumes)
+  volumes=removed
+fi
+
+if ((dry)); then
+  printf 'node down: %s\n' "${cmd[*]}"
+  printf 'node down: dry run, nothing was run\n'
+  exit 0
+fi
+
+# Without -f, compose would read a compose file it finds in the working directory or above, or one a
+# COMPOSE_* variable leads to, and act on that file's services and volumes: run it from / with none.
+cd / || ck_die 1 "cannot cd to /"
+for v in "${!COMPOSE_@}"; do unset "$v"; done
+docker compose version >/dev/null 2>&1 || ck_die 78 "docker compose is not available, and nothing was installed"
+"${cmd[@]}" >&2 || ck_die 1 "docker compose down failed"
+printf 'node down: stack stopped, volumes %s (project crewkit-node)\n' "$volumes"
+exit 0

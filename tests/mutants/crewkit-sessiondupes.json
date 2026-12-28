@@ -1,0 +1,70 @@
+{
+  "target": "libexec/ck/sessiondupes.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-doctor.bats"
+  ],
+  "mutants": [
+    {
+      "name": "finished agents are counted",
+      "old": "select(.status != \"done\")",
+      "new": "select(true)"
+    },
+    {
+      "name": "hand is a single-holder role",
+      "old": "CK_SINGLE_HOLDER_ROLES='lead bridge'",
+      "new": "CK_SINGLE_HOLDER_ROLES='lead bridge hand'"
+    },
+    {
+      "name": "bridge is not a single-holder role",
+      "old": "CK_SINGLE_HOLDER_ROLES='lead bridge'",
+      "new": "CK_SINGLE_HOLDER_ROLES='lead'"
+    },
+    {
+      "name": "agent names are compared case-folded",
+      "old": "group_by(.name)",
+      "new": "group_by(.name | ascii_downcase)"
+    },
+    {
+      "name": "a zombie process is counted",
+      "old": "[[ ${st%% *} != Z ]] || continue",
+      "new": "true"
+    },
+    {
+      "name": "a non-claude process is counted",
+      "old": "[[ ${args[0]##*/} == claude ]] || continue",
+      "new": "true"
+    },
+    {
+      "name": "the --resume=ID form is not read",
+      "old": "        --resume=*) id=${args[a]#--resume=}; break ;;\n",
+      "new": ""
+    },
+    {
+      "name": "one claude process is a duplicate",
+      "old": "(($# > 1)) && echo \"claude session",
+      "new": "(($# > 0)) && echo \"claude session"
+    },
+    {
+      "name": "one wake.map line is a duplicate bus name",
+      "old": "((${bus_n[$bus]} > 1)) &&",
+      "new": "((${bus_n[$bus]} > 0)) &&"
+    },
+    {
+      "name": "unnamed agents are one name",
+      "old": "select(.name != null)",
+      "new": "select(true)"
+    },
+    {
+      "name": "the role list is matched as a substring",
+      "old": "($roles | split(\" \")) as $single",
+      "new": "$roles as $single"
+    },
+    {
+      "name": "no sessions is read as an unreadable herdr",
+      "old": "    [[ -n $sname ]] || continue\n",
+      "new": ""
+    }
+  ]
+}

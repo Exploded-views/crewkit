@@ -1,0 +1,52 @@
+# RED: tests/test_mutate.py MutateTempFolders before tools/mutate.py gives each suite run a temp folder of its own
+# python3 -m unittest -v tests.test_mutate.MutateTempFolders
+# Eight of nine tests fail: what a suite leaves in its temp folder stays in the runner's (11 failures, since one test has a
+# subtest for each of its three runs). The ninth, the length of the path, holds what is so already.
+
+FAIL: test_the_folders_a_suite_leaves_do_not_pile_up_in_the_runners_temp_folder
+AssertionError: Lists differ: ['tmpxsowvz2c', 'tmphra7wqq8', 'tmppc5mh06v'] != []
+
+FAIL: test_nothing_stays_when_the_unmutated_suite_fails
+AssertionError: Lists differ: ['tmpyzy9meif'] != []
+
+FAIL: test_folders_a_suite_left_without_rights_are_removed_too
+AssertionError: Lists differ: ['tmprapwdu2v', 'tmpjyh39pr0', 'tmpmonm4v2u'] != []
+
+FAIL: test_a_signal_during_a_hung_mutant_leaves_nothing_in_the_runners_temp_folder
+AssertionError: Lists differ: ['tmpo_ox5qjq', 'tmp_n3agj44'] != []
+
+FAIL: test_a_folder_that_cannot_be_removed_is_named_and_changes_no_result
+AssertionError: 0 != 1
+
+Also red, for the same reason: test_a_link_a_suite_left_is_removed_and_never_followed,
+test_nothing_stays_of_a_mutant_that_timed_out_and_it_is_gone_before_the_next_run,
+test_each_suite_run_gets_a_new_empty_private_temp_folder_and_the_one_before_is_gone
+
+Ran 9 tests in 8.873s
+FAILED (failures=11)
+
+# The same for tools/mutate-check-workflows.py, the runner with a fixed list: its suite calls replaced by one that leaves a
+# closed folder each time. 38 runs, 38 folders stay
+FAIL: test_the_check_workflows_runner_gives_each_suite_run_its_own_temp_folder_and_removes_it
+AssertionError: Lists differ: ['tmpdy9p9j9i', 'tmprspiqc54', 'tmp_oxsxos[523 chars]av7'] != []
+First list contains 38 additional elements.
+
+Ran 1 test in 0.130s
+FAILED (failures=1)
+
+# After the first review: five tests more. The folder's name grew with the number of the run; a folder swapped for a link
+# during the removal led it outside, to delete and to change a mode; after a signal in the last removal nothing named what
+# stayed; and a suite that closed the folder above its own ended the run in a traceback
+FAIL: test_the_temp_folder_is_as_long_in_every_run_as_in_the_first
+AssertionError: Lists differ: [66, 67, 68] != [66]
+FAIL: test_a_folder_swapped_for_a_link_during_the_removal_deletes_nothing_behind_the_link
+AssertionError: False is not true : a file outside the tree was deleted
+FAIL: test_a_folder_swapped_for_a_link_gets_no_rights_given_through_the_link
+AssertionError: Lists differ: [448] != [320]
+FAIL: test_a_signal_in_the_last_removal_still_names_everything_that_stays
+AssertionError: 0 != 1
+FAIL: test_a_run_whose_folders_cannot_be_made_ends_the_run_as_a_failed_launch
+AssertionError: 'Traceback' unexpectedly found
+
+Ran 5 tests in 0.494s
+FAILED (failures=5)

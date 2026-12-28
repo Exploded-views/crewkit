@@ -1,0 +1,25 @@
+{
+  "target": "libexec/crewkit-sockwrite",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-sockwrite.bats"
+  ],
+  "mutants": [
+    {
+      "name": "no frame is ever an error frame: a refusal is reported as ok (killed by: refused: an error frame is reported by type and reason class, never by its text)",
+      "old": "    if isinstance(frame, dict) and frame.get(\"type\") in ERROR_TYPES:\n",
+      "new": "    if False:\n"
+    },
+    {
+      "name": "the hard limit is a hundred times longer: a server that never reads is waited for (killed by: the 5 s hard limit holds for the whole writer)",
+      "old": "    hard = start + limit\n",
+      "new": "    hard = start + limit * 100\n"
+    },
+    {
+      "name": "a last frame with no trailing newline is dropped at the end of the stream (killed by: refused: an error frame with no trailing newline, then the close, is parsed like any other)",
+      "old": "            return error_frame(buf) if buf.strip() else None\n",
+      "new": "            return None\n"
+    }
+  ]
+}

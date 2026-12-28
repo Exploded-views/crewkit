@@ -1,0 +1,350 @@
+#!/usr/bin/env bash
+# crewkit net join --mode userspace|system|container --node NAME --model FILE
+#                  (--key-file FILE | --key-env NAME) [--dry-run]
+#
+# Put one node on the tailnet with the owner's key. The owner mints every key; this verb never
+# does. FILE is the net model (libexec/ck/netmodel.sh's rules: absolute or ~/, 64/65 refusals).
+# --mode must equal the model's mode for NODE. docs/net.md has the rules.
+#
+# Key providers (exactly one, except with --dry-run, which reads neither):
+#   --key-file F   a regular file, not a link, owned by the caller, mode 0400 or 0600 (and no ACL: no
+#                  + after the mode in ls -l), one non-empty line of at most 512 bytes. The checked
+#                  line is COPIED (builtins only) to a file of mode 0600 in a 0700 directory made
+#                  just before `up`; tailscale gets --auth-key=file:<the copy>, never F, so a swap
+#                  of F after the check changes nothing.
+#   --key-env NAME the variable NAME (uppercase) is read once and unset BEFORE any child process of
+#                  this verb starts (the doctor preflight and tailscale never see it); the value
+#                  stays in an unexported shell variable until it is written, just before the `up`
+#                  call, to a file of mode 0600 in a 0700 directory made then. The directory is
+#                  removed on every exit path. Passed to tailscale as --auth-key=file:<that file>.
+# In container mode neither provider makes a file on the host: see below.
+# The key value is never echoed, never in argv, never exported, never logged.
+#
+# Steps: the model gives the expected tags (member tag:crew-<crew> + tag:node-<node>, lead tag:mc,
+# rented tag:rented-<job>); net.login_server (user-only) must be an https URL; the doctor's net
+# checks must show no FAIL net line (a node that has not joined yet is the one tolerated: state
+# NeedsLogin, Stopped or NoState); then `tailscale up` with the per-role flags; then `status --json`
+# must be Running with .Self.Tags equal, as a set, to the expected tags. Tags come from the owner's
+# key: this verb never advertises tags, routes or an exit node, and never resets or re-auths.
+# On a mismatch it does not log the node out (the owner can).
+#
+# Container mode runs everything in the node stack's sidecar, with `docker compose -p crewkit-node
+# exec -T tailnet`, from / with every COMPOSE_* variable unset. It runs no host tailscale, reads no
+# net.socket and runs no doctor. Its preflight: net.coordinator is headscale or tailscale, docker
+# compose answers, the sidecar's `status --json` is a JSON object (in any state), and the daemon's
+# version there is at or above TAILSCALE_MIN. The key is one line on the stdin of the `up` exec
+# call; a constant script in the sidecar puts it in a private file for `tailscale up` and removes it.
+#
+# --dry-run prints the plan (the key file shown as <key-file>); it runs no tailscale, no docker and
+# no doctor, reads no key source and creates nothing (only the model is read, with jq). With
+# --key-env it unsets the named variable (without reading it) before any child starts.
+#
+# Exit: 0 joined; 64 usage; 65 the model or the key is invalid, or --mode is not the model's;
+# 78 a setting or the preflight refuses; 1 `tailscale up` failed or the post-check mismatched.
+set -uo pipefail
+set +x +a
+: "${CK_ROOT:?crewkit-net-join is run by bin/crewkit}"
+# common.sh and netmodel.sh define functions and run builtins only at source time. lib/settings.sh
+# starts child processes (find), so it is sourced below, after the --key-env variable is unset.
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/netmodel.sh"
+
+usage() { ck_die 64 "usage: crewkit net join --mode userspace|system|container --node NAME --model FILE (--key-file FILE | --key-env NAME) [--dry-run]"; }
+
+# The temp directory of --key-env, removed on every exit path.
+tmpd=''
+# shellcheck disable=SC2329  # run by the traps below
+cleanup() {
+  if [[ -n $tmpd ]]; then
+    rm -rf -- "$tmpd"
+    tmpd=''
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+umask 077
+LC_ALL=C
+
+# The version floor of container mode, read and compared as the doctor's net_floor, net_version and
+# net_older do.
+net_floor() {
+  local v
+  v=$(grep -E "^$1=" "$CK_ROOT/libexec/ck/tailnet-floors.env" 2>/dev/null | tail -1)
+  v=${v#*=}
+  [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "$v"
+  return 0
+}
+net_version() {
+  local v=${1%%$'\n'*}
+  v=${v#v}
+  v=${v%%-*}
+  [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "$v"
+  return 0
+}
+net_older() {
+  local IFS=. i a b
+  read -ra a <<<"$1"
+  read -ra b <<<"$2"
+  for i in 0 1 2; do
+    ((10#${a[i]} < 10#${b[i]})) && return 0
+    ((10#${a[i]} > 10#${b[i]})) && return 1
+  done
+  return 1
+}
+
+# What the sidecar runs for `up` in container mode: a constant. The up arguments are its positional
+# parameters and the key is its stdin; it returns tailscale's status. The key's directory is under
+# /dev/shm, the container's own memory: it goes with the container even if the script is killed.
+# shellcheck disable=SC2016  # expanded by the sidecar's sh, not here
+join_script='umask 077
+d=
+rmd() { [ -z "$d" ] || rm -rf -- "$d"; }
+trap rmd EXIT
+trap "exit 129" HUP
+trap "exit 130" INT
+trap "exit 143" TERM
+d=$(mktemp -d /dev/shm/crewkit-join.XXXXXX) || exit 1
+cat >"$d/key" || exit 1
+tailscale "$@" "--auth-key=file:$d/key"'
+
+mode='' node='' file='' keyfile='' keyenv='' dry=0
+while (($#)); do
+  case $1 in
+    --mode) (($# >= 2)) || usage; [[ -z $mode ]] || usage; mode=$2; shift ;;
+    --node) (($# >= 2)) || usage; [[ -z $node ]] || usage; node=$2; shift ;;
+    --model) (($# >= 2)) || usage; [[ -z $file ]] || usage; file=$2; shift ;;
+    --key-file) (($# >= 2)) || usage; [[ -z $keyfile ]] || usage; keyfile=$2; shift ;;
+    --key-env) (($# >= 2)) || usage; [[ -z $keyenv ]] || usage; keyenv=$2; shift ;;
+    --dry-run) dry=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+[[ -n $mode && -n $node && -n $file ]] || usage
+case $mode in userspace | system | container) ;; *) ck_die 64 "--mode must be userspace, system or container" ;; esac
+[[ $node =~ ^[a-z][a-z0-9-]{0,30}$ ]] || ck_die 64 "--node must match ^[a-z][a-z0-9-]{0,30}\$"
+
+if ((!dry)); then
+  [[ -n $keyfile && -n $keyenv ]] && ck_die 64 "give --key-file or --key-env, not both"
+  [[ -n $keyfile || -n $keyenv ]] || ck_die 64 "give --key-file FILE or --key-env NAME (the owner mints the key)"
+  if [[ -n $keyenv ]]; then
+    [[ $keyenv =~ ^[A-Z][A-Z0-9_]{0,63}$ ]] || ck_die 64 "--key-env must name an uppercase variable"
+    case $keyenv in PATH | HOME | TMPDIR | IFS | PWD | SHELL | USER | BASH | CK_*) ck_die 64 "--key-env: $keyenv is not a key variable" ;; esac
+  else
+    # shellcheck disable=SC2088  # the literal text ~/ is what is matched
+    case $keyfile in '~/'*) keyfile=$HOME/${keyfile#'~/'} ;; esac
+    [[ $keyfile == /* ]] || ck_die 64 "--key-file must be an absolute path or start with ~/"
+  fi
+fi
+
+# --key-env: read once and unset, and only then any child process. Everything from the top of the
+# script to the unset below is builtins (no command substitution, no external command). The value
+# stays in the unexported shell variable val until the `tailscale up` call.
+val=''
+export -n val
+if ((dry)); then
+  # A dry run reads no key source, but still drops the variable before any child starts.
+  if [[ $keyenv =~ ^[A-Z][A-Z0-9_]{0,63}$ ]]; then
+    case $keyenv in PATH | HOME | TMPDIR | IFS | PWD | SHELL | USER | BASH | CK_*) ;; *) unset "$keyenv" ;; esac
+  fi
+elif [[ -n $keyenv ]]; then
+  val=${!keyenv-}
+  unset "$keyenv"
+  val=${val%$'\n'}
+  if [[ -z $val || $val == *$'\n'* || ${#val} -gt 512 || ! $val =~ [^[:space:]] ]]; then
+    unset val
+    ck_die 65 "the --key-env variable must hold one non-empty line of at most 512 bytes"
+  fi
+fi
+
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+
+# --- the model: role, crew, job
+model=$(ck_net_model_load "$file") || exit $?
+info=$(printf '%s\n' "$model" | jq -r --arg n "$node" '
+  .nodes[$n] as $x
+  | if $x == null then "none"
+    else ($x.role + " " + $x.mode),
+         ([.crews | to_entries[] | select(.value.nodes | index($n)) | .key] | .[0] // ""),
+         ($x.job // "")
+    end') || ck_die 1 "jq could not read the model"
+mapfile -t lines < <(printf '%s\n' "$info")
+[[ ${lines[0]-none} != none ]] || ck_die 65 "no node $node in the net model"
+role=${lines[0]%% *} nmodel=${lines[0]#* } crew=${lines[1]-} job=${lines[2]-}
+[[ $mode == "$nmodel" ]] || ck_die 65 "--mode $mode, but the net model has node $node in mode $nmodel"
+
+case $role in
+  member) tags=("tag:crew-$crew" "tag:node-$node") extra=(--ssh) ;;
+  lead) tags=(tag:mc) extra=(--shields-up) ;;
+  rented) tags=("tag:rented-$job") extra=(--shields-up) ;;
+  *) ck_die 65 "node $node has no usable role in the net model" ;;
+esac
+etags=$(jq -rn '$ARGS.positional | sort | join(",")' --args "${tags[@]}") || ck_die 1 "jq failed"
+etagsj=$(jq -cn '$ARGS.positional | sort' --args "${tags[@]}") || ck_die 1 "jq failed"
+
+# --- the key file (a --key-file; the env's temp file was made by us)
+if ((!dry)) && [[ -z $keyenv ]]; then
+  # keyfile_check FILE: exit 65 unless FILE is a private regular file with one plausible line.
+  keyfile_check() {
+    local f=$1 lsout perm line extra fd rc
+    [[ ! -L $f ]] || ck_die 65 "the key file must not be a link"
+    [[ -f $f ]] || ck_die 65 "the key file must be a regular file"
+    [[ -O $f ]] || ck_die 65 "the key file must be owned by you"
+    lsout=$(ls -ld -- "$f" 2>/dev/null) || ck_die 65 "cannot read the key file"
+    [[ ${lsout:10:1} != + ]] || ck_die 65 "the key file has an access control list (ACL); remove it"
+    perm=${lsout:0:10}
+    [[ $perm == -r-------- || $perm == -rw------- ]] || ck_die 65 "the key file must be mode 0400 or 0600"
+    exec {fd}<"$f" || ck_die 65 "cannot read the key file"
+    IFS= read -r -n 514 line <&"$fd"
+    rc=$?
+    extra=''
+    if ((rc == 0)); then
+      if IFS= read -r -n 1 extra <&"$fd"; then extra=yes; fi
+    fi
+    exec {fd}<&-
+    if [[ -z $line || ! $line =~ [^[:space:]] ]]; then
+      ck_die 65 "the key file must hold one non-empty line"
+    elif ((${#line} > 512)); then
+      ck_die 65 "the key file's line is over 512 bytes"
+    elif [[ -n $extra ]]; then
+      ck_die 65 "the key file must hold one line only"
+    fi
+    val=$line   # unexported; written to the private copy just before up
+    return 0
+  }
+  keyfile_check "$keyfile"
+fi
+
+# --- settings (user-only): net.mode, net.socket (not in container mode), net.login_server
+nmode=$(crew_setting net.mode '')
+[[ -n $nmode ]] || nmode=userspace
+[[ $nmode == "$mode" ]] || ck_die 78 "--mode $mode, but net.mode is $nmode"
+if [[ $mode == container ]]; then
+  dexec=(docker compose -p crewkit-node exec -T tailnet)
+  tsc=("${dexec[@]}" tailscale)
+else
+  nsock=$(crew_setting net.socket '')
+  # shellcheck disable=SC2088  # the literal text ~/ is what is matched
+  case $nsock in '~/'*) nsock=$HOME/${nsock#'~/'} ;; esac
+  [[ -z $nsock || $nsock == /* ]] || ck_die 78 "net.socket must be an absolute path (or start with ~/)"
+  tsc=(tailscale)
+  [[ $mode == system ]] || tsc+=("--socket=${nsock:-$HOME/.local/state/crewkit/tailnet/tailscaled.sock}")
+fi
+
+login=$(crew_setting net.login_server '')
+[[ -n $login ]] || ck_die 78 "net.login_server is not set (the coordinator's URL, in ~/.claude/crewkit.md)"
+login_re='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$'
+[[ $login =~ $login_re ]] || ck_die 78 "net.login_server must be an https URL: a host, an optional port and path, no userinfo, query or spaces"
+
+upargs=(up --timeout=60s "--login-server=$login" "--auth-key=file:<key-file>")
+upargs+=("--hostname=$node" --accept-dns=false --accept-routes=false "${extra[@]}")
+
+if ((dry)); then
+  if [[ $mode == container ]]; then
+    plan=("${tsc[@]}")
+  else
+    plan=(tailscale)
+    [[ $mode == system ]] || plan+=("--socket=<socket>")
+  fi
+  echo "join: plan for $node ($mode, $role)"
+  echo "join: expected tags ${etags}"
+  echo "join: ${plan[*]} ${upargs[*]}"
+  echo "join: dry run, nothing was run"
+  exit 0
+fi
+
+if [[ $mode == container ]]; then
+  # --- preflight: docker compose, the sidecar's answer and its daemon's version
+  coord=$(crew_setting net.coordinator '')
+  [[ $coord == headscale || $coord == tailscale ]] || ck_die 78 "preflight: net.coordinator must be headscale or tailscale"
+  # Without -f, compose would read a compose file it finds in the working directory or above, or one
+  # a COMPOSE_* variable leads to: run it from / with none.
+  cd / || ck_die 1 "cannot cd to /"
+  for v in "${!COMPOSE_@}"; do unset "$v"; done
+  docker compose version </dev/null >/dev/null 2>&1 || ck_die 78 "preflight: docker compose is not available, and nothing was installed"
+  st=$("${tsc[@]}" status --json 2>/dev/null </dev/null) || st=''
+  [[ $(jq -r type <<<"$st" 2>/dev/null) == object ]] || ck_die 78 "preflight: the sidecar's tailscale does not answer (start the stack first: crewkit node up)"
+  floor=$(net_floor TAILSCALE_MIN)
+  [[ -n $floor ]] || ck_die 78 "preflight: the floor in libexec/ck/tailnet-floors.env is missing or not MAJOR.MINOR.PATCH"
+  dv=$(net_version "$(jq -r '.Version | if type == "string" then . else empty end' <<<"$st" 2>/dev/null)")
+  [[ -n $dv ]] || ck_die 78 "preflight: cannot read the version of the sidecar's daemon"
+  ! net_older "$dv" "$floor" || ck_die 78 "preflight: the sidecar's tailscale $dv is older than $floor (no post-quantum peer handshake)"
+else
+  # --- preflight: the doctor's net lines
+  command -v tailscale >/dev/null 2>&1 || ck_die 78 "tailscale is not on PATH (start the client first)"
+  tolerated='^FAIL net-coordinator: not joined \(state (NeedsLogin|Stopped|NoState)\)$'
+  report=$("$BASH" "$CK_ROOT/libexec/crewkit-doctor" 2>/dev/null </dev/null) || true   # CK_ROOT is exported by bin/crewkit
+  sawok=0 sawclient=0 sawmode=0 refused=0 hint=0
+  while IFS= read -r l; do
+    case $l in
+      'ok net: coordinator '*) sawok=1 ;;
+      'ok net-client'*) sawclient=1 ;;
+      'ok net-mode'*) sawmode=1 ;;
+      'FAIL net'*)
+        [[ $l =~ $tolerated ]] && continue
+        printf 'crewkit: preflight: %s\n' "$l" >&2
+        refused=1
+        case $l in
+          'FAIL net-coordinator: tailscale status failed'* | 'FAIL net-client: cannot read the tailscale version'* | 'FAIL net-client: cannot confirm'*) hint=1 ;;
+        esac
+        ;;
+    esac
+  done <<<"$report"
+  if ((refused)); then
+    ((!hint)) || echo "crewkit: start the client first" >&2
+    exit 78
+  fi
+  ((sawok)) || ck_die 78 "preflight: net.coordinator is not configured"
+  ((sawclient)) || ck_die 78 "preflight: the doctor printed no ok net-client line (it stopped early or the client check did not pass)"
+  ((sawmode)) || ck_die 78 "preflight: the doctor printed no ok net-mode line (it stopped early or the mode check did not pass)"
+fi
+echo "join: preflight passed"
+
+if [[ $mode != container ]]; then
+  # --- the key file for up (from --key-env, or a copy of the checked --key-file line): made only now,
+  # for the up call (the cleanup trap removes it). tailscale never gets the original --key-file path.
+  tmp=${TMPDIR:-/tmp}
+  tmpd=$(mktemp -d "${tmp%/}/crewkit-join.XXXXXX") || { unset val; ck_die 1 "cannot make a temp directory"; }
+  kcopy=$tmpd/key
+  printf '%s\n' "$val" >"$kcopy" || { unset val; ck_die 1 "cannot write the temp key file"; }
+  unset val
+  chmod 600 "$kcopy" || ck_die 1 "cannot protect the temp key file"
+  upargs[3]="--auth-key=file:$kcopy"
+fi
+
+# --- up
+echo "join: tailscale up $node ($mode)"
+upok=1
+if [[ $mode == container ]]; then
+  # The key goes on stdin only (printf is a builtin); join_script adds --auth-key, so drop ours.
+  cargs=("${upargs[@]:0:3}" "${upargs[@]:4}")
+  printf '%s\n' "$val" | "${dexec[@]}" sh -c "$join_script" crewkit-join "${cargs[@]}" >/dev/null 2>&1 || upok=0
+  unset val
+else
+  "${tsc[@]}" "${upargs[@]}" </dev/null >/dev/null 2>&1 || upok=0
+fi
+((upok)) || ck_die 1 "tailscale up failed (nothing was changed by this verb beyond that call)"
+
+# --- post-check: Running, and exactly the expected tags
+# the node that joined, in container mode, is the sidecar: a logout run on the host would hit another node
+logout='tailscale logout'
+[[ $mode != container ]] || logout='docker compose -p crewkit-node exec tailnet tailscale logout'
+st=$("${tsc[@]}" status --json 2>/dev/null </dev/null) || ck_die 1 "tailscale status failed after up"
+got=$(jq -r '(.BackendState // "") + " " + ((.Self.Tags // []) | map(tostring) | sort | tojson)' <<<"$st" 2>/dev/null) ||
+  ck_die 1 "tailscale status is not JSON after up"
+gstate=${got%% *} gtags=${got#* }
+if [[ $gstate != Running ]]; then
+  echo "crewkit: after up the node is ${gstate:-in no state}, not Running; it is not logged out (the owner can: $logout)" >&2
+  exit 1
+fi
+if [[ $gtags != "$etagsj" ]]; then
+  echo "crewkit: tag mismatch: expected $etagsj, the node has ${gtags}; it is not logged out (the owner can: $logout)" >&2
+  exit 1
+fi
+echo "join: ok $node ($mode) tags $etags"
+exit 0

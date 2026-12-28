@@ -1,4 +1,4 @@
-# Sourced by tests/memory-notices.bats and tests/push-gate.bats (load memory-notices-helpers): its time scale and its bounded
+# Sourced by tests/memory-notices.bats and others (load memory-notices-helpers): the time scale and the bounded
 # polls. A file of its own, not inside the .bats, so tools/mutate.py can check a mutant with bash -n
 # (a .bats file is not bash) and tests/mutants/memory-notices-time-scale.json can target it.
 # shellcheck shell=bash

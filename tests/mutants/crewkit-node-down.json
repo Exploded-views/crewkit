@@ -1,0 +1,70 @@
+{
+  "target": "libexec/crewkit-node-down",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/crewkit-node-up.bats"
+  ],
+  "mutants": [
+    {
+      "name": "compose runs under another project name [down: stops the project and keeps the volumes]",
+      "old": "cmd=(docker compose -p crewkit-node down)",
+      "new": "cmd=(docker compose -p node down)"
+    },
+    {
+      "name": "down removes the volumes without --purge [down: stops the project and keeps the volumes]",
+      "old": "cmd=(docker compose -p crewkit-node down)",
+      "new": "cmd=(docker compose -p crewkit-node down --volumes)"
+    },
+    {
+      "name": "--purge keeps the volumes [down --purge: removes the volumes too]",
+      "old": "cmd+=(--volumes)",
+      "new": ":"
+    },
+    {
+      "name": "--purge says the volumes were kept [down --purge: removes the volumes too]",
+      "old": "volumes=removed",
+      "new": "volumes=kept"
+    },
+    {
+      "name": "compose output reaches stdout [down: stops the project and keeps the volumes]",
+      "old": "\"${cmd[@]}\" >&2",
+      "new": "\"${cmd[@]}\""
+    },
+    {
+      "name": "a failing down is not reported [down: a failing docker compose down is 1 and nothing says stopped]",
+      "old": "|| ck_die 1 \"docker compose down failed\"",
+      "new": "|| :"
+    },
+    {
+      "name": "compose is not probed before it is used [down: docker without the compose command is 78]",
+      "old": "docker compose version >/dev/null 2>&1 ||",
+      "new": "true ||"
+    },
+    {
+      "name": "a dry run goes on to run docker [down --dry-run: prints the command and runs no docker]",
+      "old": "if ((dry)); then",
+      "new": "if false; then"
+    },
+    {
+      "name": "a repeated --purge is accepted [down: usage errors are 64 and run no docker]",
+      "old": "--purge) ((!purge)) || usage; purge=1 ;;",
+      "new": "--purge) purge=1 ;;"
+    },
+    {
+      "name": "an unknown argument is ignored [down: usage errors are 64 and run no docker]",
+      "old": "    *) usage ;;",
+      "new": "    *) : ;;"
+    },
+    {
+      "name": "compose runs from the home directory [down: compose runs from / with no COMPOSE_ variable, so no other compose file is picked up]",
+      "old": "cd / || ck_die 1 \"cannot cd to /\"",
+      "new": ":"
+    },
+    {
+      "name": "COMPOSE_ variables reach compose [down: compose runs from / with no COMPOSE_ variable, so no other compose file is picked up]",
+      "old": "unset \"$v\"",
+      "new": ":"
+    }
+  ]
+}

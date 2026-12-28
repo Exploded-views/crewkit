@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# crewkit hands check
+# crewkit hands start NAME MODEL WORKTREE [--yes]
+#
+# `check` reads each running agent process (never a record of how it was started) whose working
+# folder is hands.root or below it, and fails when a required flag (hands.flag.<name>) is missing, a
+# required variable (hands.env.<NAME>) is missing or different, or a forbidden variable (GH_TOKEN,
+# GITHUB_TOKEN, hands.forbidden_env) is set. A process it cannot read is a failure, and so is a
+# hands.empty_dirs entry that is missing or not empty. No hand process at all is a pass. It checks
+# flags and variables only: it does not show which connectors or tools a session loaded.
+#
+# `start` opens a herdr tab in WORKTREE (under hands.root) with the required variables and starts
+# the agent in it with the required flags. It starts nothing while the check fails, is a dry run
+# without --yes, and passes only when a new hand process appears there and the check still passes.
+#
+# Only names are ever printed: flags, variables, settings keys, pids and a worktree's folder name.
+# Never a variable's, a flag's or a setting's value, a path, or herdr's own output.
+#
+# Linux only (/proc). Exit (docs/exit-codes.md): 0 ok, 1 the check or the start failed, 64 usage,
+# 78 a bad or missing setting, or a system without /proc.
+set -euo pipefail
+: "${CK_ROOT:?crewkit-hands is run by bin/crewkit}"
+export LC_ALL=C
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# settings-keys: hands.root hands.flag.<name> hands.env.<name> hands.forbidden_env hands.empty_dirs hands.process_names hands.workspace hands.kind hands.models hands.start_wait_seconds
+
+usage() {
+  echo "usage: crewkit hands check | start NAME MODEL WORKTREE [--yes]" >&2
+  exit 64
+}
+
+config() {
+  echo "crewkit: hands: $1 (docs/settings.md)" >&2
+  exit 78
+}
+
+# words KEY [DEFAULT]: the setting's comma or space separated words, one per line.
+words() {
+  local v w=()
+  v=$(crew_setting "$1" "${2-}")   # settings-keys: hands.forbidden_env hands.empty_dirs hands.process_names hands.models
+  IFS=$', \t' read -r -a w <<<"$v" || true
+  ((${#w[@]} == 0)) || printf '%s\n' "${w[@]}"
+}
+
+# expand PATH: a leading ~/ is the home directory.
+# shellcheck disable=SC2088  # a literal ~/ from a settings file
+expand() { if [[ $1 == '~/'* ]]; then printf '%s\n' "$HOME/${1#'~/'}"; else printf '%s\n' "$1"; fi; }
+
+load() {
+  local k n
+  [[ ${CK_UNAME:-$(uname -s)} == Linux && -r /proc/self/environ ]] ||
+    config "only Linux (/proc) is supported; nothing was checked"
+  # A test seam: where the process folders are read from. It can only make the check fail (see check).
+  PROC=${CK_HANDS_PROC_ROOT:-/proc}
+  [[ $PROC == /* ]] || config "CK_HANDS_PROC_ROOT must be an absolute path (a test setting)"
+  PROC=${PROC%/}
+  ROOT=$(expand "$(crew_setting hands.root)")
+  [[ $ROOT == /* ]] || config "hands.root must be set to an absolute path"
+  ROOT=$(cd -P -- "$ROOT" 2>/dev/null && pwd -P) || config "hands.root is not a folder that can be entered"
+  ROOT=${ROOT%/}
+
+  FLAGS=() FLAG_VALUES=() VARS=() VAR_VALUES=()
+  while IFS= read -r k; do
+    n=${k#hands.flag.}
+    [[ $n =~ ^[a-z0-9][a-z0-9-]*$ ]] || config "a hands.flag.<name> key is not a flag name"
+    FLAGS+=("$n")
+    FLAG_VALUES+=("$(crew_setting "$k")")   # settings-keys: hands.flag.<name>
+  done < <(crew_keys hands.flag.)
+  mapfile -t FORBIDDEN < <(printf '%s\n' GH_TOKEN GITHUB_TOKEN; words hands.forbidden_env)
+  for n in "${FORBIDDEN[@]}"; do
+    [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || config "hands.forbidden_env holds something that is not a variable name"
+  done
+  while IFS= read -r k; do
+    n=${k#hands.env.}
+    [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || config "a hands.env.<name> key is not a variable name"
+    [[ " ${FORBIDDEN[*]} " != *" $n "* ]] || config "$n is both required and forbidden"
+    VARS+=("$n")
+    VAR_VALUES+=("$(crew_setting "$k")")   # settings-keys: hands.env.<name>
+  done < <(crew_keys hands.env.)
+  ((${#FLAGS[@]} + ${#VARS[@]})) || config "set at least one hands.flag.<name> or hands.env.<name>"
+  mapfile -t NAMES < <(words hands.process_names claude)
+  ((${#NAMES[@]})) || config "hands.process_names is empty"
+}
+
+is_name() {
+  local n
+  for n in "${NAMES[@]}"; do [[ $1 != "$n" ]] || return 0; done
+  return 1
+}
+
+# gone PID: the process ended (or is a zombie) since it was listed.
+gone() {
+  local s
+  { read -r -d '' s < "$PROC/$1/stat"; } 2>/dev/null || [[ -n ${s-} ]] || return 0
+  s=${s##*) }
+  [[ $s == [ZX]* ]]
+}
+
+# unreadable PID WHAT: why a process cannot be read. When it belongs to another user the reason
+# says so, with that user's name (or "uid N"); never a path or a value.
+unreadable() {
+  local k v uid me name=''
+  {
+    while read -r k v _; do
+      [[ $k != Uid: ]] || { uid=$v; break; }
+    done < "$PROC/$1/status"
+  } 2>/dev/null || true
+  me=$(id -u 2>/dev/null) || me=''
+  if [[ ${uid-} =~ ^[0-9]+$ && $me =~ ^[0-9]+$ ]]; then
+    if [[ $uid != "$me" ]]; then
+      name=$(getent passwd "$uid" 2>/dev/null) && name=${name%%:*} || name=''
+      [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || name="uid $uid"
+      echo "another user's agent (user $name), cannot read its $2"
+      return
+    fi
+  fi
+  echo "cannot read its $2"
+}
+
+# problems PID: what is wrong with this hand, comma separated; nothing when it is as required.
+problems() {
+  local pid=$1 i a n found out=() argv=() env=()
+  { mapfile -d '' -t argv < "$PROC/$pid/cmdline"; } 2>/dev/null || true
+  ((${#argv[@]})) || { unreadable "$pid" arguments; return; }
+  { mapfile -d '' -t env < "$PROC/$pid/environ"; } 2>/dev/null ||
+    { unreadable "$pid" variables; return; }
+  for n in ${FLAGS[@]+"${FLAGS[@]}"}; do
+    found=0
+    for a in "${argv[@]:1}"; do
+      [[ $a != -- ]] || break
+      [[ $a != "--$n" && $a != "--$n="* ]] || found=1
+    done
+    ((found)) || out+=("missing-flag --$n")
+  done
+  for i in ${VARS[@]+"${!VARS[@]}"}; do
+    n=${VARS[i]} found=missing-env
+    for a in ${env[@]+"${env[@]}"}; do
+      [[ $a == "$n="* ]] || continue
+      found=wrong-env
+      [[ ${a#*=} != "${VAR_VALUES[i]}" ]] || found=''
+      break # the first one is the one getenv returns
+    done
+    [[ -z $found ]] || out+=("$found $n")
+  done
+  for n in "${FORBIDDEN[@]}"; do
+    for a in ${env[@]+"${env[@]}"}; do
+      [[ $a != "$n="* ]] || { out+=("forbidden-env $n"); break; }
+    done
+  done
+  ((${#out[@]} == 0)) || { local IFS=,; printf '%s\n' "${out[*]}" | sed 's/,/, /g'; }
+}
+
+# scan: HPID, HCWD and HBAD for every hand process.
+scan() {
+  local d pid comm argv cwd bad
+  HPID=() HCWD=() HBAD=()
+  for d in "$PROC"/[0-9]*; do
+    pid=${d#"$PROC"/}
+    comm='' argv=()
+    { read -r comm < "$d/comm"; } 2>/dev/null || true
+    if ! is_name "$comm"; then
+      { mapfile -d '' -t argv < "$d/cmdline"; } 2>/dev/null || true
+      ((${#argv[@]})) || continue
+      is_name "${argv[0]##*/}" || continue
+    fi
+    if ! cwd=$(readlink "$d/cwd" 2>/dev/null); then
+      gone "$pid" && continue
+      HPID+=("$pid") HCWD+=('') HBAD+=("$(unreadable "$pid" "working folder")")
+      continue
+    fi
+    [[ $cwd == "$ROOT" || $cwd == "$ROOT"/* ]] || continue
+    bad=$(problems "$pid")
+    [[ -z $bad ]] || ! gone "$pid" || continue
+    HPID+=("$pid") HCWD+=("$cwd") HBAD+=("$bad")
+  done
+}
+
+# label CWD: " (folder)", the first folder under the root, when it is a plain name.
+label() {
+  local r=${1#"$ROOT"}
+  [[ -n $1 ]] || return 0
+  r=${r#/}
+  r=${r%%/*}
+  r=${r%' (deleted)'}
+  [[ -n $r ]] || r=.
+  [[ $r =~ ^[A-Za-z0-9._-]+$ ]] || r=-
+  printf ' (%s)' "$r"
+}
+
+check() {
+  local i d n=0 failed=0 rc=0 left
+  while IFS= read -r d; do
+    n=$((n + 1))
+    d=$(expand "$d")
+    if [[ $d != /* || ! -d $d ]] || ! left=$(ls -A -- "$d" 2>/dev/null) || [[ -n $left ]]; then
+      echo "FAIL: hands.empty_dirs entry $n is missing or not empty"
+      rc=1
+    fi
+  done < <(words hands.empty_dirs)
+  scan
+  for i in ${HPID[@]+"${!HPID[@]}"}; do
+    if [[ -z ${HBAD[i]} ]]; then
+      echo "ok: pid ${HPID[i]}$(label "${HCWD[i]}")"
+    else
+      echo "FAIL: pid ${HPID[i]}$(label "${HCWD[i]}"): ${HBAD[i]}"
+      failed=$((failed + 1))
+      rc=1
+    fi
+  done
+  # The proc root is a test seam: with it set, a check that would pass fails instead.
+  [[ -z ${CK_HANDS_PROC_ROOT:-} || $rc -ne 0 ]] || { echo "FAIL: the proc root is overridden (a test setting)"; rc=1; }
+  echo "${#HPID[@]} process(es) checked, $failed failed"
+  echo "note: flags and variables only; loaded connectors and tools are not checked"
+  return "$rc"
+}
+
+# new_hand DIR BEFORE: true when a hand process not listed in BEFORE runs in DIR.
+new_hand() {
+  local i
+  scan
+  for i in ${HPID[@]+"${!HPID[@]}"}; do
+    [[ ${HCWD[i]} == "$1" && $2 != *" ${HPID[i]} "* ]] && return 0
+  done
+  return 1
+}
+
+start() {
+  local yes=0 a pos=() name model dir workspace kind wait models=() env_args=() flag_args=()
+  local i out pane before
+  for a in "$@"; do
+    case $a in
+      --yes) yes=1 ;;
+      -*) usage ;;
+      *) pos+=("$a") ;;
+    esac
+  done
+  ((${#pos[@]} == 3)) || usage
+  name=${pos[0]} model=${pos[1]} dir=${pos[2]}
+  [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || usage
+  [[ $model =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*(\[[a-z0-9]+\])?$ ]] || usage
+  load
+  [[ -z ${CK_HANDS_PROC_ROOT:-} ]] || { echo "FAIL: the proc root is overridden (a test setting); nothing was started"; exit 1; }
+  mapfile -t models < <(words hands.models)
+  if ((${#models[@]})) && [[ " ${models[*]} " != *" $model "* ]]; then
+    echo "crewkit: hands: the model is not in hands.models" >&2
+    exit 64
+  fi
+  if [[ $dir != /* ]] || ! dir=$(cd -P -- "$dir" 2>/dev/null && pwd -P) ||
+    [[ $dir != "$ROOT" && $dir != "$ROOT"/* ]]; then
+    echo "crewkit: hands: WORKTREE must be an existing absolute folder under hands.root" >&2
+    exit 64
+  fi
+  workspace=$(crew_setting hands.workspace)
+  [[ -n $workspace ]] || config "hands.workspace must be set to start a hand"
+  kind=$(crew_setting hands.kind claude)
+  wait=$(crew_setting hands.start_wait_seconds 30)
+  [[ $wait =~ ^[1-9][0-9]{0,2}$ ]] || config "hands.start_wait_seconds must be 1 to 999"
+  for i in ${VARS[@]+"${!VARS[@]}"}; do env_args+=(--env "${VARS[i]}=${VAR_VALUES[i]}"); done
+  for i in ${FLAGS[@]+"${!FLAGS[@]}"}; do
+    flag_args+=("--${FLAGS[i]}")
+    [[ -z ${FLAG_VALUES[i]} ]] || flag_args+=("${FLAG_VALUES[i]}")
+  done
+
+  check || { echo "crewkit: hands: the check fails, so nothing was started; fix or close what it names" >&2; exit 1; }
+  if ((!yes)); then
+    echo "dry run: would start $name with variables: ${VARS[*]-none}"
+    printf 'dry run: and flags: --name --model'
+    ((${#FLAGS[@]} == 0)) || printf ' --%s' "${FLAGS[@]}"
+    printf '\ndry run: nothing was started; add --yes\n'
+    return 0
+  fi
+  before=" ${HPID[*]-} "
+  # herdr's output can echo the arguments it was given, so none of it is passed on.
+  out=$(herdr tab create --workspace "$workspace" --cwd "$dir" --label "$name" ${env_args[@]+"${env_args[@]}"} --no-focus 2>/dev/null) ||
+    { echo "crewkit: hands: herdr could not create a tab" >&2; exit 1; }
+  pane=$(jq -r '[.. | .pane_id? // empty][0] // empty' <<<"$out" 2>/dev/null) || pane=''
+  [[ $pane =~ ^[A-Za-z0-9._:-]+$ ]] || { echo "crewkit: hands: herdr returned no pane" >&2; exit 1; }
+  herdr agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- --name "$name" --model "$model" ${flag_args[@]+"${flag_args[@]}"} >/dev/null 2>&1 ||
+    echo "crewkit: hands: herdr agent start reported an error (a folder trust prompt is a common reason)" >&2
+  SECONDS=0
+  until new_hand "$dir" "$before"; do
+    ((SECONDS < wait)) || { echo "crewkit: hands: the new hand was not seen in pane $pane; look there" >&2; exit 1; }
+    sleep 0.2
+  done
+  check || { echo "crewkit: hands: the new hand or another fails the check; close it (pane $pane)" >&2; exit 1; }
+  echo "started $name in pane $pane"
+}
+
+(($# >= 1)) || usage
+sub=$1
+shift
+case $sub in
+  check)
+    (($# == 0)) || usage
+    load
+    check
+    ;;
+  start) start "$@" ;;
+  *) usage ;;
+esac

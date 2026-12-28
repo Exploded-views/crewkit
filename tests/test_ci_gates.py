@@ -145,6 +145,22 @@ class CiGates(unittest.TestCase):
         want = set(jobs) - {"ci-ok"}
         self.assertEqual(sorted(want - got), [], "ci-ok does not need these jobs")
 
+    def test_the_install_mutants_matrix_holds_every_slice_its_step_divides_into(self):
+        cw = load_check_workflows()
+        lines = [cw.strip_comment(l).rstrip() for l in CI.read_text().splitlines()]
+        first, end = next((f, e) for name, f, e in cw.jobs(lines, []) if name == "install-mutants")
+        body = "\n".join(l for l in lines[first:end] if l)
+        runs = re.findall(r"^\s*(?:- )?run:\s*(.*)$", body, re.M)
+        self.assertEqual(len(runs), 1, runs)
+        step = re.fullmatch(r"tools/mutate\.sh --slice \$\{\{ matrix\.slice \}\}/([1-9][0-9]*)", runs[0])
+        self.assertIsNotNone(step, f"the step does not pass its matrix slice to tools/mutate.sh: {runs[0]!r}")
+        # slice is the matrix's only key: an include or exclude could add or drop a run
+        matrix = re.search(r"^    strategy:\n(?:      .*\n)*?      matrix:\n        slice: \[([^\]\n]*)\]$(?!\n        )",
+                           body, re.M)
+        self.assertIsNotNone(matrix, "no matrix of one `slice: [...]` list")
+        slices = sorted(v.strip() for v in matrix.group(1).split(","))
+        self.assertEqual(slices, sorted(str(k) for k in range(1, int(step.group(1)) + 1)))
+
     def test_a_clean_workflow_has_no_findings(self):
         self.assertEqual(strict_gate_findings(CLEAN), [])
 

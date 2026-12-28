@@ -5,17 +5,53 @@
 #
 # One line per check on stdout, in this order, `ok|warn|FAIL <check>: <detail>`:
 #   bash               bash 4.4 or newer
+#   umask              ok when the umask blocks group and other write (0022, 0027, 0077); warn
+#                      otherwise (never FAIL), naming the value
 #   tools              jq git ssh ssh-keygen (FAIL if missing), claude (warn)
 #   cli                ~/.local/bin/crewkit links to this tree's bin/crewkit
 #   pin-herdr, pin-rtk, pin-bitc, pin-memsync
 #                      the installed tool reports the version its pins/<tool>.env names
+#   bitc-record        ~/.local/bin/bitc still has the sha256 install.sh recorded in
+#                      ~/.local/share/crewkit/bitc.sha256 (tools/heavy_lock.py refuses a bitc hold
+#                      otherwise); warn when there is no bitc there. Hashes the file, never runs it.
+#                      ok means the sha256 matches: owner, mode and links are not checked, though
+#                      heavy_lock.py refuses on those too
 #   plugins            crew-nodes, agent-practice and memory-notices @crewkit are installed
 #   hooks              the rtk hook is in ~/.claude/settings.json
 #   push-gate          the gate's own `--doctor` (docs/push-gate.md#doctor-output on the gate's
 #                      branch: `<check-id> <ok|FAIL> <detail>`, exit 0, 1 or 2), folded into one line;
 #                      warn when this tree has no gate
 #   sendmessage-allow  SendMessage is in permissions.allow of ~/.claude/settings.json
+#   session-dupes      no two live sessions on this host share an identity (libexec/ck/sessiondupes.sh):
+#                      FAIL naming both when two live herdr agents share a name or a lead/bridge role, a
+#                      wake.map repeats a bus session or a claude session id, or (Linux, from /proc) two
+#                      claude processes run one `--resume` id; warn when herdr is absent or unreadable
+#                      (the other views still run) or, on macOS, for the process view. Reads only
 #   hub-inbound        on a hub only (below): no ssh key can reach this machine but the owner's
+#   net                net.coordinator is headscale or tailscale (unset: not configured, and no
+#                      other net line), net.mode is userspace, system or container, and net.socket,
+#                      when set (not in container mode, which ignores it), is an absolute path or
+#                      starts with ~/ (the home directory)
+#   net-client         the daemon's version (`.Version` of `tailscale status --json`) is at or above
+#                      TAILSCALE_MIN in libexec/ck/tailnet-floors.env; when it cannot be read, FAIL
+#                      (fail closed: `tailscale version`, the client tool's, is only named, never passes)
+#   net-coordinator    `tailscale status --json` is Running, with no coordination-server health warning
+#   net-mode           the client's TUN device matches net.mode (TUN in userspace or container mode
+#                      is a FAIL, none in system mode is a FAIL)
+#   net-headscale      when net.coordinator is headscale and headscale is on PATH: its version is at
+#                      or above HEADSCALE_MIN
+#   node-stack         the node stack's pins file, docker/node-stack.env, read by libexec/ck/nodestack.sh:
+#                      the line `crewkit node stack check` prints (ok when both images are pinned by
+#                      digest, warn when one is UNPINNED, FAIL when the file is bad); warn when this
+#                      tree has no docker/node-stack.env. Reads that one file; runs no docker or tailscale
+#
+# The net checks call tailscale only with `version` and `status --json` (status once per run, and
+# `version` only when the daemon's version cannot be read; stderr always discarded), with --socket=<net.socket>
+# in userspace mode (default: ~/.local/state/crewkit/tailnet/tailscaled.sock) and the client's default
+# socket in system mode. In container mode the client is the node stack's sidecar's, reached with
+# `docker compose -p crewkit-node exec -T tailnet tailscale ...` from / with every COMPOSE_* variable
+# unset; net.socket is not used there (not validated either) and no host tailscale is run. The socket
+# is never printed. All net.* keys are user-only.
 #
 # A detail never holds a secret, a key, or a path outside $HOME (written ~/...). The hub check:
 # a node is the hub when a `nodes.<name>.this_host: true` node has `nodes.<name>.role: hub` (any
@@ -41,6 +77,12 @@ source "$root/lib/settings.sh"
 source "$root/libexec/ck/common.sh"
 # shellcheck source=libexec/ck/claudesettings.sh
 source "$root/libexec/ck/claudesettings.sh"
+# shellcheck source=libexec/ck/nodestack.sh
+source "$root/libexec/ck/nodestack.sh"
+# shellcheck source=libexec/ck/herdr.sh
+source "$root/libexec/ck/herdr.sh"
+# shellcheck source=libexec/ck/sessiondupes.sh
+source "$root/libexec/ck/sessiondupes.sh"
 
 (($# == 0)) || ck_die 64 "doctor takes no arguments in this release (no NODE, no --json yet)"
 
@@ -50,8 +92,8 @@ say() {
   [[ $1 != FAIL ]] || bad=1
   printf '%s %s: %s\n' "$1" "$2" "$3"
 }
-# clean TEXT: printable characters only, at most 120, for text that came from a tool.
-clean() { printf '%s' "${1//"$HOME"/'~'}" | LC_ALL=C tr -cd '[:print:]' | sed -E 's|(^\|[[:space:]])/[^[:space:]]*|\1<path>|g' | cut -c1-120; }
+# clean TEXT [WIDTH]: printable characters only, at most WIDTH (default 120), for text that came from a tool.
+clean() { printf '%s' "${1//"$HOME"/'~'}" | LC_ALL=C tr -cd '[:print:]' | sed -E 's|(^\|[[:space:]])/[^[:space:]]*|\1<path>|g' | cut -c1-"${2:-120}"; }
 # pin_tag TOOL VAR: the tag a pin file names.
 pin_tag() { grep -E "^$2_TAG=" "$root/pins/$1.env" 2>/dev/null | head -1 | cut -d= -f2 | tr -d "\"'"; }
 # pin_version TOOL VAR: the version line a pin says the binary prints: VAR_VERSION, read as install.sh
@@ -74,6 +116,14 @@ if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4)));
   say ok bash "$bv"
 else
   say FAIL bash "$bv is older than 4.4 (macOS: brew install bash)"
+fi
+
+# --- umask
+um=$(umask)
+if (((8#$um & 8#022) == 8#022)); then
+  say ok umask "$um"
+else
+  say warn umask "$um, files are made group- or other-writable; set umask 022 in your shell profile"
 fi
 
 # --- tools
@@ -105,7 +155,7 @@ fi
 # pin_check TOOL WANT FOUND: ok when FOUND is WANT.
 pin_check() {
   if [[ $3 == "$2" ]]; then say ok "pin-$1" "$2"
-  else say FAIL "pin-$1" "the pin wants $2, found ${3:-nothing} (./install.sh --only $1)"; fi
+  else say FAIL "pin-$1" "the pin wants $2, found ${3:-nothing} (./install.sh --only $1, which refuses to go back to an older version unless --allow-downgrade is given)"; fi
 }
 PATH="$HOME/.local/bin:$PATH"
 for t in herdr rtk; do
@@ -141,6 +191,36 @@ if command -v claude-memsync >/dev/null; then
   [[ $out == "claude-memsync "* ]] || pfound=$(clean "$out")
 fi
 pin_check memsync "$tag" "$(clean "$pfound")"
+
+# --- bitc-record: hashed only; heavy_lock.py would refuse to run a bitc that fails this
+# one_sha256 FILE: succeed, printing it in lower case, when FILE is one line of 64 hex digits.
+one_sha256() {
+  local LC_ALL=C text
+  text=$(head -c 200 "$1" 2>/dev/null && echo .) || return 1
+  text=${text%.}
+  text=${text%$'\n'}
+  [[ $text =~ ^[0-9a-fA-F]{64}$ ]] && printf '%s' "${text,,}"
+}
+record_fix="heavy_lock.py refuses a bitc hold until this is put right: ./install.sh --only bitc --yes, which refuses a downgrade"
+hbitc=$HOME/.local/bin/bitc
+record=$HOME/.local/share/crewkit/bitc.sha256
+if [[ ! -e $hbitc && ! -L $hbitc ]]; then
+  say warn bitc-record "no ~/.local/bin/bitc to compare"
+elif [[ ! -f $hbitc || ! -r $hbitc ]]; then
+  say FAIL bitc-record "~/.local/bin/bitc cannot be read; $record_fix"
+elif [[ ! -f $record ]]; then
+  say FAIL bitc-record "~/.local/share/crewkit/bitc.sha256 is missing; $record_fix"
+elif ! want=$(one_sha256 "$record"); then
+  say FAIL bitc-record "~/.local/share/crewkit/bitc.sha256 cannot be read or is not one line of 64 hex digits; $record_fix"
+else
+  if command -v sha256sum >/dev/null; then got=$(sha256sum <"$hbitc" 2>/dev/null)
+  else got=$(shasum -a 256 <"$hbitc" 2>/dev/null); fi
+  if [[ ${got%% *} == "$want" ]]; then
+    say ok bitc-record "~/.local/bin/bitc: sha256 matches install.sh's record (owner, mode and links not checked)"
+  else
+    say FAIL bitc-record "~/.local/bin/bitc does not match install.sh's record; $record_fix"
+  fi
+fi
 
 # --- plugins
 if ((!have_claude)); then
@@ -198,6 +278,11 @@ case $(ck_claude_allow_status SendMessage 2>/dev/null) in
   missing) say FAIL sendmessage-allow "SendMessage is not in permissions.allow of ~/.claude/settings.json" ;;
   *) say FAIL sendmessage-allow "~/.claude/settings.json cannot be read, or denies SendMessage" ;;
 esac
+
+# --- session-dupes
+IFS=$'\t' read -r sd_level sd_detail < <(ck_sessiondupes)
+# 600 wide: a cut detail would hide a finding, and every finding names panes and pids, never a path.
+say "${sd_level:-warn}" session-dupes "$(clean "${sd_detail:-the check printed nothing}" 600)"
 
 # --- hub-inbound
 hubs=() badrole=''
@@ -262,6 +347,164 @@ else
   else
     say ok hub-inbound "no key but the owner's can reach this hub (sshd state unknown: it may start on demand)"
   fi
+fi
+
+# --- net
+# net_floor VAR: VAR from libexec/ck/tailnet-floors.env, read as a KEY=value line (never sourced; the last one
+# wins). Empty when it is missing or not MAJOR.MINOR.PATCH.
+net_floor() {
+  local LC_ALL=C v
+  v=$(grep -E "^$1=" "$root/libexec/ck/tailnet-floors.env" 2>/dev/null | tail -1)
+  v=${v#*=}
+  [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "$v"
+  return 0
+}
+# net_version OUTPUT: MAJOR.MINOR.PATCH from a tool's version output: its first line, a leading v
+# stripped, anything from the first - dropped. Empty when that is not a version.
+net_version() {
+  local LC_ALL=C v=${1%%$'\n'*}
+  v=${v#v}
+  v=${v%%-*}
+  [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "$v"
+  return 0
+}
+# net_older A B: true when version A is below version B, compared numerically field by field.
+net_older() {
+  local IFS=. i a b
+  read -ra a <<<"$1"
+  read -ra b <<<"$2"
+  for i in 0 1 2; do
+    ((10#${a[i]} < 10#${b[i]})) && return 0
+    ((10#${a[i]} > 10#${b[i]})) && return 1
+  done
+  return 1
+}
+nofloor="the floor in libexec/ck/tailnet-floors.env is missing or not MAJOR.MINOR.PATCH"
+
+coord=$(crew_setting net.coordinator '')
+nmode=$(crew_setting net.mode '')
+nsock=$(crew_setting net.socket '')
+nfrom='(net.mode)'
+[[ -n $nmode ]] || nmode=userspace nfrom='(default)'
+[[ $nsock == '~/'* ]] && nsock="$HOME/${nsock#'~/'}"
+if [[ -z $coord ]]; then
+  say ok net "not configured (net.coordinator is unset)"
+elif [[ $coord != headscale && $coord != tailscale ]]; then
+  say FAIL net "net.coordinator must be headscale or tailscale"
+elif [[ $nmode != userspace && $nmode != system && $nmode != container ]]; then
+  say FAIL net "net.mode must be userspace, system or container"
+elif [[ $nmode != container && -n $nsock && $nsock != /* ]]; then
+  say FAIL net "net.socket must be an absolute path (or start with ~/)"
+else
+  say ok net "coordinator $coord, mode $nmode $nfrom"
+  # tsx ARGS: the client, `tailscale ARGS`. Container mode asks the node stack's sidecar through docker,
+  # from / with every COMPOSE_* variable unset (a project, file or directory from the environment would
+  # point it elsewhere), and uses no net.socket; the other modes run the host's tailscale.
+  tsc=(tailscale)
+  [[ $nmode == system || $nmode == container ]] || tsc+=("--socket=${nsock:-$HOME/.local/state/crewkit/tailnet/tailscaled.sock}")
+  tsx() {
+    if [[ $nmode == container ]]; then
+      (
+        cd / || exit 1
+        for v in "${!COMPOSE_@}"; do unset "$v"; done
+        docker compose -p crewkit-node exec -T tailnet tailscale "$@"
+      )
+    else
+      "${tsc[@]}" "$@"
+    fi
+  }
+
+  # --- net-client
+  if [[ $nmode == container ]] && ! command -v docker >/dev/null; then
+    say FAIL net-client "docker is not on PATH (container mode runs the client in the node stack's sidecar)"
+  elif [[ $nmode != container ]] && ! command -v tailscale >/dev/null; then
+    say FAIL net-client "tailscale is not on PATH"
+  else
+    # One status call, reused below for net-coordinator and net-mode.
+    stok=1
+    if ! st=$(tsx status --json 2>/dev/null) || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$st"; then
+      stok=0
+    fi
+    dv=''
+    if ((stok)); then
+      dv=$(net_version "$(jq -r '.Version | if type == "string" then . else empty end' <<<"$st" 2>/dev/null)")
+    fi
+    floor=$(net_floor TAILSCALE_MIN)
+    if [[ -z $floor ]]; then
+      say FAIL net-client "$nofloor"
+    elif [[ -n $dv ]]; then
+      # The floor is the daemon's: it does the post-quantum handshake.
+      if net_older "$dv" "$floor"; then
+        say FAIL net-client "tailscale $dv is older than $floor (no post-quantum peer handshake)"
+      else
+        say ok net-client "tailscale $dv"
+      fi
+    else
+      # The daemon's version cannot be read: fail closed; the tool's version never passes.
+      tv=$(net_version "$(tsx version 2>/dev/null)")
+      if [[ -n $tv ]]; then
+        say FAIL net-client "cannot confirm the daemon's version (the client tool reports $tv)"
+      else
+        say FAIL net-client "cannot read the tailscale version"
+      fi
+    fi
+
+    # --- net-coordinator, net-mode
+    if ((!stok)); then
+      if [[ $nmode == container ]]; then
+        say FAIL net-coordinator "the sidecar does not answer (crewkit node up starts the node stack)"
+      else
+        say FAIL net-coordinator "tailscale status failed (is tailscaled running?)"
+      fi
+    else
+      state=$(jq -r '.BackendState | if type == "string" then . else "missing" end' <<<"$st" 2>/dev/null)
+      unreach=$(jq -r '[.Health[]? | strings | select(test("coordination server"; "i"))] | length' <<<"$st" 2>/dev/null)
+      if [[ $state != Running ]]; then
+        say FAIL net-coordinator "not joined (state $(clean "$state"))"
+      elif [[ ${unreach:-0} != 0 ]]; then
+        say warn net-coordinator "the coordinator cannot be reached; existing links keep working, new joins, key renewals and policy changes wait"
+      else
+        say ok net-coordinator "joined"
+      fi
+      tun=$(jq -r '.TUN | if type == "boolean" then tostring else "" end' <<<"$st" 2>/dev/null)
+      case $nmode:$tun in
+        system:true) say ok net-mode "system (TUN device)" ;;
+        system:false) say FAIL net-mode "net.mode is system but the client runs without a TUN device (userspace networking)" ;;
+        *:false) say ok net-mode "$nmode (no TUN device)" ;;
+        *:true) say FAIL net-mode "net.mode is $nmode but the client runs a TUN device" ;;
+        *) say FAIL net-mode "cannot tell the client's mode" ;;
+      esac
+    fi
+  fi
+
+  # --- net-headscale: only where this host runs the coordinator
+  if [[ $coord == headscale ]] && command -v headscale >/dev/null; then
+    floor=$(net_floor HEADSCALE_MIN)
+    # headscale's first line is "headscale version vX.Y.Z" (a bare vX.Y.Z is read too).
+    hout=$(headscale version 2>/dev/null)
+    hv=$(net_version "${hout#headscale version }")
+    if [[ -z $floor ]]; then
+      say FAIL net-headscale "$nofloor"
+    elif [[ -z $hv ]]; then
+      say FAIL net-headscale "cannot read the headscale version"
+    elif net_older "$hv" "$floor"; then
+      say FAIL net-headscale "headscale $hv is older than $floor"
+    else
+      say ok net-headscale "headscale $hv"
+    fi
+  fi
+fi
+
+# --- node-stack: the line `crewkit node stack check` prints (libexec/ck/nodestack.sh), by construction
+nspins=$root/docker/node-stack.env
+if [[ ! -e $nspins && ! -L $nspins ]]; then
+  say warn node-stack "no node stack in this tree"
+else
+  nsline=$(ck_ns_check_line "$nspins") || true
+  case $nsline in
+    "ok node-stack: "* | "warn node-stack: "* | "FAIL node-stack: "*) say "${nsline%% *}" node-stack "${nsline#*node-stack: }" ;;
+    *) say FAIL node-stack "the pins file could not be checked" ;;
+  esac
 fi
 
 exit "$bad"

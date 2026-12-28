@@ -38,3 +38,18 @@ lint-skills: 12 skills, 17 error(s), 0 warning(s)
 # linux-gate.bats:949
 # linux-gate.bats:989
 # linux-gate.bats:990
+
+# Bats negation lint: red before the lint exists, 2026-12-06, on main 907fc789.
+# All nine fail with AttributeError: check_bats_negation is not written yet.
+python3 -m unittest -v tests.test_lint_bats_negation
+test_a_bang_as_the_last_line_passes ... ERROR
+test_a_bang_inside_a_loop_or_if_is_refused ... ERROR
+test_a_bang_with_an_or_handler_passes ... ERROR
+test_a_mid_function_bang_is_refused ... ERROR
+test_a_mid_test_bang_is_refused_with_its_line ... ERROR
+test_comments_and_blank_lines_do_not_count ... ERROR
+test_only_tracked_bats_files_under_tests_count ... ERROR
+test_run_bang_and_a_bang_inside_a_word_pass ... ERROR
+test_the_real_tree_is_clean ... ERROR
+Ran 9 tests in 0.230s
+FAILED (errors=9)

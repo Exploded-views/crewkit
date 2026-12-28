@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# crewkit net policy --model FILE
+#
+# Print the coordinator's (Headscale's) policy for the net model in FILE as JSON on stdout. Pure
+# generation: nothing is installed, joined, pushed or written. FILE must be absolute or start
+# with ~/ (the dispatcher runs every verb from $HOME). The model and its refusals are
+# libexec/ck/netmodel.sh's; docs/net.md has the walls.
+#
+#   tagOwners  every tag is owned by the model's owner alone: tag:crew-<crew> per crew,
+#              tag:node-<node> per member node, tag:mc when there is a lead, tag:rented-<job>
+#              per job
+#   acls       each crew reaches itself (tag:crew-C -> tag:crew-C:*); the lead reaches every
+#              crew on port 22 only (tag:mc -> tag:crew-C:22); a rented job reaches only its
+#              targets (tag:rented-J -> tag:node-T:*). Nothing reaches tag:mc. All else is denied.
+#   ssh        one rule per crew when there is a lead: tag:mc -> tag:crew-C as link_user, accept
+#
+# The output is deterministic: keys sorted, rules sorted by source then destination.
+#
+# Exit: 0, 64 usage (a FILE neither absolute nor ~/), 65 the model is refused, 1 jq failed.
+set -uo pipefail
+: "${CK_ROOT:?crewkit-net-policy is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/lib/settings.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/netmodel.sh"
+
+usage() { ck_die 64 "usage: crewkit net policy --model FILE"; }
+
+file=''
+while (($#)); do
+  case $1 in
+    --model) (($# >= 2)) || usage; [[ -z $file ]] || usage; file=$2; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
+[[ -n $file ]] || usage
+
+model=$(ck_net_model_load "$file") || exit $?
+
+# shellcheck disable=SC2016  # $crews, $m and friends are jq's
+policy_jq='
+. as $m
+| ($m.crews | keys) as $crews
+| ([$m.crews[].nodes[]] | sort) as $members
+| ([$m.nodes[] | select(.role == "lead")] | length > 0) as $lead
+| ($m.jobs | keys) as $jobs
+| {
+    tagOwners: (
+      [ ($crews[] | "tag:crew-" + .),
+        ($members[] | "tag:node-" + .),
+        (if $lead then "tag:mc" else empty end),
+        ($jobs[] | "tag:rented-" + .) ]
+      | map({key: ., value: [$m.owner]}) | from_entries),
+    acls: (
+      [ ($crews[] | {action: "accept", src: ["tag:crew-" + .], dst: ["tag:crew-" + . + ":*"]}),
+        (if $lead then ($crews[] | {action: "accept", src: ["tag:mc"], dst: ["tag:crew-" + . + ":22"]}) else empty end),
+        ($jobs[] as $j | $m.jobs[$j].targets[]
+          | {action: "accept", src: ["tag:rented-" + $j], dst: ["tag:node-" + . + ":*"]}) ]
+      | sort_by(.src, .dst)),
+    ssh: (
+      [ if $lead then ($crews[] | {action: "accept", src: ["tag:mc"], dst: ["tag:crew-" + .], users: [$m.link_user]}) else empty end ]
+      | sort_by(.dst))
+  }
+'
+out=$(printf '%s\n' "$model" | jq -S "$policy_jq") || ck_die 1 "jq could not build the policy"
+printf '%s\n' "$out"

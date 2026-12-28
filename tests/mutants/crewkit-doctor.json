@@ -160,6 +160,141 @@
       "name": "herdr HERDR_VERSION format unchecked",
       "old": "  if [[ $v =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then",
       "new": "  if true; then"
+    },
+    {
+      "name": "net-client floor compare inverted",
+      "old": "      if net_older \"$dv\" \"$floor\"; then",
+      "new": "      if net_older \"$floor\" \"$dv\"; then"
+    },
+    {
+      "name": "an unreadable daemon version passes on the client tool's version",
+      "old": "        say FAIL net-client \"cannot confirm the daemon's version (the client tool reports $tv)\"",
+      "new": "        say ok net-client \"tailscale $tv\""
+    },
+    {
+      "name": "the daemon's version is not read (the tool's is used)",
+      "old": "    elif [[ -n $dv ]]; then",
+      "new": "    elif false; then"
+    },
+    {
+      "name": "net-mode TUN check skipped (always ok)",
+      "old": "      case $nmode:$tun in\n        system:true) say ok net-mode \"system (TUN device)\" ;;\n        system:false) say FAIL net-mode \"net.mode is system but the client runs without a TUN device (userspace networking)\" ;;\n        *:false) say ok net-mode \"$nmode (no TUN device)\" ;;\n        *:true) say FAIL net-mode \"net.mode is $nmode but the client runs a TUN device\" ;;\n        *) say FAIL net-mode \"cannot tell the client's mode\" ;;\n      esac\n",
+      "new": "      say ok net-mode \"$nmode (no TUN device)\"\n"
+    },
+    {
+      "name": "tailscale --socket argument dropped",
+      "old": "[[ $nmode == system || $nmode == container ]] || tsc+=(",
+      "new": "true || tsc+=("
+    },
+    {
+      "name": "an unreachable coordination server is ok",
+      "old": "        say warn net-coordinator \"the coordinator cannot be reached",
+      "new": "        say ok net-coordinator \"the coordinator cannot be reached"
+    },
+    {
+      "name": "a BackendState other than Running is joined",
+      "old": "      if [[ $state != Running ]]; then",
+      "new": "      if false; then"
+    },
+    {
+      "name": "net.mode is not validated",
+      "old": "elif [[ $nmode != userspace && $nmode != system && $nmode != container ]]; then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "net-headscale floor compare inverted",
+      "old": "    elif net_older \"$hv\" \"$floor\"; then",
+      "new": "    elif net_older \"$floor\" \"$hv\"; then"
+    },
+    {
+      "name": "the headscale version prefix is not stripped",
+      "old": "    hv=$(net_version \"${hout#headscale version }\")",
+      "new": "    hv=$(net_version \"$hout\")"
+    },
+    {
+      "name": "container mode runs the host tailscale, not the sidecar's",
+      "old": "    if [[ $nmode == container ]]; then\n      (",
+      "new": "    if false; then\n      ("
+    },
+    {
+      "name": "container mode keeps the COMPOSE_* variables",
+      "old": "        for v in \"${!COMPOSE_@}\"; do unset \"$v\"; done\n",
+      "new": "        :\n"
+    },
+    {
+      "name": "container mode runs docker from the current directory",
+      "old": "        cd / || exit 1\n",
+      "new": "        :\n"
+    },
+    {
+      "name": "container mode does not check that docker is on PATH",
+      "old": "  if [[ $nmode == container ]] && ! command -v docker >/dev/null; then",
+      "new": "  if false; then"
+    },
+    {
+      "name": "container mode still demands the host tailscale",
+      "old": "  elif [[ $nmode != container ]] && ! command -v tailscale >/dev/null; then",
+      "new": "  elif ! command -v tailscale >/dev/null; then"
+    },
+    {
+      "name": "container mode checks net.socket as an absolute path",
+      "old": "elif [[ $nmode != container && -n $nsock && $nsock != /* ]]; then",
+      "new": "elif [[ -n $nsock && $nsock != /* ]]; then"
+    },
+    {
+      "name": "container mode names tailscaled, not the sidecar, when status fails",
+      "old": "      if [[ $nmode == container ]]; then\n        say FAIL net-coordinator",
+      "new": "      if false; then\n        say FAIL net-coordinator"
+    },
+    {
+      "name": "bitc-record: a mismatch is ok",
+      "old": "  if [[ ${got%% *} == \"$want\" ]]; then",
+      "new": "  if true; then"
+    },
+    {
+      "name": "one_sha256: any text is a record",
+      "old": "[[ $text =~ ^[0-9a-fA-F]{64}$ ]] && printf",
+      "new": "true && printf"
+    },
+    {
+      "name": "one_sha256: every trailing newline dropped",
+      "old": "  text=${text%$'\\n'}\n",
+      "new": "  text=$(printf %s \"$text\")\n"
+    },
+    {
+      "name": "one_sha256: upper case not folded",
+      "old": "printf '%s' \"${text,,}\"",
+      "new": "printf '%s' \"$text\""
+    },
+    {
+      "name": "bitc-record: a missing record is ok",
+      "old": "  say FAIL bitc-record \"~/.local/share/crewkit/bitc.sha256 is missing",
+      "new": "  say ok bitc-record \"~/.local/share/crewkit/bitc.sha256 is missing"
+    },
+    {
+      "name": "bitc-record: no bitc is a FAIL",
+      "old": "say warn bitc-record",
+      "new": "say FAIL bitc-record"
+    },
+    {
+      "name": "bitc-record: an unreadable bitc not noticed",
+      "old": "elif [[ ! -f $hbitc || ! -r $hbitc ]]; then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "bitc-record: the ok line claims more than it checked",
+      "old": " (owner, mode and links not checked)",
+      "new": ""
+    },
+    {
+      "name": "bitc-record: no shasum fallback",
+      "old": "else got=$(shasum -a 256 <\"$hbitc\" 2>/dev/null); fi",
+      "new": "else got=''; fi"
+    },
+    {
+      "name": "a pin mismatch's advice hides the downgrade refusal",
+      "old": ", which refuses to go back to an older version unless --allow-downgrade is given",
+      "new": ""
     }
   ]
 }

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# crewkit node up [--pins FILE] [--template FILE] [--dry-run]
+#
+# Start the node stack with docker compose, as project crewkit-node. The options, the two files and
+# their checks are `crewkit node stack render`'s: this verb runs that one, and compose gets exactly
+# its output on stdin, byte for byte. A render that fails ends this verb with its exit code and its
+# message, before docker is reached. Nothing here joins the node to the tailnet, reads a key, installs
+# anything or writes a file; the last line names the join as the next step (no key, no value of one). Compose's own output goes to stderr.
+#
+#   --dry-run  check the files as above, print the command and run no docker.
+#
+# Exit: 0 done; 1 docker compose failed (or the rendered template could not be written); 64 usage (an
+# option's value may not start with -); 65 bad data (the pins file, or a template that is missing,
+# unreadable or not valid); 78 an image is UNPINNED, or docker compose is not available.
+set -uo pipefail
+: "${CK_ROOT:?crewkit-node-up is run by bin/crewkit}"
+# shellcheck source=/dev/null
+source "$CK_ROOT/libexec/ck/common.sh"
+
+usage() { ck_die 64 "usage: crewkit node up [--pins FILE] [--template FILE] [--dry-run]"; }
+
+dry=0 pins='' tpl=''
+files=()
+while (($#)); do
+  case $1 in
+    --pins) (($# >= 2)) && [[ -n $2 && $2 != -* ]] || usage; [[ -z $pins ]] || usage; pins=$2; files+=(--pins "$2"); shift ;;
+    --template) (($# >= 2)) && [[ -n $2 && $2 != -* ]] || usage; [[ -z $tpl ]] || usage; tpl=$2; files+=(--template "$2"); shift ;;
+    --dry-run) ((!dry)) || usage; dry=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+# The x keeps the final newline, which $(...) would drop.
+stack=$("$BASH" "$CK_ROOT/libexec/crewkit-node-stack" render "${files[@]}" && printf x) || exit $?
+stack=${stack%x}
+
+if ((dry)); then
+  printf 'node up: docker compose -p crewkit-node -f - up -d --remove-orphans\n'
+  printf 'node up: dry run, nothing was run\n'
+  exit 0
+fi
+
+# compose reads a compose file (and .env) it finds in the working directory or above, and COMPOSE_*
+# variables can name others: run it from / with none of them, so only this verb's input counts.
+cd / || ck_die 1 "cannot cd to /"
+for v in "${!COMPOSE_@}"; do unset "$v"; done
+docker compose version >/dev/null 2>&1 ||
+  ck_die 78 "docker compose is not available, and nothing was installed (without docker, join the userspace way: crewkit net join --mode userspace)"
+printf '%s' "$stack" | docker compose -p crewkit-node -f - up -d --remove-orphans >&2 || ck_die 1 "docker compose up failed; some containers may be running, and crewkit node down stops them"
+printf 'node up: stack started (project crewkit-node)\n'
+printf 'node up: the node is not joined to the tailnet yet\n'
+printf 'node up: next, with the owner'"'"'s key: crewkit net join --mode container --node NAME --model FILE (--key-file FILE | --key-env NAME)\n'
+exit 0

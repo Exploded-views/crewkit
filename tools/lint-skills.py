@@ -257,6 +257,238 @@ def check_dockerfiles():
                 stages.add(m.group(2))
 
 
+NODE_STACK_ENV = "docker/node-stack.env"
+NODE_STACK_COMPOSE = "docker/node-stack.compose.yml"
+NODE_STACK_KEYS = ("NODE_STACK_TAILNET_IMAGE", "NODE_STACK_CREW_IMAGE")
+NODE_STACK_LINE_RE = re.compile(r"([A-Z][A-Z0-9_]*)=(.*)", re.ASCII)
+NODE_STACK_IMAGE_RE = re.compile(
+    r"(?:[a-z0-9.-]+:[0-9]{1,5}/)?[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}", re.ASCII)
+# The template rules mirror libexec/ck/nodestack.sh. The named refusals are each matched against the
+# line with a space on each side, comments included, except two: the literal-image refusal and the
+# short-form host mount (- SRC:DEST) have patterns anchored at the line start, so a comment line never
+# matches them.
+NS_TOKEN_RE = re.compile(r"[^A-Za-z0-9_](privileged|devices|cap_add|env_file|ports)[^A-Za-z0-9_]", re.ASCII)
+NS_HOST_RE = re.compile(r"""[^A-Za-z0-9_](network_mode|pid|ipc)["']?\s*:\s*["']?host[^A-Za-z0-9_-]""", re.ASCII)
+NS_MOUNT_RE = re.compile(r"""^\s*-\s+["']?((?:\.\.?/|/|~)[^:"' ]*):""", re.ASCII)
+NS_SOURCE_RE = re.compile(r"""[^A-Za-z0-9_]source["']?\s*:\s*["']?(?:\.\.?/|/|~)""", re.ASCII)
+NS_BIND_RE = re.compile(r"""[^A-Za-z0-9_]type["']?\s*:\s*["']?bind[^A-Za-z0-9_]""", re.ASCII)
+NS_IMAGE_RE = re.compile(r"""^\s*(?:-\s+)?["']?image["']?\s*:(.*)$""", re.ASCII)
+NS_VAR_RE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", re.ASCII)
+NS_VAR_TAILNET, NS_VAR_CREW = "${NODE_STACK_TAILNET_IMAGE}", "${NODE_STACK_CREW_IMAGE}"
+# The grammar (the allowlist), each matched with fullmatch except the byte check.
+NS_BYTE_RE = re.compile(r"[^ -~]")
+NS_IMAGE_BLANK_RE = re.compile(r"(    image: [^ \t]+)[ \t]+")
+NS_NAME_RE = re.compile(r"([a-z][a-z0-9_-]*):")
+NS_ITEM_RE = re.compile(r"- ([a-z][a-z0-9_-]*):(/[A-Za-z0-9._/-]+)")
+
+
+def ns_echo(text):
+    """Text from the template, fit for an error line: printable ASCII only, at most 40 characters."""
+    return NS_BYTE_RE.sub("", text)[:40]
+
+
+def check_node_stack_env(path):
+    """docker/node-stack.env: the two image keys, each NAME@sha256:<64 lowercase hex> or UNPINNED."""
+    text = path.read_bytes().decode("utf-8", "replace")
+    at = text.find("\x00")
+    if at >= 0:
+        line = text.count("\n", 0, at) + 1
+        err(path, f"line {line}: a NUL byte")
+        return
+    if "\r" in text:
+        err(path, "CR line endings (use LF)")
+        return
+    seen = set()
+    for n, raw in enumerate(text.split("\n"), 1):
+        if raw == "" or raw.startswith("#"):
+            continue
+        m = NODE_STACK_LINE_RE.fullmatch(raw)
+        if not m:
+            err(path, f"line {n}: not KEY=VALUE, a comment or a blank line")
+            continue
+        key, value = m.groups()
+        if key not in NODE_STACK_KEYS:
+            err(path, f"line {n}: unexpected key {key[:40]} (only {', '.join(NODE_STACK_KEYS)})")
+            continue
+        if key in seen:
+            err(path, f"line {n}: duplicate key {key}")
+        seen.add(key)
+        if value != "UNPINNED" and not (NODE_STACK_IMAGE_RE.fullmatch(value) and DIGEST_RE.search(value)):
+            err(path, f"line {n}: {key} must be NAME@sha256:<64 lowercase hex> (no tag, no spaces) or UNPINNED")
+    for key in NODE_STACK_KEYS:
+        if key not in seen:
+            err(path, f"missing key {key}")
+
+
+def ns_grammar(lines):
+    """The allowlist of libexec/ck/nodestack.sh (the grammar at the top of that file), and the stack's
+    own shape: the first (line number, what is refused), or None. The line number is 0 for something
+    missing, which has no line. No text carries anything from the template."""
+    top, block, service = "", "", 0  # service: the line of the open service, 0 when none
+    tops, keys, services, declared, mounts = set(), set(), set(), set(), []
+    cur, image, userspace, netmode = "", "", False, False
+    var_of = {"tailnet": NS_VAR_TAILNET, "crew": NS_VAR_CREW}
+    for n, line in enumerate(lines, 1):
+        trimmed = NS_IMAGE_BLANK_RE.fullmatch(line)
+        body = trimmed.group(1) if trimmed else line
+        if NS_BYTE_RE.search(body):
+            return n, "a byte that is not printable ASCII"
+        text = body.lstrip(" ")
+        indent = len(body) - len(text)
+        if not body or text.startswith("#"):
+            continue
+        if indent % 2:
+            return n, "an odd indent"
+        if body.endswith(" "):
+            return n, "a trailing blank"
+        if indent <= 2 and service:
+            if "image" not in keys:
+                return service, f"the {cur} service must have image: {image}"
+            service = 0
+        if indent <= 4:
+            block = ""
+        if indent == 0:
+            if text not in ("services:", "volumes:"):
+                return n, "a top-level line other than services: and volumes:"
+            if text in tops:
+                return n, "a second top-level block of the same name"
+            tops.add(text)
+            top = text
+        elif indent == 2 and top:
+            name = NS_NAME_RE.fullmatch(text)
+            if not name:
+                return n, "a line that is not a bare name"
+            if top == "services:":
+                cur = name.group(1)
+                if cur not in var_of:
+                    return n, "a service other than tailnet and crew"
+                if cur in services:
+                    return n, "a name given twice in one block"
+                services.add(cur)
+                image = var_of[cur]
+                service, keys = n, set()
+            else:
+                if name.group(1) in declared:
+                    return n, "a name given twice in one block"
+                declared.add(name.group(1))
+        elif indent == 4 and service:
+            if text in (f"image: {NS_VAR_TAILNET}", f"image: {NS_VAR_CREW}"):
+                if text != f"image: {image}":
+                    return n, f"the {cur} service must have image: {image}"
+                word = "image"
+            elif cur == "crew" and text == 'network_mode: "service:tailnet"':
+                word = "network"
+                netmode = True
+            elif cur == "crew" and text.startswith("network_mode:"):
+                return n, 'the crew service must have network_mode: "service:tailnet"'
+            elif text in ("environment:", "volumes:"):
+                word = block = text[:-1]
+            else:
+                return n, "a service line outside the allowed shapes"
+            if word in keys:
+                return n, "a key given twice in one service"
+            keys.add(word)
+        elif indent == 6 and block == "environment":
+            if text != "- TS_USERSPACE=true":
+                return n, "an environment item other than TS_USERSPACE=true"
+            if cur == "tailnet":
+                userspace = True
+        elif indent == 6 and block == "volumes":
+            item = NS_ITEM_RE.fullmatch(text)
+            if not item:
+                return n, "a volume item that is not NAME:/PATH"
+            if cur == "tailnet" and item.group(1) != "tailnet-state":
+                return n, "the tailnet service mounts only tailnet-state"
+            if cur == "crew" and item.group(1) == "tailnet-state":
+                return n, "tailnet-state is the tailnet service's volume only"
+            mounts.append((n, item.group(1)))
+            target = item.group(2)
+            if "//" in target or target.endswith("/") or "/../" in f"{target}/":
+                return n, "a volume path with a .. segment, an empty segment or a trailing slash"
+        else:
+            return n, "a line at an indent where nothing is allowed"
+    if service and "image" not in keys:
+        return service, f"the {cur} service must have image: {image}"
+    if "tailnet" not in services:
+        return 0, "no tailnet service"
+    if "crew" not in services:
+        return 0, "no crew service"
+    if not userspace:
+        return 0, "the tailnet service must set TS_USERSPACE=true"
+    if not netmode:
+        return 0, 'the crew service must have network_mode: "service:tailnet"'
+    if "volumes:" not in tops:
+        return 0, "no top-level volumes: block"
+    for n, name in mounts:
+        if name not in declared:
+            return n, "a volume name that is not declared under the top-level volumes:"
+    return None
+
+
+def check_node_stack_compose(path):
+    """docker/node-stack.compose.yml: the named refusals and then the grammar of
+    libexec/ck/nodestack.sh, which holds the stack's own shape (the tailnet and crew services, their
+    image variables, userspace networking, the crew service in the tailnet's network namespace, the
+    volume mounts and a top-level volumes block)."""
+    lines = path.read_bytes().decode("utf-8", "replace").split("\n")
+    nul = next((n for n, line in enumerate(lines, 1) if "\x00" in line), 0)
+    if nul:
+        err(path, f"line {nul}: refused: a NUL byte")
+        return
+    named = False
+    for n, line in enumerate(lines, 1):
+        p = f" {line} "
+        problem = None
+        if "docker.sock" in p:
+            problem = "docker.sock (the container runtime's socket)"
+        elif ":latest" in p:
+            problem = ":latest (an image is pinned by digest, never by a tag)"
+        elif NS_MOUNT_RE.search(line):
+            problem = f"a host path mount ({ns_echo(NS_MOUNT_RE.search(line).group(1))}): named volumes only"
+        elif NS_SOURCE_RE.search(p):
+            problem = "a host path mount (source): named volumes only"
+        elif NS_BIND_RE.search(p):
+            problem = "a bind mount: named volumes only"
+        else:
+            im = NS_IMAGE_RE.match(line)
+            value = im.group(1).strip() if im else None
+            if value is not None and value not in (NS_VAR_TAILNET, NS_VAR_CREW):
+                shown = NS_BYTE_RE.sub("", value.split("@")[0])[:60]
+                problem = f"the literal image {shown} (an image is one of the two variables)"
+            elif NS_TOKEN_RE.search(p):
+                problem = NS_TOKEN_RE.search(p).group(1)
+            elif NS_HOST_RE.search(p):
+                problem = f"{NS_HOST_RE.search(p).group(1)}: host"
+            else:
+                rest = line.replace(NS_VAR_TAILNET, "").replace(NS_VAR_CREW, "")
+                if "$" in rest:
+                    var = NS_VAR_RE.search(rest)
+                    shown = ns_echo(var.group(1)) if var else "$"
+                    problem = f"the variable {shown} (only the two image variables are filled in)"
+        if problem:
+            named = True
+            err(path, f"line {n}: refused: {problem}")
+    # the grammar (with the stack's own shape) is the catch-all: a line already refused by name is not
+    # reported twice, and each problem is reported once
+    outside = None if named else ns_grammar(lines)
+    if outside:
+        where = f"line {outside[0]}: " if outside[0] else ""
+        err(path, f"{where}refused: {outside[1]}")
+
+
+def check_node_stack():
+    """docker/node-stack.env and docker/node-stack.compose.yml: the node stack's pins and template.
+    A tree with neither file (an older tree) is left alone; with one, the other is required."""
+    env, compose = ROOT / NODE_STACK_ENV, ROOT / NODE_STACK_COMPOSE
+    if not env.exists() and not compose.exists():
+        return
+    for path, check in ((env, check_node_stack_env), (compose, check_node_stack_compose)):
+        if path.is_file():
+            check(path)
+        else:
+            err(path, "missing (the node stack has two files: the pins and the template)")
+
+
 SETUP_PAGES = ["README.md", "docs/install.md", "docs/getting-started.md"]
 SHELL_LANGS = {"bash", "sh", "shell", "console", "zsh"}
 PLACEHOLDER = re.compile(r"<[a-z][a-z0-9 ./_-]*>")
@@ -915,6 +1147,7 @@ def main():
     check_marketplace(plugin_names)
     check_evals()
     check_pins()
+    check_node_stack()
     check_dockerfiles()
     check_inputs()
     check_settings()

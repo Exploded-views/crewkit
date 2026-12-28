@@ -1,0 +1,1666 @@
+{
+  "target": "push-gate/gh-target-hook.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_gh_target_hook"
+  ],
+  "mutants": [
+    {
+      "name": "owner compare always allows",
+      "old": "    if owner.lower() != ALLOWED_OWNER.lower():\n        return refuse(\"%s would write",
+      "new": "    if False:\n        return refuse(\"%s would write"
+    },
+    {
+      "name": "owner compare is case-sensitive",
+      "old": "    if owner.lower() != ALLOWED_OWNER.lower():\n        return refuse(\"%s would write",
+      "new": "    if owner != ALLOWED_OWNER:\n        return refuse(\"%s would write"
+    },
+    {
+      "name": "owner compare by prefix",
+      "old": "    if owner.lower() != ALLOWED_OWNER.lower():\n        return refuse(\"%s would write",
+      "new": "    if not owner.lower().startswith(ALLOWED_OWNER.lower()):\n        return refuse(\"%s would write"
+    },
+    {
+      "name": "no target allowed",
+      "old": "    return no_target(what)\n\n\ndef split_args",
+      "new": "    return None\n\n\ndef split_args"
+    },
+    {
+      "name": "no-target refusal text changed",
+      "old": "NO_TARGET = \"gh write needs an explicit target: add -R %s/<repo>\" % ALLOWED_OWNER",
+      "new": "NO_TARGET = \"gh write needs a target: add -R %s/<repo>\" % ALLOWED_OWNER"
+    },
+    {
+      "name": "-R flag ignored",
+      "old": "    real = [owner_of(v) for v in repo_values] + org_values",
+      "new": "    real = [] + org_values"
+    },
+    {
+      "name": "-ROWNER/NAME ignored",
+      "old": "        elif short and a.startswith(\"-\" + short) and not a.startswith(\"--\"):\n            values.append(strip_eq(a[2:]))",
+      "new": "        elif False:\n            values.append(strip_eq(a[2:]))"
+    },
+    {
+      "name": "--repo= ignored",
+      "old": "        elif a.startswith(\"--\" + long + \"=\"):\n            values.append(a[len(long) + 3:])",
+      "new": "        elif False:\n            values.append(a[len(long) + 3:])"
+    },
+    {
+      "name": "-R= not stripped",
+      "old": "    return value[1:] if value.startswith(\"=\") else value",
+      "new": "    return value"
+    },
+    {
+      "name": "HOST/OWNER/NAME takes the host",
+      "old": "    if len(parts) >= 3:\n        return parts[-2]",
+      "new": "    if len(parts) >= 3:\n        return parts[0]"
+    },
+    {
+      "name": "api write method ignored",
+      "old": "    if not (any(m in WRITE_METHODS for m in methods) or (not methods and (fields or has_input))):",
+      "new": "    if not (not methods and (fields or has_input)):"
+    },
+    {
+      "name": "api fields not a write",
+      "old": "    if not (any(m in WRITE_METHODS for m in methods) or (not methods and (fields or has_input))):",
+      "new": "    if not any(m in WRITE_METHODS for m in methods):"
+    },
+    {
+      "name": "api explicit GET treated as a write",
+      "old": "    if not (any(m in WRITE_METHODS for m in methods) or (not methods and (fields or has_input))):",
+      "new": "    if not (any(m in WRITE_METHODS for m in methods) or fields or has_input):"
+    },
+    {
+      "name": "cluster attached value keeps its =",
+      "old": "                    items.append(strip_eq(a[j + 1:]))",
+      "new": "                    items.append(a[j + 1:])"
+    },
+    {
+      "name": "api --method= ignored",
+      "old": "        if a.startswith(\"--method=\"):\n            methods.append(a[len(\"--method=\"):])",
+      "new": "        if False:\n            methods.append(a[len(\"--method=\"):])"
+    },
+    {
+      "name": "api non-literal method allowed",
+      "old": "    if any(\"$\" in m or \"`\" in m for m in methods):",
+      "new": "    if False:"
+    },
+    {
+      "name": "api path with no owner allowed",
+      "old": "    if not m or m.group(1) == \"{owner}\":\n        return no_target(what)",
+      "new": "    if m is None:\n        return None\n    if m.group(1) == \"{owner}\":\n        return no_target(what)"
+    },
+    {
+      "name": "api {owner} placeholder allowed",
+      "old": "    if not m or m.group(1) == \"{owner}\":\n        return no_target(what)",
+      "new": "    if not m:\n        return no_target(what)\n    if m.group(1) == \"{owner}\":\n        return None"
+    },
+    {
+      "name": "api value flags not skipped",
+      "old": "        if a in API_VALUE_FLAGS:\n            i += 2\n            continue",
+      "new": "        if False:\n            i += 2\n            continue"
+    },
+    {
+      "name": "graphql mutation allowed",
+      "old": "            if graphql_writes(f.partition(\"=\")[2]):",
+      "new": "            if False:"
+    },
+    {
+      "name": "graphql mutation found anywhere in a field",
+      "old": "OPERATION = re.compile(r\"(?:\\A|\\})[\\s,\\ufeff]*(?:mutation|subscription)\\b\")",
+      "new": "OPERATION = re.compile(r\"mutation\")"
+    },
+    {
+      "name": "graphql query from a file allowed",
+      "old": "        if has_input or any(f.partition(\"=\")[2].startswith(\"@\") for f in fields):",
+      "new": "        if False:"
+    },
+    {
+      "name": "graphql --input allowed",
+      "old": "        if has_input or any(",
+      "new": "        if any("
+    },
+    {
+      "name": "project --owner= ignored",
+      "old": "    owners = flag_values(args, \"owner\")",
+      "new": "    owners = [a for i, a in enumerate(args) if i and args[i - 1] == \"--owner\"]"
+    },
+    {
+      "name": "project @me allowed",
+      "old": "    if not owners or any(o.lower() == \"@me\" for o in owners):",
+      "new": "    if not owners:"
+    },
+    {
+      "name": "project owner not judged",
+      "old": "        found = judge(\"gh project %s\" % sub, o)",
+      "new": "        found = None"
+    },
+    {
+      "name": "project item-edit checked",
+      "old": "PROJECT_READS = {\"list\", \"view\", \"item-list\", \"field-list\", \"item-edit\"}",
+      "new": "PROJECT_READS = {\"list\", \"view\", \"item-list\", \"field-list\"}"
+    },
+    {
+      "name": "repo positional ignored",
+      "old": "        selector += [owner_of(w) for w in chosen]\n        extra += [owner_of(w) for w in words if w not in chosen]",
+      "new": "        pass"
+    },
+    {
+      "name": "repo positional after a flag ignored",
+      "old": "    rest = args[args.index(word) + 1:] if word in args else []",
+      "new": "    rest = args[args.index(word) + 1:][:1] if word in args else []"
+    },
+    {
+      "name": "the written subcommand word is not found when it is an alias",
+      "old": "    rest = args[args.index(word) + 1:] if word in args else []",
+      "new": "    rest = args[args.index(sub) + 1:] if sub in args else []"
+    },
+    {
+      "name": "READS: a write verb listed as a read",
+      "old": "    \"workflow\": {\"list\", \"view\"},",
+      "new": "    \"workflow\": {\"list\", \"view\", \"run\"},"
+    },
+    {
+      "name": "READS: unknown subcommands read",
+      "old": "    if group in READS and (sub is None or READS[group] is None or sub in READS[group]):",
+      "new": "    if group in READS or group in (\"workflow\", \"run\"):"
+    },
+    {
+      "name": "READS: unknown group allowed",
+      "old": "    return check_write(group, sub, lead, args, ctx, word)",
+      "new": "    return None"
+    },
+    {
+      "name": "READS: unknown top-level flag allowed",
+      "old": "            return refuse(\"gh %s isn't a known read\" % a)",
+      "new": "            return None"
+    },
+    {
+      "name": "READS: group-wide read lets any subcommand pass",
+      "old": "    \"search\": None,",
+      "new": "    \"search\": None, \"secret\": None,"
+    },
+    {
+      "name": "subcommand taken after a flag value",
+      "old": "    i = 1\n    while i < len(args):\n        if args[i] in (\"-R\", \"--repo\"):\n            i += 2",
+      "new": "    i = 1\n    while i < len(args):\n        if False:\n            i += 2"
+    },
+    {
+      "name": "help always a read",
+      "old": "    return any(a in (\"--help\", \"-h\") and (i == 0 or not args[i - 1].startswith(\"-\")) for i, a in enumerate(args))",
+      "new": "    return any(a in (\"--help\", \"-h\") for a in args)"
+    },
+    {
+      "name": "help never a read",
+      "old": "    return any(a in (\"--help\", \"-h\") and (i == 0 or not args[i - 1].startswith(\"-\")) for i, a in enumerate(args))",
+      "new": "    return False"
+    },
+    {
+      "name": "URL words ignored",
+      "old": "    extra = [m.group(1) for m in map(URL_OWNER.match, everything) if m]",
+      "new": "    extra = []"
+    },
+    {
+      "name": "URL taken from inside a word",
+      "old": "URL_OWNER = re.compile(r\"https?://[^/\\s]+/([^/\\s]+)/\", re.I)",
+      "new": "URL_OWNER = re.compile(r\".*https?://[^/\\s]+/([^/\\s]+)/\", re.I)"
+    },
+    {
+      "name": "URL scheme is case-sensitive",
+      "old": ")/\", re.I)",
+      "new": ")/\")"
+    },
+    {
+      "name": "URL selector is not the first word only",
+      "old": "    if URL_OWNER.match(url) and group in SELECTOR_GROUPS and takes_repo:\n        selector.append(URL_OWNER.match(url).group(1))",
+      "new": "    first = [w for w in rest if not w.startswith(\"-\")][:1]\n    if first and URL_OWNER.match(first[0]) and group in SELECTOR_GROUPS and takes_repo:\n        selector.append(URL_OWNER.match(first[0]).group(1))"
+    },
+    {
+      "name": "--org ignored",
+      "old": "    org_raw = flag_values(everything, \"org\", \"o\" if group in (\"secret\", \"variable\") else None)",
+      "new": "    org_raw = []"
+    },
+    {
+      "name": "issue transfer destination ignored",
+      "old": "        second += [owner_of(w) for w in repo_words(rest)]",
+      "new": "        pass"
+    },
+    {
+      "name": "issue develop --branch-repo ignored",
+      "old": "    second = [owner_of(v) for v in flag_values(args, \"branch-repo\")] if sub == \"develop\" else []",
+      "new": "    second = []"
+    },
+    {
+      "name": "second repos replace the target",
+      "old": "    if real or selector:\n        return None",
+      "new": "    if real or selector or second:\n        return None"
+    },
+    {
+      "name": "extra targets stand in for the target",
+      "old": "    if real or selector:\n        return None",
+      "new": "    if real or selector or extra:\n        return None"
+    },
+    {
+      "name": "GH_REPO outside the org allowed",
+      "old": "                self.bad = \"GH_REPO is set to a repo of the owner %s\" % owner_of(value)",
+      "new": "                pass"
+    },
+    {
+      "name": "GH_REPO non-literal allowed",
+      "old": "            if \"$\" in value or \"`\" in value or (after and not re.match(r\"[\\s;&|()]\", after)) or not value:",
+      "new": "            if False:"
+    },
+    {
+      "name": "GH_REPO trailing text not checked",
+      "old": "(after and not re.match(r\"[\\s;&|()]\", after))",
+      "new": "False"
+    },
+    {
+      "name": "GH_REPO quoted value not read",
+      "old": "            if rest[:1] in (\"'\", '\"'):",
+      "new": "            if False:"
+    },
+    {
+      "name": "GH_REPO does not refuse writes",
+      "old": "    if ctx.bad:\n        return refuse(ctx.bad)\n    what = ",
+      "new": "    what = "
+    },
+    {
+      "name": "GH_REPO not scanned in the whole text",
+      "old": "        for m in re.finditer(r\"(?<![A-Za-z0-9_])GH_REPO=\", text):",
+      "new": "        for m in re.finditer(r\"(?<![A-Za-z0-9_])GH_REPO=\", text[:0]):"
+    },
+    {
+      "name": "gh word only at the start of a command",
+      "old": "            if os.path.basename(w) == \"gh\":",
+      "new": "            if i == 0 and os.path.basename(w) == \"gh\":"
+    },
+    {
+      "name": "gh word not matched by basename",
+      "old": "            if os.path.basename(w) == \"gh\":",
+      "new": "            if w == \"gh\":"
+    },
+    {
+      "name": "post-public args not checked",
+      "old": "            elif w.endswith(\"post-public.sh\") and \"--\" in rest:",
+      "new": "            elif False:"
+    },
+    {
+      "name": "post-public only as the command word",
+      "old": "            elif w.endswith(\"post-public.sh\") and \"--\" in rest:",
+      "new": "            elif i == 0 and w.endswith(\"post-public.sh\") and \"--\" in rest:"
+    },
+    {
+      "name": "quoted words not read as commands",
+      "old": "                if NESTED.search(w) and (\"gh\" in w or \"post-public.sh\" in w or \"$SUB\" in w",
+      "new": "                if False and (\"gh\" in w or \"post-public.sh\" in w or \"$SUB\" in w"
+    },
+    {
+      "name": "a hoisted substitution word does not start a nested read",
+      "old": " or \"$SUB\" in w",
+      "new": ""
+    },
+    {
+      "name": "a quoted word with a backtick does not start a nested read",
+      "old": "or \"`\" in w or \"$(\" in w):",
+      "new": "or \"$(\" in w):"
+    },
+    {
+      "name": "a quoted word with $( does not start a nested read",
+      "old": " or \"$(\" in w):",
+      "new": "):"
+    },
+    {
+      "name": "nesting depth not limited",
+      "old": "    if depth > MAX_DEPTH:\n        raise Refuse(",
+      "new": "    if False:\n        raise Refuse("
+    },
+    {
+      "name": "line continuation not joined",
+      "old": "    text = dollar_quotes(text.replace(\"\\\\\\n\", \" \"))",
+      "new": "    text = dollar_quotes(text)"
+    },
+    {
+      "name": "newlines in quotes read as separators",
+      "old": "        if quote:\n            quote = None if c == quote else quote",
+      "new": "        if False:\n            quote = None"
+    },
+    {
+      "name": "unparsable command read as nothing",
+      "old": "        return re.findall(r\"[;&|()]+|[^\\s;&|()'\\\"]+\", text)",
+      "new": "        return []"
+    },
+    {
+      "name": "unparsable anything refused",
+      "old": "        return re.findall(r\"[;&|()]+|[^\\s;&|()'\\\"]+\", text)",
+      "new": "        return [\"gh\", \"pr\", \"create\"]"
+    },
+    {
+      "name": "heredoc bodies checked",
+      "old": "        for delim, dash, python in line_heredocs(out[-1], \"\\n\".join(out[:-1])):",
+      "new": "        for delim, dash, python in []:"
+    },
+    {
+      "name": "heredoc body to a shell not checked",
+      "old": "    if any(os.path.basename(w) in SHELLS for w in re.split(r\"[^\\w./-]+\", line)):\n        return []",
+      "new": "    pass"
+    },
+    {
+      "name": "heredoc in quotes or arithmetic taken as a heredoc",
+      "old": "    if not all(heredoc_is_live(line[:m.start()]) for m in found):\n        return []",
+      "new": "    pass"
+    },
+    {
+      "name": "heredoc with no end line dropped",
+      "old": "            if j >= len(lines):\n                break",
+      "new": "            if j >= len(lines):\n                j = len(lines)\n                continue"
+    },
+    {
+      "name": "heredoc in a quoted substitution not live",
+      "old": "            stack.append(double)\n            double = False\n            i += 2",
+      "new": "            stack.append(double)\n            i += 2"
+    },
+    {
+      "name": "arithmetic shift taken as a heredoc",
+      "old": "    if single or double or \"arith\" in stack:",
+      "new": "    if single or double:"
+    },
+    {
+      "name": "heredoc marker in a comment taken as a heredoc",
+      "old": "        elif c == \"#\" and not double and (i == 0 or prefix[i - 1] in \" \\t;&|(\"):\n            return False",
+      "new": "        elif False:\n            return False"
+    },
+    {
+      "name": "a hash inside a word taken as a comment",
+      "old": "(i == 0 or prefix[i - 1] in \" \\t;&|(\")",
+      "new": "True"
+    },
+    {
+      "name": "heredoc marker after a backslash taken as a heredoc",
+      "old": "            if i + 1 >= len(prefix):\n                return False",
+      "new": "            if False:\n                return False"
+    },
+    {
+      "name": "a check error allows",
+      "old": "        print(f\"gh-target-hook: refused: the check failed ({e.__class__.__name__})\", file=sys.stderr)\n        return 2",
+      "new": "        return 0"
+    },
+    {
+      "name": "unreadable input allows",
+      "old": "        print(\"gh-target-hook: refused: the hook input can't be read\", file=sys.stderr)\n        return 2",
+      "new": "        return 0"
+    },
+    {
+      "name": "heredoc opener not understood still strips",
+      "old": "    if not all(understood):\n        return []",
+      "new": "    pass"
+    },
+    {
+      "name": "heredoc end line not exact",
+      "old": "(lines[j].lstrip(\"\\t\") if dash else lines[j]) != delim",
+      "new": "lines[j].strip() != delim"
+    },
+    {
+      "name": "heredoc dash tab strip ignored",
+      "old": "lines[j].lstrip(\"\\t\") if dash else lines[j]",
+      "new": "lines[j]"
+    },
+    {
+      "name": "heredoc dash only no tab strip for plain",
+      "old": "lines[j].lstrip(\"\\t\") if dash else lines[j]",
+      "new": "lines[j].lstrip(\"\\t\")"
+    },
+    {
+      "name": "extra targets not judged",
+      "old": "    for owner in real + selector + extra + second:",
+      "new": "    for owner in real + selector + second:"
+    },
+    {
+      "name": "selector taken after a flag",
+      "old": "if w in words and not (i > 0 and rest[i - 1].startswith(\"-\"))]",
+      "new": "if w in words]"
+    },
+    {
+      "name": "URL selector ignored",
+      "old": "    if URL_OWNER.match(url) and group in SELECTOR_GROUPS and takes_repo:",
+      "new": "    if False:"
+    },
+    {
+      "name": "short flag clusters not expanded",
+      "old": "    args, unknown = expand_clusters(args, SHORT_BOOL, SHORT_VALUE)",
+      "new": "    unknown = False"
+    },
+    {
+      "name": "unknown cluster letter allowed",
+      "old": "    if unknown:\n        return refuse(\"%s has a short-flag",
+      "new": "    if False:\n        return refuse(\"%s has a short-flag"
+    },
+    {
+      "name": "api clusters not expanded",
+      "old": "    args, unknown = expand_clusters(args, API_SHORT_BOOL, API_SHORT_VALUE)",
+      "new": "    unknown = False"
+    },
+    {
+      "name": "api unknown cluster letter allowed",
+      "old": "    if unknown:\n        return refuse(\"gh api has a short-flag",
+      "new": "    if False:\n        return refuse(\"gh api has a short-flag"
+    },
+    {
+      "name": "the value of a value flag is expanded as a cluster",
+      "old": "        if len(a) == 2 and a[0] == \"-\" and a[1] in values:",
+      "new": "        if False:"
+    },
+    {
+      "name": "bool letter d unknown",
+      "old": "SHORT_BOOL = set(\"adpwysmrce\")",
+      "new": "SHORT_BOOL = set(\"apwysmrce\")"
+    },
+    {
+      "name": "value letter R unknown",
+      "old": "SHORT_VALUE = set(\"RtbBHFfnlT\")",
+      "new": "SHORT_VALUE = set(\"tbBHFfnlT\")"
+    },
+    {
+      "name": "api value letter X unknown",
+      "old": "API_SHORT_VALUE = set(\"XfFHqtp\")",
+      "new": "API_SHORT_VALUE = set(\"fFHqtp\")"
+    },
+    {
+      "name": "api bool letter i unknown",
+      "old": "API_SHORT_BOOL = set(\"i\")",
+      "new": "API_SHORT_BOOL = set()"
+    },
+    {
+      "name": "-R before the group ignored",
+      "old": "        if a in (\"-R\", \"--repo\"):\n            lead += args[:2]\n            args = args[2:]",
+      "new": "        if False:\n            lead += args[:2]\n            args = args[2:]"
+    },
+    {
+      "name": "--repo= or -RX before the group ignored",
+      "old": "        elif a.startswith(\"--repo=\") or (a.startswith(\"-R\") and not a.startswith(\"--\")):",
+      "new": "        elif False:"
+    },
+    {
+      "name": "-R before the group not judged",
+      "old": "    everything = lead + args",
+      "new": "    everything = args"
+    },
+    {
+      "name": "command word with $ allowed",
+      "old": "            if substituted_word(w, rest):",
+      "new": "            if False:"
+    },
+    {
+      "name": "a substitution after a wrapper not read",
+      "old": "            if substituted_word(w, rest):",
+      "new": "            if i == 0 and substituted_word(w, rest):"
+    },
+    {
+      "name": "a leftover backtick word not read like a dollar word",
+      "old": "(\"$\" in w or \"`\" in w)",
+      "new": "(\"$\" in w)"
+    },
+    {
+      "name": "literal /NAME command word not exempt",
+      "old": " and not LITERAL_TAIL.fullmatch(w)",
+      "new": ""
+    },
+    {
+      "name": "any command word with $ refused, whatever follows",
+      "old": " and looks_like_gh_write(rest)",
+      "new": ""
+    },
+    {
+      "name": "subcommand aliases not normalised",
+      "old": "    sub = ALIASES.get((group, word), word)",
+      "new": "    sub = word"
+    },
+    {
+      "name": "subcommand aliases not normalised behind a substitution",
+      "old": "    sub = ALIASES.get((group, sub), sub)",
+      "new": "    pass"
+    },
+    {
+      "name": "gh project is checked with the alias, not the subcommand",
+      "old": "        return check_project(args, sub, ctx)",
+      "new": "        return check_project(args, word, ctx)"
+    },
+    {
+      "name": "alias pr new not create",
+      "old": "(\"pr\", \"new\"): \"create\"",
+      "new": "(\"pr\", \"new\"): \"new\""
+    },
+    {
+      "name": "alias pr ls not list",
+      "old": "(\"pr\", \"ls\"): \"list\"",
+      "new": "(\"pr\", \"ls\"): \"ls\""
+    },
+    {
+      "name": "alias pr co not checkout",
+      "old": "(\"pr\", \"co\"): \"checkout\"",
+      "new": "(\"pr\", \"co\"): \"co\""
+    },
+    {
+      "name": "alias repo new not create",
+      "old": "(\"repo\", \"new\"): \"create\"",
+      "new": "(\"repo\", \"new\"): \"new\""
+    },
+    {
+      "name": "alias secret remove not delete",
+      "old": "(\"secret\", \"remove\"): \"delete\"",
+      "new": "(\"secret\", \"remove\"): \"remove\""
+    },
+    {
+      "name": "alias project ls not list",
+      "old": "(\"project\", \"ls\"): \"list\"",
+      "new": "(\"project\", \"ls\"): \"ls\""
+    },
+    {
+      "name": "a word that is not a gh subcommand looks like a write",
+      "old": "    if sub not in GH_SUBS.get(group, ()):\n        return False",
+      "new": "    if False:\n        return False"
+    },
+    {
+      "name": "gh project reads look like writes behind a substitution",
+      "old": "    if group == \"project\":\n        return sub not in PROJECT_READS",
+      "new": "    if group == \"project\":\n        return True"
+    },
+    {
+      "name": "gh pr create missing from the subcommand table",
+      "old": "\"pr\": {\"checkout\", \"checks\", \"close\", \"comment\", \"create\",",
+      "new": "\"pr\": {\"checkout\", \"checks\", \"close\", \"comment\","
+    },
+    {
+      "name": "a known read looks like a write behind a substitution",
+      "old": "    return not (group in READS and (READS[group] is None or sub in READS[group]))",
+      "new": "    return True"
+    },
+    {
+      "name": "cluster with R after its first letter allowed",
+      "old": "        if a[1] != \"R\" and \"R\" in a[2:]:",
+      "new": "        if False:"
+    },
+    {
+      "name": "cluster that starts with R refused for a later R",
+      "old": "a[1] != \"R\" and ",
+      "new": ""
+    },
+    {
+      "name": "bare word is the target of every gh repo subcommand",
+      "old": "    takes_repo = group != \"repo\" or sub in REPO_TARGET_SUBS",
+      "new": "    takes_repo = True"
+    },
+    {
+      "name": "gh repo edit takes no bare repo",
+      "old": "REPO_TARGET_SUBS = {\"create\", \"edit\", ",
+      "new": "REPO_TARGET_SUBS = {\"create\", "
+    },
+    {
+      "name": "backtick not a substitution",
+      "old": "        elif c == \"`\" or (c == \"$\" and text[i + 1:i + 2] == \"(\" and text[i + 2:i + 3] != \"(\"):",
+      "new": "        elif (c == \"$\" and text[i + 1:i + 2] == \"(\" and text[i + 2:i + 3] != \"(\"):"
+    },
+    {
+      "name": "command substitution not hoisted",
+      "old": "    text = hoist_substitutions(text, depth > 0)",
+      "new": "    pass"
+    },
+    {
+      "name": "hoisted substitution body dropped",
+      "old": "        text = text[:p] + word + text[after + len(raw):] + \" ; \" + inner",
+      "new": "        text = text[:p] + word + text[after + len(raw):]"
+    },
+    {
+      "name": "hoisted literal name not kept",
+      "old": "        word = \"$SUB/\" + name if re.fullmatch(r\"[\\w.+-]+\", name) else \"$SUB\" + raw",
+      "new": "        word = \"$SUB/x\" if re.fullmatch(r\"[\\w.+-]+\", name) else \"$SUB\" + raw"
+    },
+    {
+      "name": "words after a substitution dropped",
+      "old": "word + text[after + len(raw):] + \" ; \" + inner",
+      "new": "word + \" ; \" + inner"
+    },
+    {
+      "name": "gh api write flags not seen behind a substitution",
+      "old": "    if group == \"api\":\n        return any(a.upper() in WRITE_METHODS",
+      "new": "    if group == \"api\":\n        return False and any(a.upper() in WRITE_METHODS"
+    },
+    {
+      "name": "-R before a substituted gh not skipped",
+      "old": "        if args[0] in (\"-R\", \"--repo\"):\n            args = args[2:]",
+      "new": "        if False:\n            args = args[2:]"
+    },
+    {
+      "name": "unclosed substitution at a command word allowed",
+      "old": "            if depth:\n                raise Refuse(\"a substitution is never closed\")",
+      "new": "            if False:\n                raise Refuse(\"a substitution is never closed\")"
+    },
+    {
+      "name": "graphql subscription allowed",
+      "old": "(?:mutation|subscription)",
+      "new": "(?:mutation)"
+    },
+    {
+      "name": "graphql byte order mark not skipped",
+      "old": "[\\s,\\ufeff]*",
+      "new": "[\\s,]*"
+    },
+    {
+      "name": "graphql comma not skipped",
+      "old": "[\\s,\\ufeff]*",
+      "new": "[\\s\\ufeff]*"
+    },
+    {
+      "name": "graphql strings not taken out",
+      "old": "lambda m: \"\" if m.group()[0] == \"#\" else '\"\"'",
+      "new": "lambda m: m.group()"
+    },
+    {
+      "name": "graphql comments not taken out",
+      "old": "lambda m: \"\" if m.group()[0] == \"#\" else '\"\"'",
+      "new": "lambda m: m.group() if m.group()[0] == \"#\" else '\"\"'"
+    },
+    {
+      "name": "ANSI-C quoting not decoded",
+      "old": "return shlex.quote(codecs.decode(m.group(1), \"unicode_escape\"))",
+      "new": "return shlex.quote(m.group(1))"
+    },
+    {
+      "name": "dollar double quote not read",
+      "old": "    return re.sub(r\"(?<![\\w'\\\"\\\\$])\\$\\\"\", '\"', text)",
+      "new": "    return text"
+    },
+    {
+      "name": "ANSI-C quoting not read",
+      "old": "    text = re.sub(r\"(?<![\\w'\\\"\\\\$])\\$'((?:[^'\\\\]|\\\\.)*)'\", ansi_c, text)",
+      "new": "    pass"
+    },
+    {
+      "name": "short o not read as --org for secret and variable",
+      "old": "\"o\" if group in (\"secret\", \"variable\") else None",
+      "new": "None"
+    },
+    {
+      "name": "short o read as --org in every group",
+      "old": "\"o\" if group in (\"secret\", \"variable\") else None",
+      "new": "\"o\""
+    },
+    {
+      "name": "graphql $SUB value allowed",
+      "old": "\"$SUB\" in v or ",
+      "new": ""
+    },
+    {
+      "name": "graphql $( value allowed",
+      "old": " or \"$(\" in v",
+      "new": ""
+    },
+    {
+      "name": "graphql variable pattern read inside a value",
+      "old": "RUNTIME_VALUE.fullmatch(v)",
+      "new": "RUNTIME_VALUE.search(v)"
+    },
+    {
+      "name": "here-string taken as a heredoc (scan)",
+      "old": "HEREDOC_ANY = re.compile(r\"(?<!<)<<(?!<)\")",
+      "new": "HEREDOC_ANY = re.compile(r\"<<(?!<)\")"
+    },
+    {
+      "name": "open quote before a heredoc not read",
+      "old": "    if any(quote_left_open(h) for h in heads):\n        return []",
+      "new": "    pass"
+    },
+    {
+      "name": "quote scan: single quote not opened",
+      "old": "            single = True\n        elif c == '\"':\n            double = not double\n        elif c == \"$\" and text[",
+      "new": "            pass\n        elif c == '\"':\n            double = not double\n        elif c == \"$\" and text["
+    },
+    {
+      "name": "quote scan: double quote not opened",
+      "old": "            double = not double\n        elif c == \"$\" and text[i + 1:i + 2] == \"(\":",
+      "new": "            pass\n        elif c == \"$\" and text[i + 1:i + 2] == \"(\":"
+    },
+    {
+      "name": "quote scan: comment not skipped",
+      "old": "        elif c == \"#\" and not double and (i == 0 or text[i - 1] in \" \\t;&|(\\n\"):",
+      "new": "        elif False:"
+    },
+    {
+      "name": "quote scan: backslash not skipped",
+      "old": "        if c == \"\\\\\" and not single:\n            i += 2\n            continue\n        if single:\n            single = c != \"'\"\n        elif c == \"'\" and not double:",
+      "new": "        if False and not single:\n            i += 2\n            continue\n        if single:\n            single = c != \"'\"\n        elif c == \"'\" and not double:"
+    },
+    {
+      "name": "heredoc receiver not checked",
+      "old": "    if not all(data_sink(r, line) or r in PYTHON_READERS for r in receivers):\n        return []",
+      "new": "    pass"
+    },
+    {
+      "name": "python readers: the list is empty",
+      "old": "PYTHON_READERS = {\"python3\", \"python\"}",
+      "new": "PYTHON_READERS = set()"
+    },
+    {
+      "name": "python readers: node is on the list",
+      "old": "PYTHON_READERS = {\"python3\", \"python\"}",
+      "new": "PYTHON_READERS = {\"python3\", \"python\", \"node\"}"
+    },
+    {
+      "name": "python readers: an unquoted delimiter is eased too",
+      "old": "    if any(r in PYTHON_READERS and not m.group(2) for r, m in zip(receivers, understood)):\n        return []   # an unquoted delimiter: bash expands a backtick in the body\n",
+      "new": "    if False:\n        return []\n"
+    },
+    {
+      "name": "python readers: a backtick in the body is kept",
+      "old": "                    body = body.replace(\"`\", \" \")",
+      "new": "                    body = body"
+    },
+    {
+      "name": "python readers: the body is dropped, not read for gh",
+      "old": "                kept += body.split(\"\\n\")",
+      "new": "                kept += []"
+    },
+    {
+      "name": "python readers: every backtick is blanked, a pair too",
+      "old": "                if body.count(\"`\") == 1:",
+      "new": "                if body.count(\"`\"):"
+    },
+    {
+      "name": "python readers: an odd count of three is eased too",
+      "old": "                if body.count(\"`\") == 1:",
+      "new": "                if body.count(\"`\") % 2:"
+    },
+    {
+      "name": "python readers: the kept body is never put back",
+      "old": "            out += kept\n",
+      "new": "            pass\n"
+    },
+    {
+      "name": "python readers: every body is kept, a data sink's too",
+      "old": "            if python and j > start:\n",
+      "new": "            if j > start:\n"
+    },
+    {
+      "name": "python readers: no reader is marked python",
+      "old": "m.group(1) == \"-\", r in PYTHON_READERS) for r, m in zip(receivers, understood)]",
+      "new": "m.group(1) == \"-\", False) for r, m in zip(receivers, understood)]"
+    },
+    {
+      "name": "heredoc data sinks only cat",
+      "old": "HEREDOC_DATA_SINKS = {\"cat\", \"tee\", \"git\", \"gh\", \"grep\", \"wc\", \"jq\", \"head\", \"tail\", \"sort\", \"tr\", \"diff\",\n                      \"base64\"}",
+      "new": "HEREDOC_DATA_SINKS = {\"cat\"}"
+    },
+    {
+      "name": "receiver: assignment prefix not skipped",
+      "old": "        if w in COMMAND_PREFIX or ASSIGNMENT.fullmatch(w):",
+      "new": "        if w in COMMAND_PREFIX:"
+    },
+    {
+      "name": "receiver: keyword prefix not skipped",
+      "old": "        if w in COMMAND_PREFIX or ASSIGNMENT.fullmatch(w):",
+      "new": "        if ASSIGNMENT.fullmatch(w):"
+    },
+    {
+      "name": "receiver: separator not split",
+      "old": "    for w in re.split(r\"[;&|(`]\", prefix)[-1].split():",
+      "new": "    for w in prefix.split():"
+    },
+    {
+      "name": "receiver: basename not taken",
+      "old": "        return os.path.basename(w)\n    return \"\"",
+      "new": "        return w\n    return \"\""
+    },
+    {
+      "name": "redirect in a target value allowed",
+      "old": "    if any(\"/\" in v[len(before_redirect(v)):] for v in target_words):\n        return refuse(\"a target value holds a redirect\")",
+      "new": "    pass"
+    },
+    {
+      "name": "redirect: less-than sign not read",
+      "old": "re.split(r\"[<>]\", v, maxsplit=1)[0]",
+      "new": "re.split(r\">\", v, maxsplit=1)[0]"
+    },
+    {
+      "name": "redirect: greater-than sign not read",
+      "old": "re.split(r\"[<>]\", v, maxsplit=1)[0]",
+      "new": "re.split(r\"<\", v, maxsplit=1)[0]"
+    },
+    {
+      "name": "redirect: -R and --org values not read",
+      "old": "    target_words = repo_raw + org_raw",
+      "new": "    target_words = []"
+    },
+    {
+      "name": "redirect: URL selector not read",
+      "old": "        target_words.append(rest[0])",
+      "new": "        pass"
+    },
+    {
+      "name": "gh repo fork allowed without --org",
+      "old": "    if group == \"repo\" and sub == \"fork\" and not org_values:\n        return refuse(\"gh repo fork needs --org %s\" % ALLOWED_OWNER, name_target=False)",
+      "new": "    pass"
+    },
+    {
+      "name": "gh repo write no-target text not used",
+      "old": "    if group == \"repo\" and takes_repo and sub != \"rename\":\n        return no_target(what, REPO_NO_TARGET)",
+      "new": "    pass"
+    },
+    {
+      "name": "gh repo rename gets the repo text",
+      "old": " and sub != \"rename\":",
+      "new": ":"
+    },
+    {
+      "name": "gh repo deploy-key and autolink get the repo text",
+      "old": "group == \"repo\" and takes_repo and",
+      "new": "group == \"repo\" and"
+    },
+    {
+      "name": "quote scan: $( not a command start",
+      "old": "        elif c == \"$\" and text[i + 1:i + 2] == \"(\":\n            arith",
+      "new": "        elif False:\n            arith"
+    },
+    {
+      "name": "quote scan: a substitution inside quotes keeps the outer quote open",
+      "old": "            stack.append((arith, double))\n            double = False",
+      "new": "            stack.append((arith, double))"
+    },
+    {
+      "name": "quote scan: a closing paren does not restore the quote",
+      "old": "            arith, double = stack.pop()",
+      "new": "            arith, _ = stack.pop()"
+    },
+    {
+      "name": "heredoc piped to a command that is no sink allowed",
+      "old": "    if not stages_are_sinks(line):\n        return []",
+      "new": "    pass"
+    },
+    {
+      "name": "pipe stage: process substitution not read",
+      "old": "(?!\\|)|[<>]\\(\")",
+      "new": "(?!\\|)\")"
+    },
+    {
+      "name": "pipe stage: <( not read",
+      "old": "[<>]\\(",
+      "new": ">\\("
+    },
+    {
+      "name": "pipe stage: >( not read",
+      "old": "[<>]\\(",
+      "new": "<\\("
+    },
+    {
+      "name": "pipe stage: |& not read",
+      "old": "\\|&?(?!\\|)",
+      "new": "\\|(?![|&])"
+    },
+    {
+      "name": "pipe stage: || taken as a pipe",
+      "old": "(?<!\\|)\\|&?(?!\\|)",
+      "new": "\\|&?"
+    },
+    {
+      "name": "pipe stage: a quoted pipe is read",
+      "old": "    flat = QUOTED.sub(\"Q\", line)",
+      "new": "    flat = line"
+    },
+    {
+      "name": "pipe stage: only the first stage read",
+      "old": "for m in PIPE_STAGE.finditer(flat))",
+      "new": "for m in list(PIPE_STAGE.finditer(flat))[:1])"
+    },
+    {
+      "name": "git and gh are sinks with an alias or -c on the line",
+      "old": " and not (word in (\"git\", \"gh\") and ALIAS_WORD.search(line))",
+      "new": ""
+    },
+    {
+      "name": "alias word: only -c read",
+      "old": "(?:alias|-c)",
+      "new": "(?:-c)"
+    },
+    {
+      "name": "alias word: only alias read",
+      "old": "(?:alias|-c)",
+      "new": "(?:alias)"
+    },
+    {
+      "name": "ANSI-C quoting before an opener not read",
+      "old": "    if any(\"$'\" in h for h in heads):\n        return []",
+      "new": "    pass"
+    },
+    {
+      "name": "the opener's own line not scanned for an open quote",
+      "old": "    heads = [before + \"\\n\" + line[:m.start()] for m in found]",
+      "new": "    heads = [before for m in found]"
+    },
+    {
+      "name": "refuse: the -R advice always given",
+      "old": " if name_target else \"The hook\"",
+      "new": ""
+    },
+    {
+      "name": "refuse: the -R advice never given",
+      "old": "if name_target else",
+      "new": "if False else"
+    },
+    {
+      "name": "gh repo fork refusal gives the -R advice",
+      "old": "% ALLOWED_OWNER, name_target=False)",
+      "new": "% ALLOWED_OWNER)"
+    },
+    {
+      "name": "graphql ${ value allowed",
+      "old": " or \"${\" in v",
+      "new": ""
+    },
+    {
+      "name": "graphql variable with other text and no brace allowed",
+      "old": "\n                    or (\"{\" not in v and SHELL_NAME.search(v))",
+      "new": ""
+    },
+    {
+      "name": "graphql variable in a value with a brace refused",
+      "old": "(\"{\" not in v and SHELL_NAME.search(v))",
+      "new": "(SHELL_NAME.search(v))"
+    },
+    {
+      "name": "board add: call removed",
+      "old": "        project = board_add(fields, methods)\n",
+      "new": "        project = None\n"
+    },
+    {
+      "name": "board add: project not compared with the file",
+      "old": "and project == board_project():",
+      "new": "and board_project() is not None:"
+    },
+    {
+      "name": "board add: project compared by prefix",
+      "old": "and project == board_project():",
+      "new": "and project.startswith((board_project() or \"?\")[:-1]):"
+    },
+    {
+      "name": "board add: any id of the right shape allowed",
+      "old": "and project == board_project():",
+      "new": "and BOARD_ID.fullmatch(project):"
+    },
+    {
+      "name": "board add: any other field allowed",
+      "old": "    return project if set(names) <= used else None",
+      "new": "    return project"
+    },
+    {
+      "name": "board file: read for every graphql call",
+      "old": "if project is not None and ctx.gh_host_ok",
+      "new": "if board_project() is not None and project is not None and ctx.gh_host_ok"
+    },
+    {
+      "name": "board file: the home is taken from the environment",
+      "old": "pwd.getpwuid(os.getuid()).pw_dir",
+      "new": "os.path.expanduser(\"~\")"
+    },
+    {
+      "name": "board file: a symlink followed",
+      "old": "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK",
+      "new": "os.O_RDONLY | os.O_NONBLOCK"
+    },
+    {
+      "name": "board file: a file that is not regular counts",
+      "old": "not stat.S_ISREG(st.st_mode) or ",
+      "new": ""
+    },
+    {
+      "name": "board file: another user's file counts",
+      "old": "st.st_uid != os.getuid() or ",
+      "new": ""
+    },
+    {
+      "name": "board file: a group-writable file counts",
+      "old": "st.st_mode & 0o022",
+      "new": "st.st_mode & 0o002"
+    },
+    {
+      "name": "board file: a world-writable file counts",
+      "old": "st.st_mode & 0o022",
+      "new": "st.st_mode & 0o020"
+    },
+    {
+      "name": "board file: a file that is not text crashes the check",
+      "old": "except (OSError, KeyError, UnicodeError):",
+      "new": "except (OSError, KeyError):"
+    },
+    {
+      "name": "board file: comment lines counted",
+      "old": "if line and not line.startswith(\"#\")]",
+      "new": "if line]"
+    },
+    {
+      "name": "board file: a line of blanks skipped",
+      "old": "if line and not line.startswith(\"#\")]",
+      "new": "if line.strip() and not line.startswith(\"#\")]"
+    },
+    {
+      "name": "board file: more than one value, the first taken",
+      "old": "if len(values) != 1 or",
+      "new": "if not values or"
+    },
+    {
+      "name": "board file: blanks around the value dropped",
+      "old": "    if len(values) != 1 or not BOARD_ID.fullmatch(values[0]):",
+      "new": "    values = [v.strip() for v in values]\n    if len(values) != 1 or not BOARD_ID.fullmatch(values[0]):"
+    },
+    {
+      "name": "board value: text after the id allowed",
+      "old": "BOARD_ID.fullmatch(values[0])",
+      "new": "BOARD_ID.match(values[0])"
+    },
+    {
+      "name": "board value: an empty id allowed",
+      "old": "[A-Za-z0-9_-]{1,64}",
+      "new": "[A-Za-z0-9_-]{0,64}"
+    },
+    {
+      "name": "board value: no length limit",
+      "old": "[A-Za-z0-9_-]{1,64}",
+      "new": "[A-Za-z0-9_-]{1,}"
+    },
+    {
+      "name": "board value: a dot allowed",
+      "old": "[A-Za-z0-9_-]{1,64}",
+      "new": "[A-Za-z0-9_.-]{1,64}"
+    },
+    {
+      "name": "board value: letters and digits outside ASCII allowed",
+      "old": "[A-Za-z0-9_-]{1,64}",
+      "new": "[\\w-]{1,64}"
+    },
+    {
+      "name": "board value: any prefix",
+      "old": "r\"PVT_[A-Za-z0-9_-]{1,64}\"",
+      "new": "r\"[A-Za-z0-9_-]{1,68}\""
+    },
+    {
+      "name": "board add: a missing or repeated query allowed",
+      "old": "    if names.count(\"query\") != 1 or len(set(names)) != len(names):",
+      "new": "    if \"query\" not in names:"
+    },
+    {
+      "name": "board add: any method allowed",
+      "old": "    if not all(m.upper() == \"POST\" for m in methods):",
+      "new": "    if False:"
+    },
+    {
+      "name": "board add: pattern matches a prefix only",
+      "old": "BOARD_ADD_QUERY.fullmatch(",
+      "new": "BOARD_ADD_QUERY.match("
+    },
+    {
+      "name": "substitution scan: single quotes not skipped",
+      "old": "                elif c == \"'\":\n                    single = True",
+      "new": "                elif False:\n                    single = True"
+    },
+    {
+      "name": "substitution scan: double quotes not skipped",
+      "old": "                elif c == '\"':\n                    double = True",
+      "new": "                elif False:\n                    double = True"
+    },
+    {
+      "name": "redirect: text before it not cut for -R values",
+      "old": "    repo_values = [before_redirect(v) for v in repo_raw]",
+      "new": "    repo_values = repo_raw"
+    },
+    {
+      "name": "substitution scan: a $( inside double quotes not hoisted",
+      "old": "            if c == \"`\" or (c == \"$\" and text[i + 1:i + 2] == \"(\" and text[i + 2:i + 3] != \"(\"):\n                return i\n            double = c != '\"'",
+      "new": "            if c == \"`\":\n                return i\n            double = c != '\"'"
+    },
+    {
+      "name": "gh commands: the GH_COMMANDS check removed from the unknown-word rule",
+      "old": "    if plain and group not in GH_GROUPS and group not in GH_COMMANDS:",
+      "new": "    if plain and group not in GH_GROUPS:"
+    },
+    {
+      "name": "plain segment: the plain test skipped",
+      "old": "    if plain and group not in GH_GROUPS and group not in GH_COMMANDS:",
+      "new": "    if group not in GH_GROUPS and group not in GH_COMMANDS:"
+    },
+    {
+      "name": "plain segment: a redirect allowed in a plain segment",
+      "old": "PLAIN_CHARS = re.compile(r\"[A-Za-z0-9._/=:,-]+\")",
+      "new": "PLAIN_CHARS = re.compile(r\"[A-Za-z0-9._/=:,<>-]+\")"
+    },
+    {
+      "name": "plain segment: a glob allowed in a plain segment",
+      "old": "PLAIN_CHARS = re.compile(r\"[A-Za-z0-9._/=:,-]+\")",
+      "new": "PLAIN_CHARS = re.compile(r\"[A-Za-z0-9._/=:,*?\\[-]+\")"
+    },
+    {
+      "name": "plain segment: a $ allowed in a plain segment",
+      "old": "PLAIN_CHARS = re.compile(r\"[A-Za-z0-9._/=:,-]+\")",
+      "new": "PLAIN_CHARS = re.compile(r\"[A-Za-z0-9._/=:,$-]+\")"
+    },
+    {
+      "name": "plain segment: a dup or clobber redirect not seen",
+      "old": "            hidden = True      # a >& or <& redirect (the tokenizer blanked it): this segment is not plain\n",
+      "new": "            hidden = False\n"
+    },
+    {
+      "name": "gh commands: built-in aliases not resolved in the config-change scan",
+      "old": "                group = GH_COMMAND_ALIASES.get(word, word)",
+      "new": "                group = \"extension\" if word == \"extension\" else word"
+    },
+    {
+      "name": "version pin: a newer gh trusted",
+      "old": "            if version is not None and version <= GH_COMMANDS_VERSION:",
+      "new": "            if version is not None:"
+    },
+    {
+      "name": "version pin: an unreadable version trusted",
+      "old": "            if version is not None and version <= GH_COMMANDS_VERSION:",
+      "new": "            if version is None or version <= GH_COMMANDS_VERSION:"
+    },
+    {
+      "name": "unknown word: the check_gh early return removed",
+      "old": "        if extra is not None and group not in extra and not ctx.config_changed:",
+      "new": "        if False:"
+    },
+    {
+      "name": "board add: GH_HOST ignored",
+      "old": " and ctx.gh_host_ok and all(",
+      "new": " and all("
+    },
+    {
+      "name": "board add: a non-assignment GH_HOST ignored",
+      "old": "GH_HOST_NAME = re.compile(r\"(?<![A-Za-z0-9_])GH_HOST(?![A-Za-z0-9_])\")",
+      "new": "GH_HOST_NAME = re.compile(r\"(?<![A-Za-z0-9_])GH_HOST=\")"
+    },
+    {
+      "name": "board add: a quoted GH_HOST name not seen",
+      "old": "        stripped = re.sub(r\"['\\\"\\\\$]\", \"\", text)",
+      "new": "        stripped = text"
+    },
+    {
+      "name": "board add: a $-hidden GH_HOST name not seen",
+      "old": "\\\\$]\", \"\", text)",
+      "new": "\\\\]\", \"\", text)"
+    },
+    {
+      "name": "config change: hidden names not normalised",
+      "old": "CONFIG_TOKEN.search(text) or CONFIG_TOKEN.search(stripped))",
+      "new": "CONFIG_TOKEN.search(text))"
+    },
+    {
+      "name": "unknown word: a path-qualified gh trusted",
+      "old": "check_gh(rest, ctx, words.plain and w == \"gh\")",
+      "new": "check_gh(rest, ctx, words.plain)"
+    },
+    {
+      "name": "plain segment: a dup in a re-read word not tainting the nested parse",
+      "old": "parse(w, depth + 1, tainted or m)",
+      "new": "parse(w, depth + 1, tainted)"
+    },
+    {
+      "name": "plain segment: a glob or brace in a word with a blank allowed",
+      "old": "        return not re.search(r\"[${}\\[\\]*?~\\\\`]\", w)   # a quoted string, with no glob, brace, ~, \\ or $",
+      "new": "        return \"$\" not in w and \"`\" not in w"
+    },
+    {
+      "name": "board add: --hostname ignored",
+      "old": " and all(h.lower() == \"github.com\" for h in hosts) \\\n",
+      "new": " \\\n"
+    },
+    {
+      "name": "gh resolution: a PATH change not counted",
+      "old": "PATH_ASSIGN = re.compile(r\"(?<![A-Za-z0-9_])PATH\\+?=\")",
+      "new": "PATH_ASSIGN = re.compile(r\"(?!)\")"
+    },
+    {
+      "name": "gh resolution: an alias or function for gh not counted",
+      "old": "GH_REDEFINED = re.compile(r\"(?<![A-Za-z0-9_.-])(?:alias\\s+gh=|function\\s+gh(?![A-Za-z0-9_.-])|gh\\s*\\(\\s*\\))\")",
+      "new": "GH_REDEFINED = re.compile(r\"(?!)\")"
+    },
+    {
+      "name": "gh resolution: PATH matched inside a longer name",
+      "old": "PATH_ASSIGN = re.compile(r\"(?<![A-Za-z0-9_])PATH\\+?=\")",
+      "new": "PATH_ASSIGN = re.compile(r\"PATH\\+?=\")"
+    },
+    {
+      "name": "config change: a parent dir write not counted",
+      "old": "return bool(GH_DIR_PATH.search(path) or PARENT_DIR.search(path))",
+      "new": "return bool(GH_DIR_PATH.search(path))"
+    },
+    {
+      "name": "config change: /./ and // not collapsed",
+      "old": "    path = re.sub(r\"/+\", \"/\", w)\n    while \"/./\" in path:\n        path = path.replace(\"/./\", \"/\")\n",
+      "new": "    path = w\n"
+    },
+    {
+      "name": "changed config: the token check removed",
+      "old": "        self.config_changed = bool(CONFIG_TOKEN.search(text) or CONFIG_TOKEN.search(stripped))",
+      "new": "        self.config_changed = False"
+    },
+    {
+      "name": "changed config: HOME matched inside a longer name too",
+      "old": "|XDG_DATA_HOME|HOME)(?![A-Za-z0-9_])\"",
+      "new": "|XDG_DATA_HOME|HOME)\""
+    },
+    {
+      "name": "changed config: a gh alias or extension write not counted",
+      "old": "                if verb is not None and verb not in READS[group]:",
+      "new": "                if False:"
+    },
+    {
+      "name": "changed config: a read (alias list) counted as a change",
+      "old": "                if verb is not None and verb not in READS[group]:",
+      "new": "                if verb is not None:"
+    },
+    {
+      "name": "unknown word: aliases ignored",
+      "old": "aliases, extensions = gh_aliases(os.path.join(config, \"config.yml\")), gh_extensions(data)",
+      "new": "aliases, extensions = set(), gh_extensions(data)"
+    },
+    {
+      "name": "aliases: a quoted or second aliases key not failed closed",
+      "old": "holding = [n for n, line in enumerate(lines) if \"aliases\" in line]",
+      "new": "holding = [n for n, line in enumerate(lines) if line.startswith(\"aliases:\")]"
+    },
+    {
+      "name": "aliases: a second aliases line not failed closed",
+      "old": "    if len(holding) > 1:\n        return None\n",
+      "new": "    if False:\n        return None\n"
+    },
+    {
+      "name": "config change: gh config and data paths not counted",
+      "old": "GH_DIR_PATH = re.compile(r\"(?:\\.config/gh|share/gh)(?:[/*?\\[]|$)\")",
+      "new": "GH_DIR_PATH = re.compile(r\"(?!)\")"
+    },
+    {
+      "name": "config change: share/gh matched inside a longer name",
+      "old": "|share/gh)(?:[/*?\\[]|$)\")",
+      "new": "|share/gh)\")"
+    },
+    {
+      "name": "config change: a non-reader command's path word not counted",
+      "old": "if not reader and any(",
+      "new": "if False and any("
+    },
+    {
+      "name": "config change: a reader's non-redirect argument counted",
+      "old": "reader = start < len(words) and \"/\" not in words[start] and words[start] in GH_DIR_READERS",
+      "new": "reader = False"
+    },
+    {
+      "name": "config change: a path-qualified reader trusted",
+      "old": " and \"/\" not in words[start] and words[start] in GH_DIR_READERS",
+      "new": " and os.path.basename(words[start]) in GH_DIR_READERS"
+    },
+    {
+      "name": "config change: a >& target not read",
+      "old": "if not re.fullmatch(r\"\\d*-?\", word) and gh_dir_hit(word):",
+      "new": "if False:"
+    },
+    {
+      "name": "aliases: an indented document accepted",
+      "old": "if first is not None and first[0].isspace():",
+      "new": "if False:"
+    },
+    {
+      "name": "config change: a redirect target not read",
+      "old": "if any(gh_dir_hit(t) for t in targets):",
+      "new": "if False:"
+    },
+    {
+      "name": "config change: a redirect inside a word not read",
+      "old": "targets = parts[1:]",
+      "new": "targets = []"
+    },
+    {
+      "name": "config change: the word after a redirect operator not read",
+      "old": "if parts[-1] == \"\" and i + 1 < len(words):",
+      "new": "if False:"
+    },
+    {
+      "name": "aliases: a non-plain top-level key accepted",
+      "old": "and not TOP_KEY.fullmatch(line):",
+      "new": "and False:"
+    },
+    {
+      "name": "unknown word: extensions ignored",
+      "old": ", gh_extensions(data)\n",
+      "new": ", set()\n"
+    },
+    {
+      "name": "unknown word: an unreadable config read as no aliases",
+      "old": "    except (OSError, UnicodeError):\n        return None\n    names = set()",
+      "new": "    except (OSError, UnicodeError):\n        return set()\n    names = set()"
+    },
+    {
+      "name": "unknown word: XDG_CONFIG_HOME read before GH_CONFIG_DIR",
+      "old": "config = env_dir(\"GH_CONFIG_DIR\", None) or os.path.join(env_dir(\"XDG_CONFIG_HOME\", home + \"/.config\"), \"gh\")",
+      "new": "config = os.path.join(os.environ[\"XDG_CONFIG_HOME\"], \"gh\") if os.environ.get(\"XDG_CONFIG_HOME\") else env_dir(\"GH_CONFIG_DIR\", home + \"/.config/gh\")"
+    },
+    {
+      "name": "unknown word: a flow-style aliases line accepted as an empty block",
+      "old": "(#.*)?\", lines[i]):\n        return None\n",
+      "new": "(#.*)?\", lines[i]):\n        return names\n"
+    },
+    {
+      "name": "backtick: a never-closed backtick refused at every depth",
+      "old": "                if not nested:\n                    raise Refuse(\"a backtick is never closed\")",
+      "new": "                if True:\n                    raise Refuse(\"a backtick is never closed\")"
+    },
+    {
+      "name": "backtick: a never-closed backtick read as a blank at depth 0 too",
+      "old": "                if not nested:\n                    raise Refuse(\"a backtick is never closed\")",
+      "new": "                if False:\n                    raise Refuse(\"a backtick is never closed\")"
+    },
+    {
+      "name": "second look: never asked",
+      "old": "return second_look(command, ctx, str(e))",
+      "new": "return refuse(str(e))"
+    },
+    {
+      "name": "second look: the trace is not asked",
+      "old": "if has_gh_trace(command):",
+      "new": "if False:"
+    },
+    {
+      "name": "second look: the trace reads the stripped text",
+      "old": "if has_gh_trace(command):",
+      "new": "if has_gh_trace(strip_heredocs(command)):"
+    },
+    {
+      "name": "second look: one good python heredoc is enough",
+      "old": "taken and all(taken)",
+      "new": "taken and any(taken)"
+    },
+    {
+      "name": "second look: an opener line may end in a backslash",
+      "old": "not out[-1].endswith(\"\\\\\") and ",
+      "new": ""
+    },
+    {
+      "name": "second look: an opener line may leave a quote open",
+      "old": " and not quote_left_open(\"\\n\".join(out))",
+      "new": ""
+    },
+    {
+      "name": "second look: a missing end line is not counted",
+      "old": "taken.append(False)     #",
+      "new": "pass     #"
+    },
+    {
+      "name": "second look: the python bodies stay in the rest",
+      "old": "                kept = []\n",
+      "new": "                pass\n"
+    },
+    {
+      "name": "second look: no gh word test",
+      "old": "if GH_TRACE.search(text) or (",
+      "new": "if ("
+    },
+    {
+      "name": "second look: no lone g and h test",
+      "old": " or (LONE_G.search(text) and LONE_H.search(text)):",
+      "new": ":"
+    },
+    {
+      "name": "second look: a lone g or a lone h is enough",
+      "old": "LONE_G.search(text) and LONE_H",
+      "new": "LONE_G.search(text) or LONE_H"
+    },
+    {
+      "name": "second look: no post-public test",
+      "old": "if \"postpublic\" in re.sub(r\"[^a-z0-9]\", \"\", text):",
+      "new": "if False:"
+    },
+    {
+      "name": "second look: post-public only as written",
+      "old": "if \"postpublic\" in re.sub(r\"[^a-z0-9]\", \"\", text):",
+      "new": "if \"post-public\" in text:"
+    },
+    {
+      "name": "second look: post-public: only quotes and the like deleted",
+      "old": "if \"postpublic\" in re.sub(r\"[^a-z0-9]\", \"\", text):",
+      "new": "if \"post-public\" in re.sub(r\"['\\\"\\\\`]\", \"\", text):"
+    },
+    {
+      "name": "second look: a line continuation stays in the bare copy",
+      "old": "joined = text.replace(\"\\\\\\n\", \"\")",
+      "new": "joined = text"
+    },
+    {
+      "name": "second look: backticks stay in the bare copy",
+      "old": "bare = re.sub(r\"['\\\"\\\\`]\"",
+      "new": "bare = re.sub(r\"['\\\"\\\\]\""
+    },
+    {
+      "name": "second look: no group word test",
+      "old": "if writes_after(group, later):",
+      "new": "if False:"
+    },
+    {
+      "name": "second look: group words not read on the bare copy",
+      "old": "for copy in (text, bare, undollared):",
+      "new": "for copy in (text, undollared):"
+    },
+    {
+      "name": "second look: group words not read with dollar signs deleted",
+      "old": "for copy in (text, bare, undollared):",
+      "new": "for copy in (text, bare):"
+    },
+    {
+      "name": "second look: group words not read on the text as it is",
+      "old": "for copy in (text, bare, undollared):",
+      "new": "for copy in (bare, undollared):"
+    },
+    {
+      "name": "second look: dollar signs stay in their copy",
+      "old": "undollared = re.sub(r\"['\\\"\\\\`$]\"",
+      "new": "undollared = re.sub(r\"['\\\"\\\\`]\""
+    },
+    {
+      "name": "second look: gh's group aliases not read",
+      "old": "group = GH_COMMAND_ALIASES.get(word, word)\n            if group in",
+      "new": "group = word\n            if group in"
+    },
+    {
+      "name": "second look: a group's last place counts, not its first",
+      "old": "first.setdefault(group, i)",
+      "new": "first[group] = i"
+    },
+    {
+      "name": "second look: only the 8 words after an api group",
+      "old": "later = set(words[i + 1:])",
+      "new": "later = set(words[i + 1:i + 9])"
+    },
+    {
+      "name": "second look: only the next 8 words after other groups",
+      "old": "if last.get(w, -1) > i]",
+      "new": "if i < last.get(w, -1) <= i + 8]"
+    },
+    {
+      "name": "second look: write words before an api group count",
+      "old": "later = set(words[i + 1:])",
+      "new": "later = set(words)"
+    },
+    {
+      "name": "second look: write words before other groups count",
+      "old": "if last.get(w, -1) > i]",
+      "new": "if w in last]"
+    },
+    {
+      "name": "second look: api is read like the other groups",
+      "old": "if group == \"api\":                      #",
+      "new": "if False:                      #"
+    },
+    {
+      "name": "second look: an alias of a subcommand not looked for",
+      "old": "| {alias for _, alias in ALIASES}",
+      "new": ""
+    },
+    {
+      "name": "second look: api methods not a write",
+      "old": "w.upper() in WRITE_METHODS or w in",
+      "new": "w in"
+    },
+    {
+      "name": "second look: api long flags not a write",
+      "old": " or w in {f.lower() for f in API_WRITE_FLAGS}",
+      "new": ""
+    },
+    {
+      "name": "second look: api short flag clusters not a write",
+      "old": "or (w[:1] == \"-\" and w[1:2] != \"-\" and (\"x\" in w or \"f\" in w))",
+      "new": "or False"
+    },
+    {
+      "name": "second look: no group write outside api",
+      "old": "return any(looks_like_gh_write([group, w]) for w in words)",
+      "new": "return False"
+    },
+    {
+      "name": "second look: case counts",
+      "old": "{r.lower() for r in readings}",
+      "new": "set(readings)"
+    },
+    {
+      "name": "second look: no copy with escapes read",
+      "old": "readings = (command, STRING_ESCAPE.sub(read_escape, command), SHORT_ESCAPE.sub(read_escape, command))",
+      "new": "readings = (command,)"
+    },
+    {
+      "name": "second look: the text as written not read",
+      "old": "readings = (command, STRING_ESCAPE.sub(read_escape, command), SHORT_ESCAPE.sub(read_escape, command))",
+      "new": "readings = (STRING_ESCAPE.sub(read_escape, command), SHORT_ESCAPE.sub(read_escape, command))"
+    },
+    {
+      "name": "second look: no copy with full-length escapes read",
+      "old": "readings = (command, STRING_ESCAPE.sub(read_escape, command), SHORT_ESCAPE.sub(read_escape, command))",
+      "new": "readings = (command, SHORT_ESCAPE.sub(read_escape, command))"
+    },
+    {
+      "name": "second look: no copy with short escapes read",
+      "old": "readings = (command, STRING_ESCAPE.sub(read_escape, command), SHORT_ESCAPE.sub(read_escape, command))",
+      "new": "readings = (command, STRING_ESCAPE.sub(read_escape, command))"
+    },
+    {
+      "name": "second look: a doubled backslash is no escape",
+      "old": "(?<!\\\\)\\\\+(",
+      "new": "(?<!\\\\)\\\\("
+    },
+    {
+      "name": "second look: \\x escapes not read",
+      "old": "x[0-9a-fA-F]{%s}",
+      "new": "x[!]{%s}"
+    },
+    {
+      "name": "second look: \\u escapes not read",
+      "old": "u[0-9a-fA-F]{%s}",
+      "new": "u[!]{%s}"
+    },
+    {
+      "name": "second look: \\U escapes not read",
+      "old": "U[0-9a-fA-F]{%s}",
+      "new": "U[!]{%s}"
+    },
+    {
+      "name": "second look: named escapes not read",
+      "old": "N\\{[^{}\\n]{1,100}\\}\"",
+      "new": "(?!)\""
+    },
+    {
+      "name": "second look: octal with a leading 0 not read",
+      "old": "|0[0-7]{1,3}|",
+      "new": "|"
+    },
+    {
+      "name": "second look: octal not read",
+      "old": "|[1-7][0-7]{0,2}",
+      "new": ""
+    },
+    {
+      "name": "second look: letter escapes not read",
+      "old": "|[ntrabfv0])",
+      "new": "|0)"
+    },
+    {
+      "name": "second look: an error is not caught",
+      "old": "except (Exception, TooSlow):",
+      "new": "except TooSlow:"
+    },
+    {
+      "name": "second look: the time limit is not caught",
+      "old": "except (Exception, TooSlow):",
+      "new": "except Exception:"
+    },
+    {
+      "name": "second look: no time limit",
+      "old": "signal.setitimer(signal.ITIMER_REAL, seconds)",
+      "new": "signal.setitimer(signal.ITIMER_REAL, 0)"
+    },
+    {
+      "name": "second look: a time limit of 20 seconds",
+      "old": "SECOND_LOOK_SECONDS = 2\n",
+      "new": "SECOND_LOOK_SECONDS = 20\n"
+    },
+    {
+      "name": "second look: the old timer is not put back",
+      "old": "signal.setitimer(signal.ITIMER_REAL, *old_timer)",
+      "new": "signal.setitimer(signal.ITIMER_REAL, 0)"
+    },
+    {
+      "name": "second look: the old handler is not put back",
+      "old": "signal.signal(signal.SIGALRM, signal.SIG_DFL if old_handler is None else old_handler)",
+      "new": "pass"
+    },
+    {
+      "name": "second look: the unknown-word rule stays on",
+      "old": "    ctx.config_changed = True\n    return segments_refusal",
+      "new": "    return segments_refusal"
+    },
+    {
+      "name": "second look: the rest is not judged",
+      "old": "return segments_refusal(segments, ctx) is None",
+      "new": "return True"
+    },
+    {
+      "name": "second look: a rest that cannot be read passes",
+      "old": "    except Refuse:\n        return False\n",
+      "new": "    except Refuse:\n        return True\n"
+    },
+    {
+      "name": "second look: the -R advice without a trace",
+      "old": "            return None\n        return (",
+      "new": "            return None\n        return first or ("
+    },
+    {
+      "name": "second look: a one-digit \\x not read",
+      "old": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,4\", \"1,8\"))",
+      "new": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"2\", \"1,4\", \"1,8\"))"
+    },
+    {
+      "name": "second look: a \\u of one digit not read",
+      "old": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,4\", \"1,8\"))",
+      "new": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"2,4\", \"1,8\"))"
+    },
+    {
+      "name": "second look: a \\u of three or four digits not read",
+      "old": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,4\", \"1,8\"))",
+      "new": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,2\", \"1,8\"))"
+    },
+    {
+      "name": "second look: a \\U of one digit not read",
+      "old": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,4\", \"1,8\"))",
+      "new": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,4\", \"2,8\"))"
+    },
+    {
+      "name": "second look: a \\U over four digits not read",
+      "old": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,4\", \"1,8\"))",
+      "new": "SHORT_ESCAPE = re.compile(ESCAPE_FORMS % (\"1,2\", \"1,4\", \"1,4\"))"
+    }
+  ]
+}

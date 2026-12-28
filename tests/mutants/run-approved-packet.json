@@ -1,0 +1,1035 @@
+{
+  "target": "push-gate/run-approved-packet.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/run-approved-packet.bats"
+  ],
+  "mutants": [
+    {
+      "name": "bash -p guard: shebang loses -p",
+      "old": "#!/bin/bash -p",
+      "new": "#!/bin/bash"
+    },
+    {
+      "name": "bash -p guard: check removed",
+      "old": "*p*) ;;",
+      "new": "*) ;;"
+    },
+    {
+      "name": "bash -p guard: refusal exits 0",
+      "old": "must run under bash -p\" >&2; exit 2",
+      "new": "must run under bash -p\" >&2; exit 0"
+    },
+    {
+      "name": "env scrub: inherited PATH kept",
+      "old": "PATH=/usr/bin:/bin\nexport PATH\n",
+      "new": "export PATH\n"
+    },
+    {
+      "name": "env scrub: BASH_ENV not unset",
+      "old": "unset CDPATH BASH_ENV ENV",
+      "new": ":"
+    },
+    {
+      "name": "usage: --sums takes extra arguments",
+      "old": "elif [ $# -eq 3 ] && [ \"$1\" = --sums ]; then",
+      "new": "elif [ $# -ge 3 ] && [ \"$1\" = --sums ]; then"
+    },
+    {
+      "name": "usage: --check takes extra arguments",
+      "old": "if [ $# -eq 2 ] && [ \"$1\" = --check ]; then",
+      "new": "if [ $# -ge 2 ] && [ \"$1\" = --check ]; then"
+    },
+    {
+      "name": "usage: --sums value not validated as hex",
+      "old": "[[ $want_sums =~ $re_hex64 ]] || usage",
+      "new": ":"
+    },
+    {
+      "name": "usage: hex regex unanchored",
+      "old": "re_hex64='^[0-9a-f]{64}$'",
+      "new": "re_hex64='[0-9a-f]{64}'"
+    },
+    {
+      "name": "usage: rc is 1 not 2",
+      "old": "<packet-dir>\" >&2\n  exit 2",
+      "new": "<packet-dir>\" >&2\n  exit 1"
+    },
+    {
+      "name": "die: exits 0",
+      "old": "echo \"run-approved-packet: nothing was run\"; exit 1; }",
+      "new": "echo \"run-approved-packet: nothing was run\"; exit 0; }"
+    },
+    {
+      "name": "refusal: problems exit 0",
+      "old": "problem(s); nothing was run\"\n  exit 1",
+      "new": "problem(s); nothing was run\"\n  exit 0"
+    },
+    {
+      "name": "refusal: no problem check at all",
+      "old": "if [ $problems -ne 0 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "packet dir: tab or newline in path allowed",
+      "old": "case $dir in\n  *$'\\t'*|*$'\\n'*) die \"the packet path holds a tab or a newline\" ;;",
+      "new": "case $dir in\n  *$'\\t'*|*$'\\n'*) : ;;"
+    },
+    {
+      "name": "packet dir: tab or newline in resolved path allowed",
+      "old": "case $pdir in\n  *$'\\t'*|*$'\\n'*) die \"the packet path holds a tab or a newline\" ;;",
+      "new": "case $pdir in\n  *$'\\t'*|*$'\\n'*) : ;;"
+    },
+    {
+      "name": "packet dir: symlink allowed",
+      "old": "if [ -L \"$dir\" ]; then die",
+      "new": "if false; then die"
+    },
+    {
+      "name": "packet dir: non-directory allowed",
+      "old": "[ -d \"$dir\" ] || die \"$dir is not a directory\"",
+      "new": ":"
+    },
+    {
+      "name": "copy: private directory mode loosened",
+      "old": "\"$CHMOD\" 700 \"$copy\"",
+      "new": "\"$CHMOD\" 755 \"$copy\""
+    },
+    {
+      "name": "copy: tab or newline in copy path allowed",
+      "old": "die \"the copy path holds a tab or a newline\"",
+      "new": ":"
+    },
+    {
+      "name": "copy: symlink entry accepted",
+      "old": "bad \"$name is a symlink\"",
+      "new": ":"
+    },
+    {
+      "name": "copy: subfolder accepted",
+      "old": "bad \"$name is a subfolder\"",
+      "new": ":"
+    },
+    {
+      "name": "copy: non-regular file accepted",
+      "old": "bad \"$name is not a regular file\"",
+      "new": ":"
+    },
+    {
+      "name": "copy: copy failure ignored",
+      "old": "bad \"cannot copy $name\"",
+      "new": ":"
+    },
+    {
+      "name": "copy: hidden entries not copied",
+      "old": "for e in \"$pdir\"/* \"$pdir\"/.[!.]* \"$pdir\"/..?*; do",
+      "new": "for e in \"$pdir\"/*; do"
+    },
+    {
+      "name": "seam: after-copy hook never runs",
+      "old": "\"$T_AFTER_COPY\" || true",
+      "new": ":"
+    },
+    {
+      "name": "seam: after-copy hook runs before the copy",
+      "old": "# ---- 3. the private copy ----",
+      "new": "\"$T_AFTER_COPY\" || true\n# ---- 3. the private copy ----"
+    },
+    {
+      "name": "copy: SHA256SUMS read from the original",
+      "old": "sums_file=./SHA256SUMS",
+      "new": "sums_file=$pdir/SHA256SUMS"
+    },
+    {
+      "name": "copy: REVIEW.md read from the original",
+      "old": "review_file=./REVIEW.md",
+      "new": "review_file=$pdir/REVIEW.md"
+    },
+    {
+      "name": "copy: PACKET.md read from the original",
+      "old": "packet_file=./PACKET.md",
+      "new": "packet_file=$pdir/PACKET.md"
+    },
+    {
+      "name": "copy: INSTALL hashed from the original",
+      "old": "install_file=./INSTALL",
+      "new": "install_file=$pdir/INSTALL"
+    },
+    {
+      "name": "sums: missing SHA256SUMS accepted",
+      "old": "bad \"no regular SHA256SUMS in the folder\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: malformed line accepted",
+      "old": "bad \"SHA256SUMS line $lineno is not '<64 hex>  <name>'\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: single space separator accepted",
+      "old": "{64})  (.+)$'",
+      "new": "{64}) +(.+)$'"
+    },
+    {
+      "name": "sums: slash in name accepted",
+      "old": "*/*) bad \"SHA256SUMS name '$n' holds a slash\"; continue ;;",
+      "new": "*/*) : ;;"
+    },
+    {
+      "name": "sums: leading dot in name accepted",
+      "old": ".*) bad \"SHA256SUMS name '$n' starts with a dot\"; continue ;;",
+      "new": ".*) : ;;"
+    },
+    {
+      "name": "sums: leading dash in name accepted",
+      "old": "-*) bad \"SHA256SUMS name '$n' starts with a dash\"; continue ;;",
+      "new": "-*) : ;;"
+    },
+    {
+      "name": "sums: REVIEW.md may be listed",
+      "old": "SHA256SUMS|REVIEW.md) bad \"SHA256SUMS may not list $n\"; continue ;;",
+      "new": "SHA256SUMS) bad \"SHA256SUMS may not list $n\"; continue ;;"
+    },
+    {
+      "name": "sums: SHA256SUMS may list itself",
+      "old": "SHA256SUMS|REVIEW.md) bad \"SHA256SUMS may not list $n\"; continue ;;",
+      "new": "REVIEW.md) bad \"SHA256SUMS may not list $n\"; continue ;;"
+    },
+    {
+      "name": "sums: duplicate name not refused",
+      "old": "if [ $dup -eq 1 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "sums: duplicate never detected",
+      "old": "[ \"$seen\" != \"$n\" ] || dup=1",
+      "new": ":"
+    },
+    {
+      "name": "sums: empty list accepted",
+      "old": "[ $nnames -ge 1 ] || bad \"SHA256SUMS lists no file\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: listed file missing accepted",
+      "old": "bad \"SHA256SUMS lists $n but the folder has no regular file of that name\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: hash mismatch accepted",
+      "old": "[ \"$got\" = \"$h\" ] || bad \"$n does not hash as listed in SHA256SUMS\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: unlisted PACKET.md or INSTALL accepted",
+      "old": "[ $found -eq 1 ] || bad \"SHA256SUMS does not list $need\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: absent PACKET.md or INSTALL accepted",
+      "old": "[ -f \"./$need\" ] || bad \"the folder has no regular $need\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: unlisted extra file accepted",
+      "old": "[ $found -eq 1 ] || bad \"$n is an extra file: it is not listed in SHA256SUMS\"",
+      "new": ":"
+    },
+    {
+      "name": "sums: hidden extra files not seen",
+      "old": "for e in ./* ./.[!.]* ./..?*; do",
+      "new": "for e in ./*; do"
+    },
+    {
+      "name": "go: --sums compare skipped",
+      "old": "if [ \"$mode\" = real ] && [ \"$sums_sha\" != \"$want_sums\" ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "go: --sums compare inverted",
+      "old": "[ \"$sums_sha\" != \"$want_sums\" ]",
+      "new": "[ \"$sums_sha\" = \"$want_sums\" ]"
+    },
+    {
+      "name": "go: --sums compare also in --check mode",
+      "old": "if [ \"$mode\" = real ] && [ \"$sums_sha\"",
+      "new": "if [ \"$sums_sha\""
+    },
+    {
+      "name": "ledger: INSTALL sha recorded wrong",
+      "old": "install_sha=$(sha_of \"$install_file\") || install_sha=",
+      "new": "install_sha=$sums_sha"
+    },
+    {
+      "name": "review: missing REVIEW.md accepted",
+      "old": "bad \"no regular REVIEW.md in the folder\"",
+      "new": ":"
+    },
+    {
+      "name": "review: sha not named is accepted",
+      "old": "[[ $review =~ $re ]] || bad",
+      "new": "[[ $review =~ $re ]] || :"
+    },
+    {
+      "name": "review: sha inside a longer hex run accepted (left edge)",
+      "old": "(^|[^0-9A-Fa-f])${h}",
+      "new": "${h}"
+    },
+    {
+      "name": "review: sha followed by more hex accepted (right edge)",
+      "old": "${h}([^0-9A-Fa-f]|",
+      "new": "${h}(.?|"
+    },
+    {
+      "name": "verdict: first Verdict line wins",
+      "old": "Verdict:*) last_verdict=$line; have_verdict=1 ;;",
+      "new": "Verdict:*) [ $have_verdict -eq 1 ] || last_verdict=$line; have_verdict=1 ;;"
+    },
+    {
+      "name": "verdict: indented Verdict line counts",
+      "old": "Verdict:*) last_verdict",
+      "new": "*Verdict:*) last_verdict"
+    },
+    {
+      "name": "verdict: trailing text after MERGE accepted",
+      "old": "elif [ \"$last_verdict\" != \"Verdict: MERGE\" ]; then",
+      "new": "elif [[ $last_verdict != \"Verdict: MERGE\"* ]]; then"
+    },
+    {
+      "name": "verdict: CR stripped before the compare",
+      "old": "last_verdict=$line;",
+      "new": "last_verdict=${line%$'\\r'};"
+    },
+    {
+      "name": "model: any claude model accepted",
+      "old": "claude-opus-[a-z0-9.-]+",
+      "new": "claude-[a-z0-9.-]+"
+    },
+    {
+      "name": "model: empty id accepted",
+      "old": "[a-z0-9.-]+$'",
+      "new": "[a-z0-9.-]*$'"
+    },
+    {
+      "name": "model: line anchor dropped",
+      "old": "re_model='^Reviewer",
+      "new": "re_model='Reviewer"
+    },
+    {
+      "name": "model: missing line accepted",
+      "old": "[ $model_ok -eq 1 ] || bad",
+      "new": "[ $model_ok -eq 1 ] || :"
+    },
+    {
+      "name": "reviewer: missing line accepted",
+      "old": "[ ${#reviewers[@]} -ge 1 ] || bad",
+      "new": "[ ${#reviewers[@]} -ge 1 ] || :"
+    },
+    {
+      "name": "reviewer: line anchor dropped",
+      "old": "re_rev='^Reviewer: (.+)$'",
+      "new": "re_rev='Reviewer: (.+)$'"
+    },
+    {
+      "name": "author: missing Packet author accepted",
+      "old": "[ ${#authors[@]} -ge 1 ] || bad",
+      "new": "[ ${#authors[@]} -ge 1 ] || :"
+    },
+    {
+      "name": "author: reviewer same as author accepted",
+      "old": "[ \"$r\" != \"$a\" ] || bad",
+      "new": "[ \"$r\" != \"$a\" ] || :"
+    },
+    {
+      "name": "author: Reviewer trailing whitespace not trimmed",
+      "old": "while [[ $rt == *[$trim_ws] ]]; do rt=${rt%?}; done",
+      "new": ":"
+    },
+    {
+      "name": "author: Packet author trailing whitespace not trimmed",
+      "old": "while [[ $at == *[$trim_ws] ]]; do at=${at%?}; done",
+      "new": ":"
+    },
+    {
+      "name": "author: Reviewer leading whitespace not trimmed",
+      "old": "while [[ $rt == [$trim_ws]* ]]; do rt=${rt#?}; done",
+      "new": ":"
+    },
+    {
+      "name": "author: Packet author leading whitespace not trimmed",
+      "old": "while [[ $at == [$trim_ws]* ]]; do at=${at#?}; done",
+      "new": ":"
+    },
+    {
+      "name": "reviewer: empty trimmed name counts as a Reviewer line",
+      "old": "if [ -n \"$rt\" ]; then reviewers+=(\"$rt\"); fi",
+      "new": "reviewers+=(\"$rt\")"
+    },
+    {
+      "name": "author: empty trimmed Packet author counts as an author line",
+      "old": "if [ -n \"$at\" ]; then authors+=(\"$at\"); fi",
+      "new": "authors+=(\"$at\")"
+    },
+    {
+      "name": "author: trailing CR not trimmed",
+      "old": "trim_ws=$' \\t\\r'",
+      "new": "trim_ws=$' \\t'"
+    },
+    {
+      "name": "copy base: sticky-bit exception dropped",
+      "old": "if [ $(( ${base_mode:0:1} & 1 )) -eq 0 ]; then",
+      "new": "if true; then"
+    },
+    {
+      "name": "copy base: unsafe refusal turned into a pass",
+      "old": "die \"the copy base $base (TMPDIR) is unsafe: it is group- or other-writable without the sticky bit\"",
+      "new": ":"
+    },
+    {
+      "name": "copy base: group-writable bit not checked",
+      "old": "if [ $(( ${base_mode:2:1} & 2 )) -ne 0 ] || [ $(( ${base_mode:3:1} & 2 )) -ne 0 ]; then",
+      "new": "if [ $(( ${base_mode:3:1} & 2 )) -ne 0 ]; then"
+    },
+    {
+      "name": "copy base: owner check dropped",
+      "old": "if [ \"$base_uid\" != \"$me_uid\" ] && [ \"$base_uid\" != 0 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "copy base: not-a-real-directory check dropped",
+      "old": "if [ -L \"$base\" ] || [ ! -d \"$base\" ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "check: --check goes on to run INSTALL",
+      "old": "if [ \"$mode\" = check ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "home: caller HOME trusted",
+      "old": "case $home in",
+      "new": "home=${HOME:-$home}\ncase $home in"
+    },
+    {
+      "name": "home: macOS reads field 6, not 9",
+      "old": "IFS=: read -r _f1 _f2 _f3 _f4 _f5 _f6 _f7 _f8 home _f10 <<< \"$out\"",
+      "new": "IFS=: read -r _f1 _f2 _f3 _f4 _f5 home _f7 _f8 _f9 _f10 <<< \"$out\""
+    },
+    {
+      "name": "home: T_PWID ignored (always /usr/bin/id)",
+      "old": "out=$(\"${T_PWID:-$IDBIN}\" -P \"$me\" 2>/dev/null) || out=",
+      "new": "out=$(\"$IDBIN\" -P \"$me\" 2>/dev/null) || out="
+    },
+    {
+      "name": "home: T_OS ignored",
+      "old": "os=$T_OS\n",
+      "new": "os=\n"
+    },
+    {
+      "name": "config: default folder moved",
+      "old": "cfg_dir=$home/.config/crewkit",
+      "new": "cfg_dir=$home/.crewkit"
+    },
+    {
+      "name": "config: default folder from the caller's HOME",
+      "old": "cfg_dir=$home/.config/crewkit",
+      "new": "cfg_dir=$HOME/.config/crewkit"
+    },
+    {
+      "name": "config: the file never read",
+      "old": "[ -n \"$T_LEDGER_DIR\" ] || read_ledger_config",
+      "new": ":"
+    },
+    {
+      "name": "config: --check reads it too",
+      "old": "if [ \"$mode\" = real ]; then\n  find_home",
+      "new": "if true; then\n  find_home"
+    },
+    {
+      "name": "config: a missing file not reported as not set",
+      "old": "die \"the ledger directory is not set: put the ledger directory's path in $cfg_file\"",
+      "new": ":"
+    },
+    {
+      "name": "config: a symlink counts",
+      "old": "if [ -L \"$cfg_file\" ]; then die",
+      "new": "if false; then die"
+    },
+    {
+      "name": "config: a file that is not regular counts",
+      "old": "[ -f \"$cfg_file\" ] || die",
+      "new": "true || die"
+    },
+    {
+      "name": "config: another user's file counts",
+      "old": "[ \"$cfg_uid\" = \"$cfg_me\" ] || die",
+      "new": "true || die"
+    },
+    {
+      "name": "config: the T_UID seam ignored",
+      "old": "cfg_me=$T_UID",
+      "new": "cfg_me="
+    },
+    {
+      "name": "config: a group-writable file counts",
+      "old": "if [ $(( ${cfg_mode:2:1} & 2 )) -ne 0 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "config: a world-writable file counts",
+      "old": "if [ $(( ${cfg_mode:3:1} & 2 )) -ne 0 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "config: a NUL byte allowed",
+      "old": "then die \"$cfg_file holds a NUL byte\"; fi",
+      "new": "then :; fi"
+    },
+    {
+      "name": "config: # lines counted",
+      "old": "''|'#'*) ;;",
+      "new": "'') ;;"
+    },
+    {
+      "name": "config: a line of blanks skipped",
+      "old": "''|'#'*) ;;",
+      "new": "''|'#'*|' '*|$'\\t'*) ;;"
+    },
+    {
+      "name": "config: more than one value, the last taken",
+      "old": "[ \"$cfg_count\" -eq 1 ] || die",
+      "new": "[ \"$cfg_count\" -ge 1 ] || die"
+    },
+    {
+      "name": "config: a relative path allowed",
+      "old": "*) die \"$cfg_file does not hold an absolute path\" ;;",
+      "new": "*) ;;"
+    },
+    {
+      "name": "config: the value of a bad line printed",
+      "old": "die \"$cfg_file does not hold an absolute path\"",
+      "new": "die \"$cfg_file does not hold an absolute path: $cfg_ledger_dir\""
+    },
+    {
+      "name": "config: a .. part allowed",
+      "old": "*/../*) die \"$cfg_file holds a path with a .. part\" ;;",
+      "new": "*/../*) ;;"
+    },
+    {
+      "name": "config: a control character allowed",
+      "old": "*[[:cntrl:]]*) die \"$cfg_file holds a path with a control character\" ;;",
+      "new": "*[[:cntrl:]]*) ;;"
+    },
+    {
+      "name": "config: a blank at the end allowed",
+      "old": "*' ') die \"$cfg_file holds a path that ends in a blank\" ;;",
+      "new": "*' ') ;;"
+    },
+    {
+      "name": "ledger: tab or newline in path allowed",
+      "old": "die \"the ledger path holds a tab or a newline\"",
+      "new": ":"
+    },
+    {
+      "name": "ledger: missing dir created",
+      "old": "[ -d \"$ledger_dir\" ] || die \"the ledger directory $ledger_dir does not exist (it is never created here)\"",
+      "new": "/bin/mkdir -p \"$ledger_dir\""
+    },
+    {
+      "name": "ledger: symlink ledger file accepted",
+      "old": "if [ -L \"$ledger\" ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "ledger: unwritable ledger file accepted",
+      "old": "[ -f \"$ledger\" ] && [ -w \"$ledger\" ]",
+      "new": "[ -f \"$ledger\" ]"
+    },
+    {
+      "name": "ledger: non-regular ledger file accepted",
+      "old": "[ -f \"$ledger\" ] && [ -w \"$ledger\" ]",
+      "new": "[ -w \"$ledger\" ]"
+    },
+    {
+      "name": "ledger: unwritable ledger dir accepted",
+      "old": "[ -w \"$ledger_dir\" ] || die \"the ledger directory $ledger_dir is not writable\"",
+      "new": ":"
+    },
+    {
+      "name": "ledger: BEFORE line never written",
+      "old": "if ! printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$stamp\"",
+      "new": "if ! printf '' \"$stamp\""
+    },
+    {
+      "name": "ledger: AFTER line never written",
+      "old": "if ! printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\trc=%s\\t%s\\n' \"$stamp\"",
+      "new": "if ! printf '' \"$stamp\""
+    },
+    {
+      "name": "ledger: AFTER line records rc 0",
+      "old": "\"$copy\" \"$rc\" \"$gs_field\" 2>/dev/null",
+      "new": "\"$copy\" 0 \"$gs_field\" 2>/dev/null"
+    },
+    {
+      "name": "output: copy path not printed",
+      "old": "echo \"copy: $copy\"",
+      "new": ":"
+    },
+    {
+      "name": "install: cwd is the original packet dir",
+      "old": "(\n  exec \"$ENVBIN\"",
+      "new": "(\n  cd -P -- \"$pdir\" || exit 125\n  exec \"$ENVBIN\""
+    },
+    {
+      "name": "install: environment not cleared",
+      "old": "exec \"$ENVBIN\" -i HOME=",
+      "new": "exec \"$ENVBIN\" HOME="
+    },
+    {
+      "name": "install: HOME is the caller's",
+      "old": "HOME=\"$home\" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C PACKET_COPY",
+      "new": "HOME=\"$HOME\" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C PACKET_COPY"
+    },
+    {
+      "name": "install: PATH gains a Homebrew directory",
+      "old": "PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=C PACKET_COPY",
+      "new": "PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin LANG=C PACKET_COPY"
+    },
+    {
+      "name": "install: PACKET_COPY names the original",
+      "old": "PACKET_COPY=\"$copy\"",
+      "new": "PACKET_COPY=\"$pdir\""
+    },
+    {
+      "name": "install: PACKET_COPY not set",
+      "old": "LANG=C PACKET_COPY=\"$copy\"",
+      "new": "LANG=C"
+    },
+    {
+      "name": "install: INSTALL shell not privileged mode",
+      "old": "--noprofile --norc -p ./INSTALL",
+      "new": "--noprofile --norc ./INSTALL"
+    },
+    {
+      "name": "install: stdin not /dev/null",
+      "old": "-p ./INSTALL < /dev/null",
+      "new": "-p ./INSTALL"
+    },
+    {
+      "name": "rc: INSTALL rc not captured",
+      "old": "rc=$?",
+      "new": "rc=0"
+    },
+    {
+      "name": "rc: exit status not passed through",
+      "old": "exit \"$rc\"",
+      "new": "exit 0"
+    },
+    {
+      "name": "global settings: the missing-section refusal dropped",
+      "old": "bad \"no 'Global settings:' section in PACKET.md (say 'Global settings: none', or name each global change INSTALL makes)\"",
+      "new": ":"
+    },
+    {
+      "name": "global settings: none with a found item accepted",
+      "old": "bad \"INSTALL changes $item globally, and PACKET.md's Global settings says none (add a line '- $item' under 'Global settings:' in PACKET.md)\"",
+      "new": ":"
+    },
+    {
+      "name": "global settings: git config --global detection dropped",
+      "old": "--gl|--glo|--glob|--globa|--global|--sy|--sys|--syst|--syste|--system) return 0 ;;",
+      "new": "--sy|--sys|--syst|--syste|--system) return 0 ;;"
+    },
+    {
+      "name": "global settings: git config --system detection dropped",
+      "old": "--gl|--glo|--glob|--globa|--global|--sy|--sys|--syst|--syste|--system) return 0 ;;",
+      "new": "--gl|--glo|--glob|--globa|--global) return 0 ;;"
+    },
+    {
+      "name": "global settings: defaults write detection dropped",
+      "old": "gs_items+=(\"${BASH_REMATCH[2]}\")",
+      "new": ":"
+    },
+    {
+      "name": "global settings: launchctl detection dropped",
+      "old": "gs_items+=(launchctl)",
+      "new": ":"
+    },
+    {
+      "name": "global settings: crontab detection dropped",
+      "old": "gs_items+=(crontab)",
+      "new": ":"
+    },
+    {
+      "name": "global settings: settings.json word detection dropped",
+      "old": "if [[ $t =~ $re_settings ]]; then gs_items+=(settings.json); fi",
+      "new": "if [[ $t =~ $re_settings ]]; then :; fi"
+    },
+    {
+      "name": "global settings: hook installer detection dropped",
+      "old": "|| gs_items+=(settings.json) ;;",
+      "new": "|| : ;;"
+    },
+    {
+      "name": "global settings: a named item check always passes",
+      "old": "elif [[ $gs_text != *\"$item\"* ]]; then",
+      "new": "elif false; then"
+    },
+    {
+      "name": "command split at ; dropped",
+      "old": "gs_cmds=${gs_cmds//\";\"/$'\\n'}",
+      "new": "gs_cmds=$gs_cmds"
+    },
+    {
+      "name": "command split at && dropped",
+      "old": "gs_cmds=${gs_red//\"&\"/$'\\n'}",
+      "new": "gs_cmds=$gs_red"
+    },
+    {
+      "name": "git options before config not skipped",
+      "old": "if [ \"${ctoks[$gs_j]}\" = config ]; then gs_cfg=$gs_j; break; fi",
+      "new": "if [ \"${ctoks[$gs_j]}\" = config ]; then gs_cfg=$gs_j; break; fi; break"
+    },
+    {
+      "name": "double-quote stripping of words dropped",
+      "old": "t=${t//\\\"/}",
+      "new": ":"
+    },
+    {
+      "name": "--global-hooks detection dropped",
+      "old": "*--global-hooks*) gs_items+=(core.hooksPath) ;;",
+      "new": "*--global-hooks*) : ;;"
+    },
+    {
+      "name": "backslashes not stripped from the command word",
+      "old": "t=${t//\\\\/}",
+      "new": ":"
+    },
+    {
+      "name": "settings.json match back to ends-in-settings.json",
+      "old": "re_settings='settings\\.json([^[:alnum:]_.-]|$)'",
+      "new": "re_settings='settings\\.json$'"
+    },
+    {
+      "name": "command split at a single & dropped",
+      "old": "gs_cmds=${gs_red//\"&\"/$'\\n'}",
+      "new": "gs_cmds=${gs_red//\"&&\"/$'\\n'}"
+    },
+    {
+      "name": "redirection rewrite dropped (2>&1 split at the &)",
+      "old": "gs_cmds=${gs_red//\"&\"/$'\\n'}",
+      "new": "gs_cmds=${line//\"&\"/$'\\n'}"
+    },
+    {
+      "name": "--glob and --sys prefixes dropped (back to --global and --system only)",
+      "old": "--gl|--glo|--glob|--globa|--global|--sy|--sys|--syst|--syste|--system) return 0 ;;",
+      "new": "--global|--system) return 0 ;;"
+    },
+    {
+      "name": "--inst prefixes dropped (back to --install only)",
+      "old": "--inst|--insta|--instal|--install) has_install=1 ;;",
+      "new": "--install) has_install=1 ;;"
+    },
+    {
+      "name": "a line ending in a backslash is not refused",
+      "old": "if [[ $line == *\\\\ ]]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "the separators-in-quotes view dropped",
+      "old": "for gs_view in 0 1 2; do",
+      "new": "for gs_view in 0; do"
+    },
+    {
+      "name": "the no-paren-split view dropped",
+      "old": "for gs_view in 0 1 2; do",
+      "new": "for gs_view in 0 1; do"
+    },
+    {
+      "name": "( ) dropped from the in-quote separator set",
+      "old": "'('|')'|\"$gs_bt\") ;;",
+      "new": "\"$gs_bt\") ;;"
+    },
+    {
+      "name": "backtick dropped from the in-quote separator set",
+      "old": "|')'|\"$gs_bt\") ;;",
+      "new": "|')') ;;"
+    },
+    {
+      "name": "a quote never closes",
+      "old": "gs_q=\n            gs_strip",
+      "new": ":\n            gs_strip"
+    },
+    {
+      "name": "either quote kind closes a quote",
+      "old": "if [ \"$gs_ch\" = \"$gs_q\" ]; then",
+      "new": "if [ \"$gs_ch\" = \"'\" ] || [ \"$gs_ch\" = '\"' ]; then"
+    },
+    {
+      "name": "comment lines skipped by the scan again",
+      "old": "case $lt in '') continue ;; esac",
+      "new": "case $lt in ''|'#'*) continue ;; esac"
+    },
+    {
+      "name": "--g and --s prefixes dropped",
+      "old": "--g|--s|--gl|--glo|",
+      "new": "--gl|--glo|"
+    },
+    {
+      "name": "the <& redirection rewrite dropped",
+      "old": "gs_red=${gs_red//\"<&\"/\"<\"}",
+      "new": "gs_red=$gs_red"
+    },
+    {
+      "name": "view 2 splits at separators inside $( )",
+      "old": "';'|'&'|'|') if [ -n \"$w_stk\" ]; then w_emit=' '; fi ;;",
+      "new": "';'|'&'|'|') : ;;"
+    },
+    {
+      "name": "$( inside double quotes does not open a new context",
+      "old": "if [ \"$w_top\" != s ] && [ \"$w_ch\" = '$' ] && [ \"$w_nx\" = '(' ]; then",
+      "new": "if [ \"$w_top\" != s ] && [ \"$w_top\" != d ] && [ \"$w_ch\" = '$' ] && [ \"$w_nx\" = '(' ]; then"
+    },
+    {
+      "name": "backslash escape ignored by the walker",
+      "old": "if [ $w_lit -eq 0 ] && [ \"$w_ch\" = '\\' ] && [ \"$w_top\" != s ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "unbalanced line not refused",
+      "old": "if [ $gs_unbal -eq 1 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "raw-text backstop dropped",
+      "old": "if [ $gs_bcfg -eq 1 ] && [ $gs_bscope -eq 1 ]; then gs_items+=(\"git config --global\"); fi",
+      "new": ":"
+    },
+    {
+      "name": "backstop fires even when a view named an item",
+      "old": "if [ \"${gs_views[$gs_i]}\" = 2 ] && [ ${#gs_items[@]} -eq $gs_n0 ]; then",
+      "new": "if [ \"${gs_views[$gs_i]}\" = 2 ]; then"
+    },
+    {
+      "name": "trailing comment not excluded from the balance check",
+      "old": "case $w_prev in ' '|$'\\t') w_cmt=1 ;; esac",
+      "new": "case $w_prev in ' '|$'\\t') : ;; esac"
+    },
+    {
+      "name": "')' dropped from view 1's in-quote set",
+      "old": "')'|\"$gs_bt\") ;;",
+      "new": "\"$gs_bt\") ;;"
+    },
+    {
+      "name": "git settings: before snapshot failure ignored",
+      "old": "git_snapshot || die \"cannot read the global git settings before INSTALL\"",
+      "new": "git_snapshot || :"
+    },
+    {
+      "name": "git settings: after snapshot skipped",
+      "old": "if git_snapshot; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "git settings: comparison skipped (nothing ever changed)",
+      "old": "if git_changed_names \"$gs_before\" \"$gs_after\"; then gs_cmp=1; fi",
+      "new": "gs_cmp=1; git_changed=$'\\n'"
+    },
+    {
+      "name": "git settings: value hash drops the file path sha",
+      "old": "hash_str \"F:$gm_psha\"$'\\n'\"v:",
+      "new": "hash_str \"v:"
+    },
+    {
+      "name": "git settings: valueless-key hash drops the file path sha",
+      "old": "hash_str \"F:$gm_psha\"$'\\n'\"n:\"",
+      "new": "hash_str \"n:\""
+    },
+    {
+      "name": "git settings: valueless key hashed like an empty value",
+      "old": "\"n:\") || exit 1",
+      "new": "\"v:\") || exit 1"
+    },
+    {
+      "name": "git settings: the name is hashed instead of the value",
+      "old": "\"v:$gm_val\") || exit 1",
+      "new": "\"v:$gm_nm\") || exit 1"
+    },
+    {
+      "name": "git settings: record split at the last newline, not the first",
+      "old": "gm_nm=${gm_rec%%$'\\n'*}",
+      "new": "gm_nm=${gm_rec%$'\\n'*}"
+    },
+    {
+      "name": "git settings: value keeps only its last line",
+      "old": "gm_val=${gm_rec#*$'\\n'}",
+      "new": "gm_val=${gm_rec##*$'\\n'}"
+    },
+    {
+      "name": "git settings: include ~/ resolved against the filesystem root",
+      "old": "\"$home/${gm_val:2}\"",
+      "new": "\"/${gm_val:2}\""
+    },
+    {
+      "name": "git settings: include ~/ resolved against the including file's directory",
+      "old": "'~/'*) printf '@inc\\t%s\\n' \"$home/",
+      "new": "'~/'*) printf '@inc\\t%s\\n' \"${gm_file%/*}/"
+    },
+    {
+      "name": "git settings: include ~name no longer fails",
+      "old": "'~'*) exit 1 ;;",
+      "new": "'~'*) ;;"
+    },
+    {
+      "name": "git settings: include %( no longer fails",
+      "old": "'%('*) exit 1 ;;",
+      "new": "'%('*) ;;"
+    },
+    {
+      "name": "git settings: absolute include turned into a relative path",
+      "old": "/*) printf '@inc\\t%s\\n' \"$gm_val\" ;;",
+      "new": "/*) printf '@inc\\t%s\\n' \"${gm_file%/*}/$gm_val\" ;;"
+    },
+    {
+      "name": "git settings: relative include resolved against the home, not the file's directory",
+      "old": "*) printf '@inc\\t%s\\n' \"${gm_file%/*}/$gm_val\" ;;",
+      "new": "*) printf '@inc\\t%s\\n' \"$home/$gm_val\" ;;"
+    },
+    {
+      "name": "git settings: member cap off by one (51 allowed)",
+      "old": "[ ${#gsn_members[@]} -lt 50 ]",
+      "new": "[ ${#gsn_members[@]} -lt 51 ]"
+    },
+    {
+      "name": "git settings: member cap off by one (49 allowed)",
+      "old": "-lt 50 ] || return 1",
+      "new": "-lt 49 ] || return 1"
+    },
+    {
+      "name": "git settings: member cap removed",
+      "old": "[ ${#gsn_members[@]} -lt 50 ] || return 1",
+      "new": ":"
+    },
+    {
+      "name": "git settings: walk stops after the two global files",
+      "old": "while [ $gsn_i -lt ${#gsn_members[@]} ]; do",
+      "new": "while [ $gsn_i -lt 2 ]; do"
+    },
+    {
+      "name": "git settings: walk stops after the first include level",
+      "old": "if [ $gsn_dup -eq 0 ]; then",
+      "new": "if [ $gsn_dup -eq 0 ] && [ $gsn_i -lt 2 ]; then"
+    },
+    {
+      "name": "git settings: a member already in the list is added again",
+      "old": "[ \"$gsn_m\" != \"$gsn_p\" ] || gsn_dup=1",
+      "new": ":"
+    },
+    {
+      "name": "git settings: a member that exists but cannot be read is treated as absent",
+      "old": "if [ ! -e \"$gsn_cur\" ] && [ ! -L \"$gsn_cur\" ]; then",
+      "new": "if [ ! -r \"$gsn_cur\" ]; then"
+    },
+    {
+      "name": "git settings: a member's read failure is ignored",
+      "old": "gsn_lines=$(gsn_member \"$gsn_cur\" \"$gsn_psha\") || return 1",
+      "new": "gsn_lines=$(gsn_member \"$gsn_cur\" \"$gsn_psha\") || :"
+    },
+    {
+      "name": "git settings: grouping keeps only the first hash per name",
+      "old": "gg_q=\"$gg_q,$gg_h\"",
+      "new": "gg_q=$gg_q"
+    },
+    {
+      "name": "git settings: names added after INSTALL are missed",
+      "old": "gc_rest=$ga",
+      "new": "gc_rest="
+    },
+    {
+      "name": "git settings: names removed by INSTALL are missed",
+      "old": "gc_rest=$gb",
+      "new": "gc_rest="
+    },
+    {
+      "name": "git settings: every name counts as declared",
+      "old": "local gd_name=$1 gd_want gd_rest gd_tok gd_cand gd_c",
+      "new": "local gd_name=$1 gd_want gd_rest gd_tok gd_cand gd_c; return 0"
+    },
+    {
+      "name": "git settings: no name counts as declared",
+      "old": "gd_rest=$gs_text",
+      "new": "gd_rest="
+    },
+    {
+      "name": "git settings: declared name matches with any next character",
+      "old": "case $gd_c in ''|*[!A-Za-z0-9_.-]*) return 0 ;; esac",
+      "new": "case $gd_c in *) return 0 ;; esac"
+    },
+    {
+      "name": "git settings: subsection compared case-insensitively",
+      "old": "gk_sub=${gk_rest%.*}",
+      "new": "gk_sub=$(printf '%s' \"${gk_rest%.*}\" | \"$TRBIN\" 'A-Z' 'a-z')"
+    },
+    {
+      "name": "git settings: a name with an unsafe character is printed raw",
+      "old": "case $gw_n in\n    ''|*[!A-Za-z0-9._-]*) ;;",
+      "new": "case $gw_n in\n    ''|*[!A-Za-z0-9._-]*) gsh_out=$gw_n; return 0 ;;"
+    },
+    {
+      "name": "git settings: (global git config files) never reported",
+      "old": "gs_undecl+=(\"(global git config files)\")",
+      "new": ":"
+    },
+    {
+      "name": "git settings: @tab: names reported raw",
+      "old": "'@tab:'*) gs_saw_other=1; gs_undecl+=(\"(name holding a tab)\") ;;",
+      "new": "'@tab:'*) gs_saw_other=1; gs_undecl+=(\"$gs_name\") ;;"
+    },
+    {
+      "name": "git settings: (unreadable global git settings) not added when the after snapshot fails",
+      "old": "gs_undecl+=(\"(unreadable global git settings)\")",
+      "new": ":"
+    },
+    {
+      "name": "git settings: ledger field always ok",
+      "old": "gs_field=git-settings=UNDECLARED:${#gs_undecl[@]}",
+      "new": "gs_field=git-settings=ok"
+    },
+    {
+      "name": "git settings: ledger count off by one",
+      "old": "UNDECLARED:${#gs_undecl[@]}",
+      "new": "UNDECLARED:$(( ${#gs_undecl[@]} + 1 ))"
+    },
+    {
+      "name": "git settings: ledger field never ok",
+      "old": "if [ ${#gs_undecl[@]} -eq 0 ]; then",
+      "new": "if false; then"
+    },
+    {
+      "name": "git settings: REFUSED lines not printed",
+      "old": "printf 'run-approved-packet: REFUSED: undeclared global git setting changed: %s\\n' \"$gs_name\"",
+      "new": ":"
+    },
+    {
+      "name": "git settings: REFUSED lines printed after the ran line",
+      "old": "for gs_name in ${gs_undecl[@]+\"${gs_undecl[@]}\"}; do\n  printf 'run-approved-packet: REFUSED: undeclared global git setting changed: %s\\n' \"$gs_name\"\ndone\necho \"run-approved-packet: ran INSTALL (sha $install_sha) rc=$rc\"",
+      "new": "echo \"run-approved-packet: ran INSTALL (sha $install_sha) rc=$rc\"\nfor gs_name in ${gs_undecl[@]+\"${gs_undecl[@]}\"}; do\n  printf 'run-approved-packet: REFUSED: undeclared global git setting changed: %s\\n' \"$gs_name\"\ndone"
+    },
+    {
+      "name": "git settings: exit is never 3",
+      "old": "then exit 3; fi",
+      "new": "then :; fi"
+    },
+    {
+      "name": "git settings: exit is always 3",
+      "old": "if [ ${#gs_undecl[@]} -ne 0 ]; then exit 3",
+      "new": "if true; then exit 3"
+    },
+    {
+      "name": "git settings: group KILL before the after snapshot removed",
+      "old": "kill -KILL -- \"-$gs_ipid\" 2>/dev/null\ngs_w=0\nwhile [ $gs_w -lt 10 ] && kill -0 -- \"-$gs_ipid\" 2>/dev/null; do",
+      "new": "gs_w=0\nwhile false; do"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "target": "push-gate/push-gate.sh",
+  "suite": [
+    "bats",
+    "--abort",
+    "tests/push-gate.bats"
+  ],
+  "mutants": [
+    {
+      "name": "vendored: an invalid setting line accepted",
+      "old": "|| { vd_problem=\"line $n is not '<dir> <sha256> <url-regex>'\"; return 1; }",
+      "new": "|| continue"
+    },
+    {
+      "name": "vendored: the URL pattern not checked",
+      "old": "    ((rc <= 1)) || fatal \"grep failed on a vendored URL pattern\"\n    ((rc == 0)) || continue\n",
+      "new": "    ((rc <= 1)) || fatal \"grep failed on a vendored URL pattern\"\n"
+    },
+    {
+      "name": "vendored: a SOURCE that is not the pinned one relaxes",
+      "old": "if [[ $vpins != *$'\\n'\"$d $bsum\"$'\\n'* ]]; then why=\"is not the pinned one\"",
+      "new": "if false; then why=\"is not the pinned one\""
+    },
+    {
+      "name": "vendored: an invalid SOURCE relaxes",
+      "old": "[[ ${!v} == OK ]] || why=",
+      "new": "true || why="
+    },
+    {
+      "name": "vendored: a file with another sha256 still left out",
+      "old": "[[ $bsum == \"$hex\" ]] && printf",
+      "new": "true && printf"
+    },
+    {
+      "name": "vendored: nothing left out of the scans",
+      "old": "          !skip { print }\n          END { flush() }'",
+      "new": "          { print }\n          END { flush() }'"
+    },
+    {
+      "name": "doctor: the vendored file not reported",
+      "old": "  check_vendored || bad=1\n",
+      "new": ""
+    },
+    {
+      "name": "doctor-watch: a vendored file change not notified",
+      "old": "  [[ -n $prev_vd && $vd != \"$prev_vd\" ]] && parts+=",
+      "new": "  false && parts+="
+    },
+    {
+      "name": "vendored: a failing sha256 of a SOURCE file ignored",
+      "old": "blob_sum \"$f2\" || fatal \"git or sha256 failed on a SOURCE file\"",
+      "new": "blob_sum \"$f2\" || :"
+    },
+    {
+      "name": "vendored: a failing sha256 of a vector file ignored",
+      "old": "blob_sum \"$sha\" || fatal \"git or sha256 failed on a vendored file\"",
+      "new": "blob_sum \"$sha\" || :"
+    },
+    {
+      "name": "vendored: cached hashes and verdicts taken from the environment",
+      "old": "unset \"${!vbs_@}\" \"${!vsc_@}\"",
+      "new": ":"
+    },
+    {
+      "name": "vendored: a failing filter ignored",
+      "old": ">\"$vwork/log\" || fatal \"the vendored filter failed for $ref\"",
+      "new": ">\"$vwork/log\" || :"
+    },
+    {
+      "name": "vendored: a section dropped whatever blob its index line names",
+      "old": "if (substr($2, index($2, \"..\") + 2) == want)",
+      "new": "if (1)"
+    },
+    {
+      "name": "a relative TMPDIR left as it is",
+      "old": "[[ ${TMPDIR:-/} == /* ]] || export TMPDIR=",
+      "new": "true || export TMPDIR="
+    }
+  ]
+}

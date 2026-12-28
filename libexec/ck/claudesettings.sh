@@ -167,7 +167,7 @@ _ck_claude_write() {
   bak=$file.crewkit-bak
   _ck_claude_check || return $?
   if [[ ! -d $dir ]]; then
-    mkdir -m 700 "$dir" 2>/dev/null || { _CK_CERR="cannot create $dir"; return 1; }
+    mkdir -m 700 "$dir" 2>/dev/null || { _CK_CERR="cannot create $dir"; return 1; } # not-a-lock: a missing directory
   fi
   # mktemp creates 0600 by itself; the umask is defence in depth.
   snap=$(umask 077; mktemp "$dir/.settings.json.snap.XXXXXX" 2>/dev/null) || { _CK_CERR="cannot create a temp file in $dir"; return 1; }

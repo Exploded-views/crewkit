@@ -519,12 +519,14 @@ t=tarfile.open(sys.argv[1],"w:gz"); i=tarfile.TarInfo("claude-utils-v0.1.0-linux
 }
 
 @test "bitc: a failed version check leaves an existing bitc in place" {
-  mkdir -p "$HOME/.local/bin"
-  printf '#!/bin/sh\necho old\n' > "$HOME/.local/bin/bitc"; chmod +x "$HOME/.local/bin/bitc"
+  # A readable older one, so the refusal is the download's check and not the downgrade guard's.
+  put_bin "$HOME/.local/bin/bitc" "echo '{\"release\":true,\"version\":\"0.1.0\"}'"
+  cp "$HOME/.local/bin/bitc" "$BATS_TEST_TMPDIR/bitc.before"
   bitc_release v0.2.0 linux amd64 '{"commit":"1111111","release":true,"version":"0.1.9"}'
   run_install --yes --only bitc
   [ "$status" -eq 1 ]
-  [ "$("$HOME/.local/bin/bitc")" = old ]
+  [[ $output == *"the downloaded bitc reports"* ]]
+  cmp "$HOME/.local/bin/bitc" "$BATS_TEST_TMPDIR/bitc.before"
   [ ! -e "$HOME/.local/share/crewkit/bitc.sha256" ]
 }
 
@@ -769,11 +771,13 @@ built by the release workflow"
 
 @test "herdr: a binary that reports another version is refused before it replaces anything" {
   herdr_release v0.9.5 linux amd64 "herdr 0.9.4"
-  mkdir -p "$HOME/.local/bin"; echo old > "$HOME/.local/bin/herdr"
+  # A readable older one, so the refusal is the download's check and not the downgrade guard's.
+  put_bin "$HOME/.local/bin/herdr" "echo 'herdr 0.9.3'"
+  cp "$HOME/.local/bin/herdr" "$BATS_TEST_TMPDIR/herdr.before"
   run_install --yes --only herdr
   [ "$status" -eq 1 ]
-  [[ $output == *"herdr 0.9.5"* ]]
-  [ "$(cat "$HOME/.local/bin/herdr")" = old ]
+  [[ $output == *"the downloaded herdr reports"*"herdr 0.9.5"* ]]
+  cmp "$HOME/.local/bin/herdr" "$BATS_TEST_TMPDIR/herdr.before"
   none -q 'integration' "$CALLS"
 }
 
@@ -937,6 +941,283 @@ t = tarfile.open(sys.argv[1], "w:gz"); t.add(sys.argv[2], arcname="../herdr"); t
     [[ $output == *"pins/herdr.env"* ]]
     none -q '^curl' "$CALLS"
   done
+}
+
+# --- herdr installed elsewhere: named, never run, never changed -------------------------------
+
+# only_path DIR...: PATH is the stubs, then DIR..., then the system's. The developer's own herdr
+# is left off it.
+only_path() {
+  [[ ! -e /usr/bin/herdr && ! -e /bin/herdr ]] || skip "herdr is installed system-wide"
+  local d p="$BATS_TEST_TMPDIR/stubs"
+  for d in "$@"; do p="$p:$d"; done
+  PATH="$p:/usr/bin:/bin"
+}
+
+# other_herdr FILE: a herdr that is not the installer's; running it leaves a mark in $CALLS.
+other_herdr() {
+  mkdir -p "${1%/*}"
+  # shellcheck disable=SC2016  # the format is the stub's text
+  printf '#!/bin/sh\necho "other-herdr-ran $*" >> %q\n' "$CALLS" > "$1"
+  chmod +x "$1"
+}
+
+# brew_herdr ROOT: a Homebrew layout under ROOT: ROOT/bin/herdr links into the Cellar.
+brew_herdr() {
+  other_herdr "$1/Cellar/herdr/0.9.1/bin/herdr"
+  cp "$1/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+  mkdir -p "$1/bin"
+  ln -s ../Cellar/herdr/0.9.1/bin/herdr "$1/bin/herdr"
+}
+
+# brew_untouched ROOT: the link and the file brew_herdr made are as they were, and never ran.
+brew_untouched() {
+  [ -L "$1/bin/herdr" ]
+  [ "$(readlink "$1/bin/herdr")" = ../Cellar/herdr/0.9.1/bin/herdr ]
+  cmp "$1/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+  none -q '^other-herdr-ran' "$CALLS"
+}
+
+# said LINE: LINE is one whole line of the output.
+said() { grep -qxF -- "$1" <<<"$output" || { echo "missing line: $1"; echo "$output"; return 1; }; }
+
+brew_line() { printf '  another herdr found: %s (version 0.9.1, read from its Homebrew link)' "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+plain_line() { printf '  another herdr found: %s (version not read; `%s --version` prints it)' "$1" "$1"; }
+
+runs_line() { printf '  note: with this PATH the command herdr runs %s' "$1"; }
+
+will_line() { printf '  note: with this PATH, once installed, the command herdr will run %s' "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+server_line() { printf '%s' '  note: a herdr server already running keeps its build until it is restarted. If yours was started before this build was installed: stopping it ends every session in its panes, so when you can lose them, after this step, run `herdr server stop`, then start herdr again'; }
+
+# path_line DIR: the remedy when another herdr, in DIR, wins.
+path_line() { printf '  note: to have the command herdr run %s, put ~/.local/bin before %s on your PATH. A herdr server already running keeps its build until it is restarted, which ends every session in its panes' "$HOME/.local/bin/herdr" "$1"; }
+
+# shellcheck disable=SC2016  # the backticks are printed as they are
+keep_one_line() { printf '%s' '  note: to remove the Homebrew copy, if nothing else needs it: `brew uninstall herdr` (`brew unlink herdr` only takes it off the PATH); the installer removes nothing'; }
+
+@test "herdr elsewhere: a dry run names a Homebrew copy with the version from its link, and changes nothing" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(path_line "$root/bin")"
+  [[ $output != *"server stop"* ]]
+  [[ $output != *"brew uninstall"* ]]
+  brew_untouched "$root"
+  [ ! -e "$HOME/.local/bin/herdr" ]
+  [ ! -L "$HOME/.local/bin/herdr" ]
+}
+
+@test "herdr elsewhere: --yes installs beside a Homebrew copy, names it and leaves it alone" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(path_line "$root/bin")"
+  # Ours is not there yet when the lines are printed, so nothing is offered for removal.
+  [[ $output != *"brew uninstall"* ]]
+  brew_untouched "$root"
+  [ -x "$HOME/.local/bin/herdr" ]
+  cmp "$BATS_TEST_TMPDIR/stage-herdr/herdr" "$HOME/.local/bin/herdr"
+}
+
+@test "herdr elsewhere: a plain file later on PATH is named without a version, and the command herdr runs ours" {
+  herdr_release v0.9.5
+  local other="$BATS_TEST_TMPDIR/other/herdr"
+  other_herdr "$other"
+  cp "$other" "$BATS_TEST_TMPDIR/other.before"
+  only_path "$HOME/.local/bin" "${other%/*}"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(plain_line "$other")"
+  said "$(will_line "$HOME/.local/bin/herdr")"
+  [[ $output != *"the command herdr runs"* ]]
+  [[ $output != *"before "*" on your PATH"* ]]
+  said "$(server_line)"
+  [[ $output != *"brew uninstall"* ]]
+  [[ $output != *"brew unlink"* ]]
+  cmp "$other" "$BATS_TEST_TMPDIR/other.before"
+  none -q '^other-herdr-ran' "$CALLS"
+  # With ours installed too, a copy that is not Homebrew's gets no brew advice.
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(runs_line "$HOME/.local/bin/herdr")"
+  [[ $output != *"brew uninstall"* ]]
+  none -q '^other-herdr-ran' "$CALLS"
+}
+
+@test "herdr elsewhere: ours on PATH, and a link to it from another directory, are not another copy" {
+  herdr_release v0.9.5
+  local links="$BATS_TEST_TMPDIR/links" mode
+  mkdir -p "$links"
+  only_path "$links" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "herdr:"
+  [[ $output != *"another herdr"* ]]
+  [[ $output != *"the command herdr runs"* ]]
+  [[ $output != *"server stop"* ]]
+  ln -s "$HOME/.local/bin/herdr" "$links/herdr"
+  for mode in '' --yes; do
+    # shellcheck disable=SC2086  # no argument for the dry run
+    run_install $mode --only herdr
+    [ "$status" -eq 0 ]
+    said "herdr:"
+    [[ $output != *"another herdr"* ]]
+    [[ $output != *"the command herdr runs"* ]]
+    [[ $output != *"server stop"* ]]
+  done
+}
+
+@test "herdr elsewhere: a Homebrew copy that ~/.local/bin/herdr only links to is still named" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  mkdir -p "$HOME/.local/bin"
+  ln -s "$root/bin/herdr" "$HOME/.local/bin/herdr"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --only herdr
+  # The step's downgrade check, as before, runs what is at ~/.local/bin/herdr and refuses this
+  # silent stand-in; the copy is named before that.
+  said "$(brew_line "$root/bin/herdr")"
+  # Removing the Homebrew copy would leave ours a link to nothing.
+  [[ $output != *"brew uninstall"* ]]
+  [ "$(readlink "$HOME/.local/bin/herdr")" = "$root/bin/herdr" ]
+  cmp "$root/Cellar/herdr/0.9.1/bin/herdr" "$BATS_TEST_TMPDIR/other.before"
+}
+
+@test "herdr elsewhere: a second --yes run, with the pinned release installed already, still names the other copy" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$HOME/.local/bin" "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "  herdr v0.9.5 is installed already: nothing to download"
+  said "$(brew_line "$root/bin/herdr")"
+  said "$(runs_line "$HOME/.local/bin/herdr")"
+  said "$(server_line)"
+  said "$(keep_one_line)"
+  [[ $output != *"once installed"* ]]
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: with the Homebrew copy first and ours installed, the PATH remedy and the removal are both named" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(runs_line "$root/bin/herdr")"
+  said "$(path_line "$root/bin")"
+  said "$(keep_one_line)"
+  [[ $output != *"server stop"* ]]
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: with ~/.local/bin not on PATH, no removal of the Homebrew copy is offered" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  said "$(path_line "$root/bin")"
+  [[ $output != *"brew uninstall"* ]]
+}
+
+@test "herdr elsewhere: no removal is offered unless ~/.local/bin/herdr is the installed pinned build" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew" bin="$HOME/.local/bin" kind
+  brew_herdr "$root"
+  only_path "$bin" "$root/bin"
+  for kind in broken wrapper directory; do
+    mkdir -p "$bin"
+    mv "$bin/herdr" "$BATS_TEST_TMPDIR/was-$kind" 2>/dev/null || true
+    case $kind in
+      broken) printf '#!/bin/sh\nexit 1\n' > "$bin/herdr" ;;
+      # A wrapper that answers as the pinned release does: only its hash tells it apart.
+      wrapper) printf '#!/bin/sh\necho "herdr 0.9.5"\n' > "$bin/herdr" ;;
+      directory) mkdir "$bin/herdr" ;;
+    esac
+    [[ $kind == directory ]] || chmod +x "$bin/herdr"
+    run_install --only herdr
+    said "$(brew_line "$root/bin/herdr")"
+    [[ $output != *"brew uninstall"* ]] || { echo "offered with ours $kind"; return 1; }
+    [[ $kind != directory || $output != *"the command herdr runs $bin/herdr"* ]]
+  done
+}
+
+@test "herdr elsewhere: a dry run with the pinned release installed offers the removal" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$HOME/.local/bin" "$root/bin"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(keep_one_line)"
+  brew_untouched "$root"
+}
+
+@test "herdr elsewhere: one copy reached through two folder names is named once" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  ln -s "$root/bin" "$BATS_TEST_TMPDIR/alias"
+  only_path "$root/bin" "$BATS_TEST_TMPDIR/alias"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'another herdr found' <<<"$output")" -eq 1 ]
+}
+
+@test "herdr elsewhere: a path with spaces, shell characters or a control character is printed quoted" {
+  herdr_release v0.9.5
+  local spaced="$BATS_TEST_TMPDIR/My Tools" evil="$BATS_TEST_TMPDIR/a;touch INJECTED;b" esc="$BATS_TEST_TMPDIR/x"$'\e'"y" d q
+  for d in "$spaced" "$evil" "$esc"; do
+    other_herdr "$d/herdr"
+    only_path "$d"
+    run_install --only herdr
+    [ "$status" -eq 0 ]
+    printf -v q %q "$d/herdr"
+    said "$(plain_line "$q")"
+    said "$(runs_line "$q")"
+    [[ $output != *$'\e'* ]]
+  done
+}
+
+@test "herdr elsewhere: a directory listed twice on PATH names its copy once" {
+  herdr_release v0.9.5
+  local root="$BATS_TEST_TMPDIR/homebrew"
+  brew_herdr "$root"
+  only_path "$root/bin" "$HOME/.local/bin" "$root/bin"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  said "$(brew_line "$root/bin/herdr")"
+  [ "$(grep -cxF -- "$(brew_line "$root/bin/herdr")" <<<"$output")" -eq 1 ]
+  brew_untouched "$root"
 }
 
 @test "rtk: installs the pinned archive and runs rtk init -g" {
@@ -1296,7 +1577,7 @@ old_bash() { stub_bash "$1"; }
   [[ ${output##*$'\n'plugins:} == *$'\ncli:'* ]]
 }
 
-# --- No bootstrap flags: the memsync step pauses (exit 3) and the other steps still run (#63) ---
+# --- No bootstrap flags: the memsync step pauses (exit 3) and the other steps still run ---
 
 all_releases() {
   bitc_release v0.2.0
@@ -1701,4 +1982,1028 @@ everything_present() {
   [ "$status" -eq 0 ]
   grep -qx 'claude plugin install memory-notices@crewkit' "$CALLS"
   [ "${lines[${#lines[@]}-1]}" = "done: 1 steps run (1 installed: plugins), exit 0" ]
+}
+
+# --- No silent downgrade -------------------------------------------------------------
+
+# put_bin PATH BODY: an executable /bin/sh script at PATH.
+put_bin() {
+  mkdir -p "${1%/*}"
+  printf '#!/bin/sh\n%s\n' "$2" > "$1"
+  chmod +x "$1"
+}
+
+# dg TOOL: publish and pin TOOL's release, and set what the downgrade tests need to know about it.
+dg() {
+  DG_TOOL=$1 DG_BIN="$HOME/.local/bin/$1" DG_REC='' DG_TAIL=()
+  case $1 in
+    bitc)
+      bitc_release v0.2.0
+      DG_CMD='version --json' DG_PIN=0.2.0 DG_NEW=0.3.0 DG_OLD=0.1.9
+      DG_REC="$HOME/.local/share/crewkit/bitc.sha256" DG_ASSET=bitc_0.2.0_linux_amd64.tar.gz ;;
+    gitleaks)
+      gitleaks_release v8.30.1
+      DG_BIN="$HOME/.local/share/crewkit/gitleaks/gitleaks"
+      DG_CMD=version DG_PIN=8.30.1 DG_NEW=8.31.0 DG_OLD=8.30.0
+      DG_REC="$DG_BIN.sha256" DG_ASSET=gitleaks_8.30.1_linux_x64.tar.gz ;;
+    memsync)
+      memsync_release v0.1.0
+      DG_BIN="$HOME/.local/bin/claude-memsync" DG_TAIL=(-- --host h1)
+      DG_CMD=version DG_PIN=0.1.0 DG_NEW=0.2.0 DG_OLD=0.0.9
+      DG_ASSET=claude-utils-v0.1.0-linux-amd64.tar.gz ;;
+    herdr)
+      herdr_release v0.9.5
+      DG_CMD=--version DG_PIN=0.9.5 DG_NEW=0.9.6 DG_OLD=0.9.4
+      DG_ASSET=herdr-v0.9.5-x86_64-unknown-linux-musl.tar.gz ;;
+    rtk)
+      rtk_release v1.1.0
+      DG_CMD=--version DG_PIN=1.1.0 DG_NEW=1.2.0 DG_OLD=1.0.9
+      DG_ASSET=rtk-x86_64-unknown-linux-musl.tar.gz ;;
+  esac
+}
+
+# dg_line VERSION: what an installed DG_TOOL at VERSION prints.
+dg_line() {
+  case $DG_TOOL in
+    bitc) printf '{"commit":"abc","release":true,"version":"%s"}' "$1" ;;
+    gitleaks) printf '%s' "$1" ;;
+    memsync) printf 'claude-memsync v%s' "$1" ;;
+    herdr) printf 'herdr %s' "$1" ;;
+    rtk) printf 'rtk %s' "$1" ;;
+  esac
+}
+
+# dg_has LINE: install a fake DG_TOOL that prints LINE to its version command and to nothing else.
+dg_has() {
+  rm -f "$DG_BIN"
+  put_bin "$DG_BIN" "[ \"\$*\" = '$DG_CMD' ] || exit 9
+cat <<'LINE'
+$1
+LINE"
+}
+
+dg_run() { run_install "$@" --only "$DG_TOOL" ${DG_TAIL[@]+"${DG_TAIL[@]}"}; }
+
+# dg_keep: remember the installed binary (and give it a record) to show later that neither moved.
+dg_keep() {
+  cp -p "$DG_BIN" "$BATS_TEST_TMPDIR/bin.before"
+  if [[ -n $DG_REC ]]; then
+    mkdir -p "${DG_REC%/*}"
+    echo "previous record" > "$DG_REC"
+    cp "$DG_REC" "$BATS_TEST_TMPDIR/rec.before"
+  fi
+}
+
+dg_unchanged() {
+  cmp "$DG_BIN" "$BATS_TEST_TMPDIR/bin.before"
+  [[ -z $DG_REC ]] || cmp "$DG_REC" "$BATS_TEST_TMPDIR/rec.before"
+  none -q '^curl' "$CALLS"
+  none -q '^bootstrap' "$CALLS"
+}
+
+# dg_installed: the release went in. memsync's install is its bootstrap.
+dg_installed() {
+  if [[ $DG_TOOL == memsync ]]; then
+    grep -q '^bootstrap' "$CALLS"
+    return
+  fi
+  cmp "$BATS_TEST_TMPDIR/stage-$DG_TOOL/$DG_TOOL" "$DG_BIN"
+  [[ -z $DG_REC ]] || [ "$(cat "$DG_REC")" = "$(sha_of "$DG_BIN")" ]
+}
+
+# why: the installer's own refusal line, so a version in the plan line can't satisfy a check.
+why() { grep '^install.sh: ' <<<"$output"; }
+
+says_newer() {
+  local w
+  w=$(why)
+  [[ $w == *"$DG_TOOL"* ]]
+  [[ $w == *"$DG_NEW"* ]]
+  [[ $w == *"$DG_PIN"* ]]
+  [[ $w == *"--allow-downgrade"* ]]
+}
+
+says_unreadable() {
+  local w
+  w=$(why)
+  [[ $w == *"can't be read"* ]]
+  [[ $w == *"$DG_BIN"* ]]
+  [[ $w == *"$DG_PIN"* ]]
+  [[ $w == *"--allow-downgrade"* ]]
+}
+
+newer_refused() {
+  dg "$1"
+  dg_has "$(dg_line "$DG_NEW")"
+  dg_keep
+  dg_run --yes
+  [ "$status" -eq 1 ]
+  says_newer
+  dg_unchanged
+}
+
+newer_allowed() {
+  dg "$1"
+  dg_has "$(dg_line "$DG_NEW")"
+  dg_run --yes --allow-downgrade
+  [ "$status" -eq 0 ]
+  [ "$(grep -cF "$DG_NEW" <<<"$output")" -eq 1 ]
+  dg_installed
+}
+
+unreadable_refused_then_allowed() {
+  dg "$1"
+  dg_has "no version here"
+  dg_keep
+  dg_run --yes
+  [ "$status" -eq 1 ]
+  says_unreadable
+  dg_unchanged
+  dg_run --yes --allow-downgrade
+  [ "$status" -eq 0 ]
+  dg_installed
+}
+
+dry_run_refuses() {
+  dg "$1"
+  dg_has "$(dg_line "$DG_NEW")"
+  dg_keep
+  dg_run
+  [ "$status" -eq 1 ]
+  says_newer
+  [[ $output == *"$DG_ASSET"*"install.sh: "* ]]
+  dg_unchanged
+  dg_has "no version here"
+  dg_run
+  [ "$status" -eq 1 ]
+  says_unreadable
+  none -q '^curl' "$CALLS"
+}
+
+# rec_of: the record of what install.sh put at DG_BIN.
+rec_of() {
+  case $DG_TOOL in
+    gitleaks) printf '%s' "$DG_BIN.sha256" ;;
+    *) printf '%s' "$HOME/.local/share/crewkit/$DG_TOOL.sha256" ;;
+  esac
+}
+
+# put_in TOOL: publish TOOL's release, install it with --yes, and forget the calls that took.
+put_in() {
+  dg "$1"
+  dg_run --yes
+  [ "$status" -eq 0 ] || { echo "$1 first install: $output"; return 1; }
+  : > "$CALLS"
+}
+
+last_line() { printf '%s' "${lines[${#lines[@]}-1]}"; }
+
+# stays_current: a --yes run and a dry run both download nothing, say so, and group the step as
+# already current.
+stays_current() {
+  : > "$CALLS"
+  dg_run --yes
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL: $output"; return 1; }
+  [[ $output == *"installed already"* ]] || { echo "$DG_TOOL: $output"; return 1; }
+  [ "$(last_line)" = "done: 1 steps run (1 already current: $DG_TOOL), exit 0" ]
+  none -q '^curl' "$CALLS"
+  dg_run
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL dry: $output"; return 1; }
+  [[ $output == *"installed already"* ]] || { echo "$DG_TOOL dry: $output"; return 1; }
+  [ "$(last_line)" = "dry run: 1 steps planned (1 already current: $DG_TOOL), nothing changed, exit 0" ]
+  none -q '^curl' "$CALLS"
+}
+
+# goes_in_again: a dry run plans the install, and --yes downloads and installs the release.
+goes_in_again() {
+  : > "$CALLS"
+  dg_run
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL dry: $output"; return 1; }
+  [ "$(last_line)" = "dry run: 1 steps planned (1 to install: $DG_TOOL), nothing changed, exit 0" ] \
+    || { echo "$DG_TOOL dry: $output"; return 1; }
+  dg_run --yes
+  [ "$status" -eq 0 ] || { echo "$DG_TOOL: $output"; return 1; }
+  [ "$(last_line)" = "done: 1 steps run (1 installed: $DG_TOOL), exit 0" ] || { echo "$DG_TOOL: $output"; return 1; }
+  grep -q "^curl .*/$DG_ASSET\$" "$CALLS"
+  dg_installed
+}
+
+@test "already current: bitc, the pinned release installed already is not downloaded again" {
+  put_in bitc
+  stays_current
+}
+
+@test "already current: gitleaks, the pinned release installed already is not downloaded again" {
+  put_in gitleaks
+  stays_current
+}
+
+@test "already current: herdr, the pinned release installed already is not downloaded again" {
+  put_in herdr
+  stays_current
+}
+
+@test "already current: rtk, the pinned release installed already is not downloaded again" {
+  put_in rtk
+  stays_current
+}
+
+@test "already current: a binary replaced by another that reports the pinned version is installed again" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    dg_has "$(dg_line "$DG_PIN")"
+    goes_in_again
+  done
+}
+
+@test "already current: without a record, or with another one, the release is installed again" {
+  local t r
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    r=$(rec_of)
+    mv "$r" "$BATS_TEST_TMPDIR/rec.$t.gone"
+    goes_in_again
+    echo stale > "$r"
+    goes_in_again
+    echo extra >> "$r"
+    goes_in_again
+    stays_current
+  done
+}
+
+@test "already current: a record or a binary that is a link is not current" {
+  local t r
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    r=$(rec_of)
+    mv "$r" "$BATS_TEST_TMPDIR/rec.$t"
+    ln -s "$BATS_TEST_TMPDIR/rec.$t" "$r"
+    goes_in_again
+    [ ! -L "$r" ]
+    mv "$DG_BIN" "$BATS_TEST_TMPDIR/bin.$t"
+    ln -s "$BATS_TEST_TMPDIR/bin.$t" "$DG_BIN"
+    goes_in_again
+    [ ! -L "$DG_BIN" ]
+  done
+}
+
+@test "already current: a corrupt or non-executable binary is refused, not current" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    chmod 0644 "$DG_BIN"
+    dg_run --yes
+    [ "$status" -eq 1 ] || { echo "$t not executable: $output"; return 1; }
+    says_unreadable
+    printf 'garbage' > "$DG_BIN"
+    chmod 0755 "$DG_BIN"
+    dg_run
+    [ "$status" -eq 1 ] || { echo "$t corrupt: $output"; return 1; }
+    says_unreadable
+    none -q '^curl' "$CALLS"
+  done
+}
+
+@test "already current: an older installed release, record and all, is replaced by the pinned one" {
+  bitc_release v0.1.9
+  run_install --yes --only bitc
+  [ "$status" -eq 0 ]
+  dg bitc
+  goes_in_again
+  gitleaks_release v8.30.0
+  run_install --yes --only gitleaks
+  [ "$status" -eq 0 ]
+  dg gitleaks
+  goes_in_again
+  herdr_release v0.9.4
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  dg herdr
+  goes_in_again
+  rtk_release v1.0.9
+  run_install --yes --only rtk
+  [ "$status" -eq 0 ]
+  dg rtk
+  goes_in_again
+}
+
+# Two builds can report one version: the fork's herdr prints only its base version.
+@test "already current: a newly pinned build of the same version is installed (herdr, rtk)" {
+  put_in herdr
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stage-herdr/herdr"
+  tar -czf "$FIXTURES/$DG_ASSET" -C "$BATS_TEST_TMPDIR/stage-herdr" herdr
+  herdr_repin v0.9.5 linux amd64
+  goes_in_again
+  stays_current
+  put_in rtk
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stage-rtk/rtk"
+  tar -czf "$FIXTURES/$DG_ASSET" -C "$BATS_TEST_TMPDIR/stage-rtk" rtk
+  sed -i.bak "s/^RTK_SHA256_linux_amd64=.*/RTK_SHA256_linux_amd64=$(sha_of "$FIXTURES/$DG_ASSET")/" "$TREE/pins/rtk.env"
+  sums rtk
+  goes_in_again
+  stays_current
+}
+
+mode_of() { ls -ld "$1" | cut -c1-10; }
+
+# new_build TOOL: pin another archive (bitc or gitleaks) under the same version; its binary prints
+# what the last one printed.
+new_build() {
+  touch -t 200101010000 "$BATS_TEST_TMPDIR/stage-$1/$1"
+  tar -czf "$FIXTURES/$DG_ASSET" -C "$BATS_TEST_TMPDIR/stage-$1" "$1"
+  sed -i.bak "s/_SHA256_linux_amd64=.*/_SHA256_linux_amd64=$(sha_of "$FIXTURES/$DG_ASSET")/" "$TREE/pins/$1.env"
+  case $1 in
+    bitc) sums bitc ;;
+    gitleaks) sums "gitleaks-$DG_PIN" ;;
+  esac
+}
+
+# pin_rec_of: where bitc's and gitleaks's record of the pinned archive's sha256 is.
+pin_rec_of() {
+  case $DG_TOOL in
+    gitleaks) printf '%s' "$DG_BIN.pin.sha256" ;;
+    *) printf '%s' "$HOME/.local/share/crewkit/$DG_TOOL.pin.sha256" ;;
+  esac
+}
+
+@test "already current: a changed pinned archive under the same version is installed (bitc, gitleaks)" {
+  local t
+  for t in bitc gitleaks; do
+    put_in "$t"
+    new_build "$t"
+    goes_in_again
+    stays_current
+  done
+}
+
+# An installer that keeps no pin record can put in another build and leave the pin record behind:
+# the pin record must name the binary it was written for.
+@test "already current: a binary swapped together with its one-hash record is installed again (bitc, gitleaks)" {
+  local t
+  for t in bitc gitleaks; do
+    put_in "$t"
+    echo '# another build' >> "$DG_BIN"
+    sha_of "$DG_BIN" > "$(rec_of)"
+    goes_in_again
+    stays_current
+  done
+}
+
+@test "already current: without the pin's record, or with a wrong or linked one, the release is installed again" {
+  local t p
+  for t in bitc gitleaks; do
+    put_in "$t"
+    p=$(pin_rec_of)
+    mv "$p" "$BATS_TEST_TMPDIR/pin.$t.gone"
+    goes_in_again
+    hex64 1 > "$p"
+    goes_in_again
+    mv "$p" "$BATS_TEST_TMPDIR/pin.$t"
+    ln -s "$BATS_TEST_TMPDIR/pin.$t" "$p"
+    goes_in_again
+    [ ! -L "$p" ]
+    stays_current
+  done
+}
+
+# An install that stops after the binary is replaced leaves no pin record behind. One left there
+# would name the old binary and could not vouch for the new one: this is a second safeguard.
+@test "already current: an install that stops half way leaves no pin record (bitc, gitleaks)" {
+  local t p real
+  real=$(command -v mv)
+  for t in bitc gitleaks; do
+    put_in "$t"
+    p=$(pin_rec_of)
+    new_build "$t"
+    # shellcheck disable=SC2016  # ${!#} expands in the stub
+    printf '#!/usr/bin/env bash\ncase ${!#} in *.pin.sha256) exit 1 ;; esac\nexec %s "$@"\n' "$real" > "$BATS_TEST_TMPDIR/stubs/mv"
+    chmod +x "$BATS_TEST_TMPDIR/stubs/mv"
+    dg_run --yes
+    "$real" "$BATS_TEST_TMPDIR/stubs/mv" "$BATS_TEST_TMPDIR/mv.$t"
+    [ "$status" -eq 1 ] || { echo "$t: $output"; return 1; }
+    [ ! -e "$p" ]
+  done
+}
+
+@test "already current: a --yes run still puts the file modes right, and a dry run leaves them" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    chmod 0775 "$DG_BIN"
+    [[ $t != bitc ]] || chmod 0664 "$(rec_of)" "$(pin_rec_of)"
+    dg_run
+    [ "$(mode_of "$DG_BIN")" = "-rwxrwxr-x" ]
+    stays_current
+    [ "$(mode_of "$DG_BIN")" = "-rwxr-xr-x" ] || { echo "$t: $(mode_of "$DG_BIN")"; return 1; }
+    if [[ $t == bitc ]]; then
+      [ "$(mode_of "$(rec_of)")" = "-rw-r--r--" ]
+      [ "$(mode_of "$(pin_rec_of)")" = "-rw-r--r--" ]
+    fi
+  done
+}
+
+@test "already current: rtk with its hook set-up gone runs rtk init again, without a download" {
+  put_in rtk
+  mv "$HOME/.claude/settings.json" "$BATS_TEST_TMPDIR/settings.gone"
+  dg_run
+  [ "$status" -eq 0 ]
+  [ "$(last_line)" = "dry run: 1 steps planned (1 to install: rtk), nothing changed, exit 0" ]
+  dg_run --yes
+  [ "$status" -eq 0 ]
+  grep -qx 'rtk init -g --auto-patch' "$CALLS"
+  [ "$(last_line)" = "done: 1 steps run (1 installed: rtk), exit 0" ]
+  none -q '^curl' "$CALLS"
+  stays_current
+}
+
+@test "already current: herdr still runs the integration of each agent CLI, one added since included" {
+  put_in herdr
+  agent_cli codex
+  dg_run --yes
+  [ "$status" -eq 0 ]
+  grep -qx 'herdr integration install claude' "$CALLS"
+  grep -qx 'herdr integration install codex' "$CALLS"
+  none -q '^curl' "$CALLS"
+  [ "$(last_line)" = "done: 1 steps run (1 already current: herdr), exit 0" ]
+}
+
+@test "already current: a binary that gives no version is not current, whatever its record says" {
+  local t
+  for t in bitc gitleaks herdr rtk; do
+    put_in "$t"
+    chmod 0644 "$DG_BIN"
+    dg_run --yes --allow-downgrade
+    [ "$status" -eq 0 ] || { echo "$t: $output"; return 1; }
+    [ "$(last_line)" = "done: 1 steps run (1 installed: $t), exit 0" ] || { echo "$t: $output"; return 1; }
+    grep -q "^curl .*/$DG_ASSET\$" "$CALLS"
+    dg_installed
+  done
+}
+
+# The record names the build that is there, so its build number is not in doubt.
+@test "already current: herdr gives no build-number line for the build its record names" {
+  fork_pin
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [[ $output == *"installed already"* ]]
+  [ "$(build_notes)" -eq 0 ]
+}
+
+@test "already current: memsync is not skipped, so a re-run downloads and bootstraps again" {
+  put_in memsync
+  dg_run --yes
+  [ "$status" -eq 0 ]
+  grep -q '^curl' "$CALLS"
+  grep -q '^bootstrap' "$CALLS"
+  [ "$(last_line)" = "done: 1 steps run (1 installed: memsync), exit 0" ]
+}
+
+@test "downgrade, bitc: a newer installed one is refused even with --yes; nothing downloaded or changed" {
+  newer_refused bitc
+}
+
+@test "downgrade, gitleaks: a newer installed one is refused even with --yes; nothing downloaded or changed" {
+  newer_refused gitleaks
+}
+
+@test "downgrade, memsync: a newer installed one is refused before its bootstrap; nothing downloaded" {
+  newer_refused memsync
+}
+
+@test "downgrade, herdr: a newer installed one is refused even with --yes; nothing downloaded or changed" {
+  newer_refused herdr
+}
+
+@test "downgrade, rtk: a newer installed one is refused even with --yes; nothing downloaded or changed" {
+  newer_refused rtk
+}
+
+@test "downgrade, bitc: --allow-downgrade replaces a newer one and says so in one line" {
+  newer_allowed bitc
+}
+
+@test "downgrade, gitleaks: --allow-downgrade replaces a newer one and says so in one line" {
+  newer_allowed gitleaks
+}
+
+@test "downgrade, memsync: --allow-downgrade runs the bootstrap over a newer one and says so in one line" {
+  newer_allowed memsync
+}
+
+@test "downgrade, herdr: --allow-downgrade replaces a newer one and says so in one line" {
+  newer_allowed herdr
+}
+
+@test "downgrade, rtk: --allow-downgrade replaces a newer one and says so in one line" {
+  newer_allowed rtk
+}
+
+@test "downgrade, bitc: an unreadable version is refused; --allow-downgrade replaces it" {
+  unreadable_refused_then_allowed bitc
+}
+
+@test "downgrade, gitleaks: an unreadable version is refused; --allow-downgrade replaces it" {
+  unreadable_refused_then_allowed gitleaks
+}
+
+@test "downgrade, memsync: an unreadable version is refused; --allow-downgrade replaces it" {
+  unreadable_refused_then_allowed memsync
+}
+
+@test "downgrade, herdr: an unreadable version is refused; --allow-downgrade replaces it" {
+  unreadable_refused_then_allowed herdr
+}
+
+@test "downgrade, rtk: an unreadable version is refused; --allow-downgrade replaces it" {
+  unreadable_refused_then_allowed rtk
+}
+
+@test "downgrade, bitc: the dry run prints the plan line and the refusal, and exits 1" {
+  dry_run_refuses bitc
+}
+
+@test "downgrade, gitleaks: the dry run prints the plan line and the refusal, and exits 1" {
+  dry_run_refuses gitleaks
+}
+
+@test "downgrade, memsync: the dry run prints the plan line and the refusal, and exits 1" {
+  dry_run_refuses memsync
+}
+
+@test "downgrade, herdr: the dry run prints the plan line and the refusal, and exits 1" {
+  dry_run_refuses herdr
+}
+
+@test "downgrade, rtk: the dry run prints the plan line and the refusal, and exits 1" {
+  dry_run_refuses rtk
+}
+
+@test "downgrade: an older installed tool is replaced, for each of the five" {
+  local t
+  for t in bitc gitleaks memsync herdr rtk; do
+    dg "$t"
+    dg_has "$(dg_line "$DG_OLD")"
+    dg_run --yes
+    [ "$status" -eq 0 ] || { echo "$t: $output"; return 1; }
+    dg_installed
+  done
+}
+
+@test "downgrade: an equal bitc or gitleaks with a stale record is installed again and the record put right" {
+  local t
+  for t in bitc gitleaks; do
+    dg "$t"
+    dg_has "$(dg_line "$DG_PIN")"
+    mkdir -p "${DG_REC%/*}"
+    echo stale > "$DG_REC"
+    dg_run --yes
+    [ "$status" -eq 0 ] || { echo "$t: $output"; return 1; }
+    dg_installed
+  done
+}
+
+@test "downgrade: --allow-downgrade does not imply --yes" {
+  dg rtk
+  dg_has "$(dg_line "$DG_NEW")"
+  dg_keep
+  dg_run --allow-downgrade
+  [ "$status" -eq 0 ]
+  [[ $output == *"Dry run"* ]]
+  dg_unchanged
+}
+
+@test "downgrade: --help covers --allow-downgrade" {
+  run_install --help
+  [ "$status" -eq 0 ]
+  [[ $output == *"--allow-downgrade"* ]]
+}
+
+@test "downgrade: the binary at the path the step replaces is asked, not the one on PATH" {
+  dg rtk
+  put_bin "$BATS_TEST_TMPDIR/stubs/rtk" "echo 'rtk $DG_NEW'"
+  dg_has "$(dg_line "$DG_OLD")"
+  dg_run
+  [ "$status" -eq 0 ]
+  put_bin "$BATS_TEST_TMPDIR/stubs/rtk" "echo 'rtk $DG_OLD'"
+  dg_has "$(dg_line "$DG_NEW")"
+  dg_run
+  [ "$status" -eq 1 ]
+  says_newer
+}
+
+@test "downgrade: a bitc with release false is unreadable, whatever its version" {
+  dg bitc
+  dg_has '{"commit":"abc","release":false,"version":"0.1.0"}'
+  dg_keep
+  dg_run --yes
+  [ "$status" -eq 1 ]
+  says_unreadable
+  dg_unchanged
+}
+
+@test "downgrade: a dangling link or a non-executable file is unreadable, for each of the five" {
+  local t
+  for t in bitc gitleaks memsync herdr rtk; do
+    dg "$t"
+    mkdir -p "${DG_BIN%/*}"
+    ln -s "$BATS_TEST_TMPDIR/nowhere" "$DG_BIN"
+    dg_run
+    [ "$status" -eq 1 ] || { echo "$t dangling: $output"; return 1; }
+    says_unreadable
+    dg_has "$(dg_line "$DG_OLD")"
+    chmod 0644 "$DG_BIN"
+    dg_run
+    [ "$status" -eq 1 ] || { echo "$t not executable: $output"; return 1; }
+    says_unreadable
+  done
+}
+
+@test "downgrade: a failing version command or odd output is unreadable" {
+  dg rtk
+  local body
+  for body in "echo 'rtk 1.0.0'; exit 1" "exit 0" "echo 'rtk 1.0'" "echo 'rtk v1.0.0'" \
+    "echo 'rtk 1.0.0 extra'" "echo 'rtk 1.0.0+meta'" "echo 'other 1.0.0'" "echo; echo 'rtk 1.0.0'"; do
+    put_bin "$DG_BIN" "$body"
+    dg_run
+    [ "$status" -eq 1 ] || { echo "accepted: $body"; return 1; }
+    says_unreadable
+  done
+}
+
+@test "downgrade: a non-ASCII version is unreadable whatever the locale" {
+  locale -a 2>/dev/null | grep -qix 'en_US.utf-\{0,1\}8' || skip "needs the en_US.UTF-8 locale"
+  dg rtk
+  dg_has 'rtk 1.0.0-é'
+  LC_ALL=en_US.UTF-8 dg_run
+  [ "$status" -eq 1 ]
+  says_unreadable
+}
+
+@test "downgrade: only the first line counts, and gitleaks may print a leading v" {
+  dg rtk
+  dg_has "rtk $DG_NEW
+more text"
+  dg_run
+  [ "$status" -eq 1 ]
+  says_newer
+  dg gitleaks
+  dg_has "v$DG_NEW"
+  dg_run
+  [ "$status" -eq 1 ]
+  says_newer
+}
+
+# The order, through install.sh itself: each row is "installed pin newer|not".
+@test "downgrade: versions are ordered by semver precedence, without overflow" {
+  local have pinned want got bad=''
+  while read -r have pinned want; do
+    pin rtk RTK "v$pinned" "$(hex64 a)" https://example.test/OWNER/rtk/releases/download
+    put_bin "$HOME/.local/bin/rtk" "echo 'rtk $have'"
+    run_install --only rtk </dev/null   # not the table this loop is reading
+    got=other
+    if [ "$status" -eq 0 ]; then got=not; fi
+    if [ "$status" -eq 1 ] && [[ $output == *"--allow-downgrade"* && $output != *"can't be read"* ]]; then got=newer; fi
+    [[ $got == "$want" ]] || bad="$bad [$have over pin $pinned: want $want, got $got]"
+  done <<'TABLE'
+0.1.10 0.1.9 newer
+0.1.9 0.1.10 not
+0.10.0 0.9.0 newer
+10.0.0 9.9.9 newer
+9.9.9 10.0.0 not
+0.010.0 0.9.0 newer
+0.09.0 0.9.0 not
+0.3.0 0.3.0 not
+0.3.0 0.3.0-ev.1 newer
+0.3.0-ev.1 0.3.0 not
+0.3.0-ev.1 0.3.0-ev.1 not
+0.3.0-ev.10 0.3.0-ev.2 newer
+0.3.0-ev.2 0.3.0-ev.10 not
+0.3.0-ev.1.1 0.3.0-ev.1 newer
+0.3.0-ev.1 0.3.0-ev.1.1 not
+1.0.0-alpha 1.0.0-1 newer
+1.0.0-1 1.0.0-alpha not
+1.0.0-beta 1.0.0-alpha newer
+1.0.0-alpha 1.0.0-beta not
+1.0.18446744073709551616 1.0.9 newer
+1.0.9 1.0.18446744073709551616 not
+1.0.18446744073709551617 1.0.18446744073709551616 newer
+1.0.0-18446744073709551616 1.0.0-9 newer
+TABLE
+  [[ -z $bad ]] || { echo "$bad"; return 1; }
+}
+
+# hang_case BODY: an rtk whose version command is BODY is unreadable, the run ends well before the
+# fixture would, and the process the installer started is gone.
+hang_case() {
+  dg rtk
+  put_bin "$DG_BIN" "echo \$\$ > '$BATS_TEST_TMPDIR/hang.pid'
+$1"
+  dg_keep
+  local start=$SECONDS
+  dg_run --yes
+  ((SECONDS - start < 15))
+  [ "$status" -eq 1 ]
+  says_unreadable
+  dg_unchanged
+  if kill -0 "$(cat "$BATS_TEST_TMPDIR/hang.pid")" 2>/dev/null; then
+    echo "the hung version command is still running"
+    return 1
+  fi
+}
+
+@test "downgrade: a version command that hangs is unreadable and is killed" {
+  hang_case 'exec sleep 30 3>&-'
+}
+
+@test "downgrade: a hanging version command that ignores TERM is killed too" {
+  hang_case "trap '' TERM
+exec sleep 30 3>&-"
+}
+
+@test "downgrade: a child left behind by the version command does not hold the installer open" {
+  dg rtk
+  put_bin "$DG_BIN" "sleep 20 3>&- &
+echo 'rtk $DG_NEW'"
+  local start=$SECONDS
+  dg_run
+  ((SECONDS - start < 15))
+  [ "$status" -eq 1 ]
+  says_newer
+}
+
+@test "downgrade: the version command's stdin is /dev/null" {
+  dg rtk
+  put_bin "$DG_BIN" "if read -r _; then exit 1; fi
+echo 'rtk $DG_NEW'"
+  dg_run <<<"typed by the user"
+  [ "$status" -eq 1 ]
+  says_newer
+}
+
+@test "downgrade: a dry run with nothing installed makes no work dir" {
+  local t
+  for t in bitc gitleaks memsync herdr rtk; do dg "$t"; done
+  put_bin "$BATS_TEST_TMPDIR/stubs/mktemp" "echo mktemp >> \"\$CALLS\"
+exec $(command -v mktemp) \"\$@\""
+  run_install -- --host h1
+  [ "$status" -eq 0 ]
+  none -q '^mktemp' "$CALLS"
+}
+
+@test "downgrade: memsync without bootstrap flags replaces nothing, so a newer one still pauses (exit 3)" {
+  dg memsync
+  dg_has "$(dg_line "$DG_NEW")"
+  run_install --yes --only memsync
+  [ "$status" -eq 3 ]
+  [[ $output == *"paused at the memsync step"* ]]
+  run_install --only memsync
+  [ "$status" -eq 0 ]
+}
+
+# The fork prints only its base version, so two builds of one base look equal.
+fork_pin() { herdr_release v0.9.5-ev.2 linux amd64 "herdr 0.9.5" 0.9.5; }
+
+build_notes() { grep -c 'build number cannot be compared' <<<"$output" || true; }
+
+@test "downgrade, herdr: an equal base version with a different file installs, saying the build can't be compared" {
+  fork_pin
+  put_bin "$HOME/.local/bin/herdr" "echo 'herdr 0.9.5'"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(build_notes)" -eq 1 ]
+  cmp "$BATS_TEST_TMPDIR/stage-herdr/herdr" "$HOME/.local/bin/herdr"
+}
+
+@test "downgrade, herdr: an identical file gets no build-number line" {
+  fork_pin
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  # Without the record the step installs again, and compares the download with the file there.
+  mv "$HOME/.local/share/crewkit/herdr.sha256" "$BATS_TEST_TMPDIR/herdr.record.gone"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  [[ $output == *"installed herdr"* ]]
+  [ "$(build_notes)" -eq 0 ]
+}
+
+@test "downgrade, herdr: a dry run can't compare files, so an equal base version gets the line" {
+  fork_pin
+  put_bin "$HOME/.local/bin/herdr" "echo 'herdr 0.9.5'"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(build_notes)" -eq 1 ]
+  cp "$BATS_TEST_TMPDIR/stage-herdr/herdr" "$HOME/.local/bin/herdr"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(build_notes)" -eq 1 ]
+}
+
+@test "downgrade, herdr: no build-number line for an older base, or without HERDR_VERSION" {
+  fork_pin
+  put_bin "$HOME/.local/bin/herdr" "echo 'herdr 0.9.4'"
+  run_install --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(build_notes)" -eq 0 ]
+  herdr_release v0.9.5
+  put_bin "$HOME/.local/bin/herdr" "echo 'herdr 0.9.5'"
+  run_install --yes --only herdr
+  [ "$status" -eq 0 ]
+  [ "$(build_notes)" -eq 0 ]
+}
+
+@test "downgrade, herdr: with HERDR_VERSION set, a newer base version is refused against it" {
+  fork_pin
+  put_bin "$HOME/.local/bin/herdr" "echo 'herdr 0.9.6'"
+  run_install --yes --only herdr
+  [ "$status" -eq 1 ]
+  [[ $(why) == *"0.9.6"*"--allow-downgrade"* || $(why) == *"--allow-downgrade"*"0.9.6"* ]]
+  none -q '^curl' "$CALLS"
+}
+
+# Each row: installed, tag, HERDR_VERSION (- for none), refused|replaced|noted, and for a refusal the
+# version the installed one was really compared with. A dry run first, then --yes.
+@test "downgrade, herdr: a pre-release is compared with the tag, a bare version with the base" {
+  local have tag hv want ref bad='' notes why_line bin="$HOME/.local/bin/herdr"
+  while read -r have tag hv want ref; do
+    [[ $hv != - ]] || hv=''
+    herdr_release "$tag" linux amd64 "" "$hv"
+    put_bin "$bin" "echo 'herdr $have'"
+    cp "$bin" "$BATS_TEST_TMPDIR/bin.before"
+    : > "$CALLS"
+    notes=0
+    [[ $want != noted ]] || notes=1
+    local mode
+    for mode in '' --yes; do
+      # shellcheck disable=SC2086  # no argument for the dry run
+      run_install $mode --only herdr </dev/null   # not the table this loop is reading
+      why_line=$(why || true)
+      if [[ $want == refused ]]; then
+        [[ $status -eq 1 && $why_line == *"herdr is $have, newer than the pinned $ref ("* ]] \
+          && cmp -s "$bin" "$BATS_TEST_TMPDIR/bin.before" && ! grep -q '^curl' "$CALLS" \
+          || bad="$bad [$have, tag $tag, HERDR_VERSION '$hv' ${mode:-dry}: want refused against $ref, got $status $why_line]"
+      else
+        [[ $status -eq 0 && $(build_notes) -eq $notes ]] \
+          || bad="$bad [$have, tag $tag, HERDR_VERSION '$hv' ${mode:-dry}: want $want, got $status, $(build_notes) note(s) $why_line]"
+      fi
+    done
+    [[ $want == refused ]] || cmp -s "$BATS_TEST_TMPDIR/stage-herdr/herdr" "$bin" \
+      || bad="$bad [$have, tag $tag, HERDR_VERSION '$hv': not replaced]"
+  done <<'TABLE'
+0.9.5-ev.4 v0.9.5-ev.3 0.9.5 refused 0.9.5-ev.3
+0.9.5-ev.4 v0.9.5-ev.3 - refused 0.9.5-ev.3
+0.9.5-ev.2 v0.9.5-ev.3 0.9.5 replaced
+0.9.5-ev.2 v0.9.5-ev.3 - replaced
+0.9.5-ev.3 v0.9.5-ev.3 0.9.5 replaced
+0.9.5-ev.3 v0.9.5-ev.3 - replaced
+0.9.5 v0.9.5-ev.3 0.9.5 noted
+0.9.5 v0.9.5-ev.3 - noted
+0.9.4 v0.9.5-ev.3 0.9.5 replaced
+0.9.4 v0.9.5-ev.3 - replaced
+0.9.6 v0.9.5-ev.3 0.9.5 refused 0.9.5
+0.9.6 v0.9.5-ev.3 - refused 0.9.5
+0.9.6 v0.9.5-ev.3 0.9.6 noted
+0.9.5 v0.9.5 - replaced
+0.9.5 v0.9.5 0.9.5 replaced
+0.9.5 v0.9.6 0.9.5 replaced
+0.9.5-ev.1 v0.9.5 - replaced
+0.9.6-ev.1 v0.9.5 - refused 0.9.5
+TABLE
+  [[ -z $bad ]] || { echo "$bad"; return 1; }
+}
+
+@test "downgrade: a directory, or a link to one, is refused for each of the five, with --allow-downgrade too" {
+  local t flags kind w
+  for t in bitc gitleaks memsync herdr rtk; do
+    for kind in directory link; do
+      dg "$t"
+      mkdir -p "${DG_BIN%/*}"
+      rm -rf "$DG_BIN"
+      if [[ $kind == directory ]]; then
+        mkdir "$DG_BIN"
+      else
+        mkdir -p "$BATS_TEST_TMPDIR/dir-$t"
+        ln -s "$BATS_TEST_TMPDIR/dir-$t" "$DG_BIN"
+      fi
+      for flags in '' --yes --allow-downgrade '--yes --allow-downgrade'; do
+        : > "$CALLS"
+        # shellcheck disable=SC2086  # the flags are words
+        dg_run $flags
+        [ "$status" -eq 1 ] || { echo "$t $kind $flags: $output"; return 1; }
+        w=$(why)
+        [[ $w == *"$DG_BIN is a directory"*"move it away"* ]] || { echo "$t $kind $flags: $w"; return 1; }
+        [[ $w != *"--allow-downgrade"* ]]
+        none -q '^curl' "$CALLS"
+        none -q '^bootstrap' "$CALLS"
+        [ -z "$(ls -A "$DG_BIN/")" ]
+      done
+    done
+  done
+}
+
+# gone PID: PID ends within about 2 s.
+gone() {
+  local n=0
+  while kill -0 "$1" 2>/dev/null; do
+    ((n < 20)) || return 1
+    sleep 0.1
+    n=$((n + 1))
+  done
+}
+
+@test "downgrade: a TERM to the installer while it asks a version kills that command too" {
+  dg rtk
+  put_bin "$DG_BIN" "echo \$\$ > '$BATS_TEST_TMPDIR/cmd.pid'
+exec sleep 20 3>&-"
+  "$TREE/install.sh" --only rtk >"$BATS_TEST_TMPDIR/out" 2>&1 3>&- &
+  local installer=$! n=0 cmd rc=0
+  while [[ ! -s $BATS_TEST_TMPDIR/cmd.pid ]] && ((n < 100)); do
+    sleep 0.1
+    n=$((n + 1))
+  done
+  [ -s "$BATS_TEST_TMPDIR/cmd.pid" ]
+  cmd=$(cat "$BATS_TEST_TMPDIR/cmd.pid")
+  kill -TERM "$installer"
+  wait "$installer" || rc=$?
+  [ "$rc" -ne 0 ]
+  gone "$cmd" || { echo "the version command outlived the installer"; return 1; }
+}
+
+# The signal is sent by the installer's own bash, from a DEBUG trap that BASH_ENV sets, when the
+# version command has started and the next line, which reads its pid, has not run: no timing.
+@test "downgrade: a TERM between the start of a version command and the line that reads its pid kills it too" {
+  dg rtk
+  put_bin "$DG_BIN" "exec sleep 20 3>&-"
+  cat > "$BATS_TEST_TMPDIR/gap.env" <<'ENV'
+set -T
+trap 'if [[ $BASH_COMMAND == "pid=\$!" && ! -e $GAP_PID ]]; then echo "$!" > "$GAP_PID"; kill -TERM "$$"; fi' DEBUG
+ENV
+  BASH_ENV="$BATS_TEST_TMPDIR/gap.env" GAP_PID="$BATS_TEST_TMPDIR/gap.pid" \
+    run "$TREE/install.sh" --only rtk 3>&-
+  [ -s "$BATS_TEST_TMPDIR/gap.pid" ] || { echo "the signal was never sent: no line pid=\$!"; return 1; }
+  gone "$(cat "$BATS_TEST_TMPDIR/gap.pid")" || { echo "the version command outlived the installer"; return 1; }
+  [ "$status" -eq 143 ]
+  [ "${lines[${#lines[@]}-1]}" = "interrupted: the rtk step (SIGTERM), exit 143" ]
+}
+
+# no_fraction_sleep: a sleep on PATH that takes whole seconds only.
+no_fraction_sleep() {
+  put_bin "$BATS_TEST_TMPDIR/stubs/sleep" "case \$1 in *.*) echo 'sleep: whole seconds only' >&2; exit 1 ;; esac
+exec '$(command -v sleep)' \"\$@\""
+}
+
+@test "downgrade: where sleep takes no fractions, a tool that needs a while is still read" {
+  dg rtk
+  no_fraction_sleep
+  put_bin "$DG_BIN" "sleep 2
+echo 'rtk $DG_OLD'"
+  dg_run
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "downgrade: where sleep takes no fractions, a hanging version command is still limited and killed" {
+  no_fraction_sleep
+  hang_case 'exec sleep 30 3>&-'
+}
+
+@test "downgrade: with no working sleep at all, a hanging version command is killed at once" {
+  local real
+  real=$(command -v sleep)
+  put_bin "$BATS_TEST_TMPDIR/stubs/sleep" "exit 1"
+  hang_case "exec '$real' 30 3>&-"
+}
+
+# The closing line and the downgrade guard together.
+
+@test "closing line: a refused downgrade ends with failed and exit 1, in a dry run too" {
+  bats_require_minimum_version 1.5.0
+  dg rtk
+  dg_has "$(dg_line "$DG_NEW")"
+  local mode
+  for mode in '' --yes; do
+    # shellcheck disable=SC2086  # no argument for the dry run
+    run --separate-stderr "$TREE/install.sh" $mode --only rtk
+    [ "$status" -eq 1 ]
+    [[ ${stderr_lines[${#stderr_lines[@]}-2]} == "install.sh: the installed rtk is $DG_NEW"* ]]
+    [ "${stderr_lines[${#stderr_lines[@]}-1]}" = "failed: the rtk step, exit 1" ]
+  done
+}
+
+@test "closing line: a TERM while a version is asked still says interrupted, exit 143" {
+  dg rtk
+  put_bin "$DG_BIN" "echo \$\$ > '$BATS_TEST_TMPDIR/cmd.pid'
+exec sleep 20 3>&-"
+  "$TREE/install.sh" --only rtk >"$BATS_TEST_TMPDIR/out" 2>&1 3>&- &
+  local installer=$! n=0 rc=0
+  while [[ ! -s $BATS_TEST_TMPDIR/cmd.pid ]] && ((n < 100)); do
+    sleep 0.1
+    n=$((n + 1))
+  done
+  [ -s "$BATS_TEST_TMPDIR/cmd.pid" ]
+  kill -TERM "$installer"
+  wait "$installer" || rc=$?
+  [ "$rc" -eq 143 ]
+  [ "$(tail -n 1 "$BATS_TEST_TMPDIR/out")" = "interrupted: the rtk step (SIGTERM), exit 143" ]
 }

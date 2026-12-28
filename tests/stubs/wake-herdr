@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Stub herdr for tests/crewkit-wake.bats. Every call is appended to $PSTUB/herdr.log.
+#
+#   agent list            {"id":"cli:agent:list","result":{"type":"agent_list","agents":<$PSTUB/agents.json>}}
+#                         ([] when the file is missing; herdr 0.9.5's shape, agent_session included
+#                         only on agents that have one)
+#   pane list             {"id":"cli:pane:list","result":{"type":"pane_list","panes":...}}: every agent
+#                         of agents.json (they are panes too), then the shell panes of
+#                         $PSTUB/panes.json (no "agent" key, as herdr prints an empty shell)
+#   agent prompt T TEXT   appends "T<TAB>TEXT" to $PSTUB/prompts.log and answers ok; when
+#                         $PSTUB/blocked.T exists, herdr's agent_blocked error on stderr, exit 1,
+#                         and nothing is sent
+#   agent start NAME --kind K --pane P [--timeout MS] [-- ARGS...]
+#                         appends "P<TAB>NAME<TAB>K<TAB>ARGS" to $PSTUB/starts.log. On success the
+#                         shell pane P (from panes.json) becomes a claude agent named NAME in
+#                         agents.json, idle, with agent_session set to the id after --resume (what
+#                         herdr's claude hook reports at SessionStart). P not a pane: herdr's
+#                         agent_pane_not_found; P an agent, or a shell running another program (a
+#                         "fg" key in panes.json, herdr's foreground-process check): agent_pane_busy,
+#                         exit 1, and nothing is typed (not logged in starts.log)
+#
+# Toggles: $PSTUB/list_fail makes agent list fail (exit 1); $PSTUB/start_fail makes agent start
+# fail with agent_not_ready (exit 1) after logging; $PSTUB/start_refuse holds an error code agent
+# start refuses with before typing anything (exit 1, not logged in starts.log); content starting
+# with { is printed as the whole error line.
+set -u
+printf '%s\n' "$*" >> "$PSTUB/herdr.log"
+if { true >&9; } 2> /dev/null; then echo fd9=open; else echo fd9=closed; fi >> "$PSTUB/fd9.log"
+agents_json() { if [ -s "$PSTUB/agents.json" ]; then cat "$PSTUB/agents.json"; else echo '[]'; fi; }
+panes_json() { if [ -s "$PSTUB/panes.json" ]; then cat "$PSTUB/panes.json"; else echo '[]'; fi; }
+case "${1:-} ${2:-}" in
+  "agent list")
+    [ ! -e "$PSTUB/list_fail" ] || { echo '{"error":{"code":"internal"}}' >&2; exit 1; }
+    printf '{"id":"cli:agent:list","result":{"type":"agent_list","agents":%s}}\n' "$(agents_json)" ;;
+  "pane list")
+    [ ! -e "$PSTUB/list_fail" ] || { echo '{"error":{"code":"internal"}}' >&2; exit 1; }
+    printf '{"id":"cli:pane:list","result":{"type":"pane_list","panes":%s}}\n' \
+      "$(jq -cn --argjson a "$(agents_json)" --argjson p "$(panes_json)" '$a + $p')" ;;
+  "agent prompt")
+    t=${3:-} text=${4:-}
+    if [ -e "$PSTUB/blocked.$t" ]; then
+      echo '{"error":{"code":"agent_blocked","message":"agent is blocked"}}' >&2
+      exit 1
+    fi
+    printf '%s\t%s\n' "$t" "$text" >> "$PSTUB/prompts.log"
+    # $PSTUB/break_on_prompt: the waker's state directory stops taking writes while it types.
+    if [ -e "$PSTUB/break_on_prompt" ]; then mkdir -p "$HOME/.local/state/crewkit/wake/$(cat "$PSTUB/break_on_prompt").json.tmp"; fi
+    echo '{"id":"cli:agent:prompt","result":{"type":"ok"}}' ;;
+  "agent start")
+    name=${3:-}
+    shift 3
+    kind='' pane=''
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --kind) kind=$2; shift ;;
+        --pane) pane=$2; shift ;;
+        --timeout) shift ;;
+        --) shift; break ;;
+        *) echo "stub herdr: agent start: unexpected $1" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    target=$(jq -cn --argjson a "$(agents_json)" --argjson p "$(panes_json)" --arg p0 "$pane" \
+      '[($a + $p)[] | select(.pane_id == $p0)] | first // empty')
+    [ -n "$target" ] || { echo '{"error":{"code":"agent_pane_not_found"}}' >&2; exit 1; }
+    if jq -e 'has("agent") or has("fg")' <<< "$target" > /dev/null; then
+      echo '{"error":{"code":"agent_pane_busy"}}' >&2
+      exit 1
+    fi
+    if [ -s "$PSTUB/start_refuse" ]; then
+      case $(head -c1 "$PSTUB/start_refuse") in
+        '{') cat "$PSTUB/start_refuse" >&2 ;;
+        *) printf '{"error":{"code":"%s"}}\n' "$(cat "$PSTUB/start_refuse")" >&2 ;;
+      esac
+      exit 1
+    fi
+    shell=$target
+    printf '%s\t%s\t%s\t%s\n' "$pane" "$name" "$kind" "$*" >> "$PSTUB/starts.log"
+    if [ -e "$PSTUB/start_fail" ]; then echo '{"error":{"code":"agent_not_ready"}}' >&2; exit 1; fi
+    sid=''
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --resume ] && [ $# -ge 2 ]; then sid=$2; fi
+      shift
+    done
+    jq -c --arg p "$pane" '[.[] | select(.pane_id != $p)]' <<< "$(panes_json)" > "$PSTUB/panes.json"
+    jq -c --argjson s "$shell" --arg n "$name" --arg k "$kind" --arg sid "$sid" \
+      '. + [$s + {agent: $k, name: $n, agent_status: "idle"}
+            + (if $sid == "" then {} else {agent_session: {source: "herdr:claude", agent: $k, kind: "id", value: $sid}} end)]' \
+      <<< "$(agents_json)" > "$PSTUB/agents.json.new" && mv "$PSTUB/agents.json.new" "$PSTUB/agents.json"
+    printf '{"id":"cli:agent:start","result":{"type":"agent_info","agent":{"pane_id":"%s","name":"%s"}}}\n' "$pane" "$name" ;;
+  *) echo "stub herdr: unexpected call: $*" >&2; exit 2 ;;
+esac

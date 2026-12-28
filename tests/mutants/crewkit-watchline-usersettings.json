@@ -8,8 +8,8 @@
   "mutants": [
     {
       "name": "watch.trusted_authors not user-only (a project could make a stranger's text pass the watcher check)",
-      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.*'",
-      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock owner_api.*'"
+      "old": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock watch.trusted_authors owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'",
+      "new": "CREW_USER_ONLY='nodes.* registry.* limits.* push_gate.* heavy_lock owner_api.* crewline.* staterow.* wake.* checkin.* net.* fileroute.* hands.* tokens.*'"
     }
   ]
 }

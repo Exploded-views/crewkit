@@ -1,0 +1,171 @@
+{
+  "target": "tools/mutant-budget.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_mutant_budget"
+  ],
+  "mutants": [
+    {
+      "name": "the comparison is strict, so a slice exactly at the limit is over",
+      "old": "            if worst * headroom <= limit:\n                tally[\"OK\"] += 1",
+      "new": "            if worst * headroom < limit:\n                tally[\"OK\"] += 1"
+    },
+    {
+      "name": "the largest slice rounds down",
+      "old": "return baseline + math.ceil(count / n) * per",
+      "new": "return baseline + (count // n) * per"
+    },
+    {
+      "name": "ci_headroom is ignored",
+      "old": "        if not good_number(headroom):",
+      "new": "        headroom = 1.0\n        if not good_number(headroom):"
+    },
+    {
+      "name": "the bound takes the smallest figures, not the largest",
+      "old": "bound = (max(e[\"baseline_s\"] for e in entries.values()), max(e[\"per_mutant_s\"] for e in entries.values()))",
+      "new": "bound = (min(e[\"baseline_s\"] for e in entries.values()), min(e[\"per_mutant_s\"] for e in entries.values()))"
+    },
+    {
+      "name": "--strict ignores cleared by bound",
+      "old": "unmeasured = tally[\"cleared\"] + tally[\"needs\"]",
+      "new": "unmeasured = tally[\"needs\"]"
+    },
+    {
+      "name": "--strict is ignored",
+      "old": "(strict and unmeasured)",
+      "new": "(False and unmeasured)"
+    },
+    {
+      "name": "the machine check is dropped",
+      "old": "why = machine_problem(e[\"machine\"])",
+      "new": "why = None"
+    },
+    {
+      "name": "the suggested N must be under the limit, not at it",
+      "old": "if worst_secs(baseline, per, count, n) * headroom <= limit:",
+      "new": "if worst_secs(baseline, per, count, n) * headroom < limit:"
+    },
+    {
+      "name": "a bound exactly at the limit does not clear",
+      "old": "            if worst * headroom <= limit:\n                tally[\"cleared\"] += 1",
+      "new": "            if worst * headroom < limit:\n                tally[\"cleared\"] += 1"
+    },
+    {
+      "name": "hyphen words with a digit group pass",
+      "old": "-(?:[a-z]+|[0-9]+|[a-z]{2,}[0-9]+)$\")",
+      "new": "-[a-z]+$\")"
+    },
+    {
+      "name": "the machine is not lowercased",
+      "old": "unicodedata.normalize(\"NFKC\", v).lower())",
+      "new": "unicodedata.normalize(\"NFKC\", v))"
+    },
+    {
+      "name": "two slice counts for one spec are accepted",
+      "old": "            if ns.setdefault(name, n) != n:\n                raise ValueError(f\"{name} is listed with different slice counts\")",
+      "new": "            ns.setdefault(name, n)"
+    },
+    {
+      "name": "an unreadable matrix spec is not named as unreadable",
+      "old": "                errors.append(f\"{name}: not a readable mutation spec ({e})\")",
+      "new": "                pass"
+    },
+    {
+      "name": "the search for N stops one short of M",
+      "old": "for n in range(1, max(count, 1) + 1):",
+      "new": "for n in range(1, max(count, 1)):"
+    },
+    {
+      "name": "a date without dashes is accepted",
+      "old": "ok = isinstance(d, str) and DATE.match(d) and datetime.date.fromisoformat(d)",
+      "new": "ok = isinstance(d, str) and datetime.date.fromisoformat(d)"
+    },
+    {
+      "name": "a MAC address is accepted",
+      "old": "    if MAC.search(low):",
+      "new": "    if False:"
+    },
+    {
+      "name": "a possessive computer name is accepted",
+      "old": "    if POSSESSIVE.search(low):",
+      "new": "    if False:"
+    },
+    {
+      "name": "Unicode dashes are not mapped to a hyphen",
+      "old": "c == \"\\u2212\" or unicodedata.category(c) == \"Pd\"",
+      "new": "c == \"\\u2212\" or False"
+    },
+    {
+      "name": "underscores are not mapped to a hyphen",
+      "old": "\"-\" if c == \"_\" or c == \"\\u2212\"",
+      "new": "\"-\" if False or c == \"\\u2212\""
+    },
+    {
+      "name": "runner prefixes are not let through",
+      "old": "        prefix = next((p for p in HARDWARE_PREFIXES if word.startswith(p)), \"\")",
+      "new": "        prefix = \"\""
+    },
+    {
+      "name": "a runner prefix lets the whole word through",
+      "old": "        rest = word[len(prefix):]",
+      "new": "        rest = \"\" if prefix else word"
+    },
+    {
+      "name": "NFKC is not applied",
+      "old": "unicodedata.normalize(\"NFKC\", v).lower()",
+      "new": "v.lower()"
+    },
+    {
+      "name": "a left single quote is not an apostrophe",
+      "old": ".replace(\"\\u2018\", \"'\")",
+      "new": ".replace(\"\\u2018\", \"?\")"
+    },
+    {
+      "name": "a backtick is not an apostrophe",
+      "old": ".replace(\"`\", \"'\")",
+      "new": ".replace(\"`\", \"?\")"
+    },
+    {
+      "name": "a possessive needs a word after it",
+      "old": "POSSESSIVE = re.compile(r\"[a-z0-9]'s(?![a-z0-9])\")",
+      "new": "POSSESSIVE = re.compile(r\"[a-z0-9]'s\\s+[a-z0-9]\")"
+    },
+    {
+      "name": "the MAC lookbehind is dropped",
+      "old": "MAC = re.compile(r\"(?<![0-9a-f])[0-9a-f]{2}",
+      "new": "MAC = re.compile(r\"[0-9a-f]{2}"
+    },
+    {
+      "name": "the MAC lookahead is dropped",
+      "old": "{4}[0-9a-f]{2}(?![0-9a-f])\")",
+      "new": "{4}[0-9a-f]{2}\")"
+    },
+    {
+      "name": "perf-budgets as a list is not checked",
+      "old": "        if not isinstance(perf, dict):\n            raise ValueError(\"perf-budgets.json must be an object\")",
+      "new": "        pass"
+    },
+    {
+      "name": "a slice token with K outside 1..N is kept",
+      "old": "            if item.group(2) and not 1 <= int(item.group(2)) <= n:",
+      "new": "            if False:"
+    },
+    {
+      "name": "the old last-part alternative is restored (word-word-digits passes)",
+      "old": "|[a-z]{2,}[0-9]+)$\")",
+      "new": ")$\")"
+    },
+    {
+      "name": "the MAC separator is narrowed to a colon",
+      "old": "{2}([:-])(?:[0-9a-f]{2}\\1){4}",
+      "new": "{2}(:)(?:[0-9a-f]{2}\\1){4}"
+    },
+    {
+      "name": "the strict count line is plural for one spec",
+      "old": "\" has\" if unmeasured == 1 else \"s have\"",
+      "new": "\"s have\""
+    }
+  ]
+}
