@@ -700,7 +700,7 @@ status`, `gh run list|view|watch`, `gh api` GET, `gh issue view|list`, `gh repo 
 It is a guard against habit, not a sandbox. Out of its scope: a repo in a variable (`-R $REPO`,
 except a `GH_REPO` that isn't a literal, which refuses), a script that runs `gh`, `gh` under
 another name, a target supplied on stdin, and the obfuscation listed in the threat model.
-`post-public.sh`, the push gate and token scope are what enforce.
+Token scope is what enforces.
 
 Install it (owner step) the same way as the hook above:
 

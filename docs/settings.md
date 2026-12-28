@@ -229,8 +229,8 @@ repo is pushed to and with which key. None of them gates a merge.
 | `registry.ssh_key` | none | crewkit | An ssh identity file for registry pulls and pushes; the holder sets it to its deploy key. |
 | `registry.report_timeout_seconds` | `10` | crewkit | ssh ConnectTimeout for one report pull. |
 | `registry.sync_min_seconds` | `300` | crewkit | A report change that is only its timestamp is committed at most this often. |
-| `registry.spend_cap_usd` | `5` | crewkit | The holder's monthly spend cap in dollars (a plain decimal, at most 99999.99). The holder's estimated spend is its monthly machine price times the fraction of the month it has run (time without ticks is not counted; a lost state file counts as a whole month so far); at 80% it alerts once a month, at 100% it stops. A machine price over the cap, or of zero, is refused at start, which is the main protection: see `docs/holder-spend.md`. A value that is not a price is an error, never "no cap". |
-| `registry.alert_command` | none | crewkit | A command the holder runs once a month when its spend reaches 80% of the cap (for example the owner's page command). It runs through `bash -c`; a failure is retried at the next check. |
+| `registry.spend_cap_usd` | `5` | crewkit | The holder's monthly spend cap in dollars (a plain decimal, at most 99999.99). Nothing enforces it yet: no program reads it, so the holder neither alerts nor stops because of it, and refuses no price. For how it is meant to work, see `docs/holder-spend.md`. |
+| `registry.alert_command` | none | crewkit | A command for the spend cap's alert (for example the owner's page command). Nothing runs it yet: see `docs/holder-spend.md`. |
 
 ### Host limits
 
