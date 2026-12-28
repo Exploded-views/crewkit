@@ -5,9 +5,20 @@
     "-m",
     "unittest",
     "tests.test_heavy_lock",
-    "tests.test_mutate.Mutate.test_the_check_workflows_runner_gives_each_suite_run_a_new_empty_cache_folder"
+    "tests.test_mutate.Mutate.test_the_check_workflows_runner_gives_each_suite_run_a_new_empty_cache_folder",
+    "tests.test_mutate.Mutate.test_the_check_workflows_runner_gives_each_suite_run_its_own_temp_folder_and_removes_it"
   ],
   "mutants": [
+    {
+      "name": "mutate-check-workflows.py hands its own TMPDIR to the suite (killed by the own temp folder test)",
+      "old": "PYTHONPYCACHEPREFIX=cache, TMPDIR=own)",
+      "new": "PYTHONPYCACHEPREFIX=cache)"
+    },
+    {
+      "name": "mutate-check-workflows.py leaves a run's temp folder (killed by the own temp folder test)",
+      "old": "        if not mutate.remove_tree(own):\n",
+      "new": "        if False:\n"
+    },
     {
       "name": "mutate-check-workflows.py runs without the lock",
       "old": "    if not heavy_lock.proof():",

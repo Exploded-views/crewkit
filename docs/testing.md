@@ -517,6 +517,12 @@ environment and imports the target through a link in another directory; and a su
 Python module and imports it again within the same second at the same size (give it a new mtime or
 another name). A program that outlives its run may make its directory again; no later run uses it.
 
+Both also give each suite run a new, empty `TMPDIR` of its own and remove it right after that run. A
+folder that cannot be removed is named (by `tools/mutate.py` on the last line of the spec, by
+`tools/mutate-check-workflows.py` right after the run). A suite that writes
+to `/tmp` by name or resets its environment is outside of this, and so is what a program that left
+the suite's process group writes after the removal.
+
 In CI each spec runs as its own job (the `mutants` matrix in `.github/workflows/ci.yml`), so a
 slow suite can't time out the others. The job has 90 minutes (`timeout-minutes`), and mutate.py runs
 its mutants one at a time, so a spec that would take over an hour is sliced: a matrix entry
