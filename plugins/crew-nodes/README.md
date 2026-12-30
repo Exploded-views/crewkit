@@ -173,7 +173,7 @@ only from `~/.claude/crewkit.md`. Defaults and meanings are in
 | A bridge skill: running the session on a node that receives other nodes' messages | Planned. |
 | A lead skill: a node's lead session working with its bridge | Planned. |
 | A PreToolUse guard that refuses `herdr pane run`, `send-text` and `send-keys` aimed at a `lead_pane` from settings (a guard against mistakes, not a security boundary) | Planned. |
-| An outbox helper | Planned. |
+| An outbox helper | `crewkit outbox add`, in the `crewkit` command ([docs/crewkit.md](../../docs/crewkit.md)). |
 | Bridge and remote-lead templates | Planned. |
 | A bootstrap-a-spoke checklist (setting up a new node) | Planned. |
 

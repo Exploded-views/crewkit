@@ -766,6 +766,13 @@ class Export(unittest.TestCase):
             with self.subTest(text=text):
                 self.refused({"lib/x.sh": f"# {text}\n"}, "lib/x.sh:1")
 
+    def test_crewkit_app_is_public_and_its_readme_link_passes(self):
+        # Exploded-views/crewkit-app is public; the README links to it.
+        gh = "https://github.com/Exploded-views/"
+        ok = [f"[crewkit-app]({gh}crewkit-app)", f"{gh}crewkit-app/blob/main/docs/deploy.md", "Exploded-views/crewkit-app"]
+        r, _ = export(repo({"README.md": "\n".join(ok) + "\n"}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_a_ref_in_a_file_name_or_a_symlink_target_is_refused(self):
         self.refused({"a.md": "kept\n", f"{self.DEV}-notes.md": "x\n"}, f"{self.DEV}-notes.md")
         self.refused({"a.md": "kept\n", f"{self.PRIV}#12.md": "x\n"}, f"{self.PRIV}#12.md")
