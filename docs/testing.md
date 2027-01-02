@@ -15,6 +15,7 @@ python3 tools/lint-skills.py                          # skills, manifests, hooks
 python3 tools/check-workflows.py                      # GitHub-hosted runners, no pull_request_target, SHA pins
 python3 tools/status-brief.py CONFIG.json [NOW]       # render the redacted status page (tests/status-brief.bats; fails closed, exit 2)
 python3 -I tools/token-prefix-scan.py DIR             # provider token prefixes in a tree (the export checklist runs it; exempt list: .github/secret_scanning.yml)
+python3 -I tools/lint-internal-text.py                # text that must not reach the public repo (see Internal text)
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate-check-workflows.py   # the workflow lint's mutants
 flock ~/.local/state/crew/heavy.lock python3 tools/mutate.py tests/mutants/*.json   # mutation checks (heavy: under the lock)
 heavyq.sh 3600 python3 tools/mutate.py --slice 1/4 tests/mutants/export.json   # one interleaved slice of a spec (your own wrapper that runs one heavy job at a time (called heavyq.sh here))
@@ -98,7 +99,8 @@ Left out, so a pass does not cover them: the mutation specs and `install.sh`'s m
 runs), coverage and its floors (Docker), the performance budgets (a busy machine fails them), the
 looped lock race, the bash 3.2 and macOS jobs, the container gate, `tools/holder-image-test.sh`
 (Docker), the private denylist (the push gate reads it, at the push), the scan of every commit (the push
-gate scans what is pushed, not the whole history), the `shell` job's `install.sh`
+gate scans what is pushed, not the whole history), a pull request's texts and the pushed commit
+messages (they exist only in the event), the `shell` job's `install.sh`
 dry run and bad usage steps, and the CI scope and `ci-ok` jobs.
 
 ## Writing bats assertions
@@ -838,6 +840,107 @@ Four mutant specs (`tests/mutants/crewkit-acceptance-*.json`) hold it to the cod
 
 Skills are tested with the behaviour evals in [evals/](../evals/README.md). The RED step for a
 skill is the eval run without the plugin: the baseline should miss what the skill teaches.
+
+## Internal text
+
+`tools/lint-internal-text.py` refuses text that `tools/scrub.sh` passes because it doesn't know the
+kind: our message ids, private paths, and the names of our crews, sessions and hosts. The `lint` job runs it
+without the names, and the commit hook (`tools/check-staged.sh`) runs it on the staged copy.
+
+```bash
+python3 -I tools/lint-internal-text.py [--root DIR] [--require-names]   # every tracked file, path and text
+python3 -I tools/lint-internal-text.py --text FILE... [--require-names] # a PR body, a commit message
+```
+
+`--pr-texts`, with `--text`, is what the pull request step adds (see below). An empty `--root` and a
+tree with no tracked file are refused.
+
+| Rule | What it matches |
+|---|---|
+| `message-id` | 2 to 4 lower-case letters, a hyphen, 3 to 5 digits, as a whole word (in a tracked file's path each part is read on its own); a few ordinary words (`iso`, `rfc`, `utf`, `fix`, `http`, `sha` and others) are left out |
+| `followup-id` | `fu` and at least two more parts, joined by hyphens |
+| `home-path` | a path into a person's home folder (the Linux, macOS and Windows forms, and the Linux and macOS forms with hyphens for slashes, as in session folder names; the placeholders `user`, `you`, `me`, `runner`, `ubuntu`, `root` and `linuxbrew`, and the made-up users `crewkit`, `crew`, `t` and `u` of the images and tests, aside), the code and projects folders under `~`, and the crew state and worktree folders |
+| `private-address` | an IPv4 address in 10/8, 172.16/12, 192.168/16 or 100.64/10 |
+| `session-link` | a `claude.ai` link to a code session, chat, share or artifact, and a session trailer line |
+| `internal-name` | a name from the local list |
+| `internal-id` | a numbered id of an `id:` line of the local list |
+
+**The list** is read from `$CREWKIT_INTERNAL_NAMES`, default `~/.config/crewkit/internal-names.txt`,
+and is never in the tree. One entry a line: a name (letters, digits, `.`, `_`, `-`) or `id:<prefix>`
+(2 to 4 lower-case letters: that prefix, a hyphen and any number of digits); `#` and blank lines are
+skipped, and any other line refuses the whole list. A name is a whole word in any case, also split by
+markup or percent-encoded. The file must be a regular file of yours with mode 600 or stricter, as the
+private-repos list must. Without a list the other rules still run and the output says the names were
+not checked; `--require-names` refuses instead, as does a list with no entry, or a variable that
+names a missing file.
+
+**Test data** is listed in `.internal-text-allow` at the root (tracked), one line per file and rule,
+with two spaces between the columns:
+
+```text
+<path>  <rule>  <count>  <reason>
+```
+
+The count is exact: one more hit fails, and so does one fewer, so lower it when a sample goes. The
+allow file is checked too, and nothing is allowed under `--text`.
+
+**Names and ids** are two rules over the one list. `internal-id` can be allowed, because a product may
+use a numbered prefix in public on purpose, and the tree must still pass a run that requires names.
+`internal-name` can't: a name never goes out, and an allow line for it refuses the whole file. Where
+a text is both, it counts as a name, so an allowance for ids never covers a name. No hit in a file's
+path can be allowed, under any rule: only hits in the text are, and a file whose path holds one has
+to be renamed. An id that `message-id` matches too counts under both rules, and each needs its own
+line.
+
+A run without the list checks neither names nor ids, and leaves an `internal-id` line alone, neither
+used nor stale. With a list that has no `id:` line for it, such a line is stale and fails.
+
+The output is `internal-text: path: rule: N hits (M allowed)`, then one sentence for each rule that
+was hit, saying which form it looks for, and how an allowance is written. It never holds the matched
+text or a name; a path that holds a hit prints as `<path hidden> #N`, its place in the sorted file
+list (a `--text` path is read part by part for this, as a tracked path is). A path is printed with
+control characters, a leading `::` and `##[` escaped, so a file name can't write a command into a CI
+log. Exit 0 clean, 1 hits, a refused list or allowance, or a file that can't be read, 2 usage.
+
+**What it can't find:** an incident retold, a private fact in plain words, and a name that isn't on
+the list. The check does not find everything, and review
+still has to look.
+
+**Pull request texts and commit messages.** A clean tree can still be published beside a title, a
+body or a commit message that holds an id or a session link, so the `lint` job also runs
+`tools/lint-pr-text.py`. On a pull request it checks the title, the body, the branch name and the
+message of every commit from the merge base to the head; on a push to main, the messages of the
+pushed commits, or of every commit reachable from the new tip when the push has no `before` (the
+first push of a repository). It reads the event file with a JSON parser and the commits from git,
+as raw commit objects (the job checks out the whole history), so no text reaches a shell line. The
+output names a text as `title`, `body`, `branch` or `commit <id>`, with the rule and the count, and
+says how many messages it read. It fails on anything it can't read: a shallow clone, a missing
+commit or merge base, an event that isn't JSON. The branch name is read part by part too, so its
+counts can be higher than the places.
+
+A `message-id` hit is only a notice here, since ordinary words match it (the tree check stays strict,
+because a file can have an allowance). The other rules fail the step.
+
+**When the step fails,** the log names the text and the rule, says which form the rule looks for,
+and what to do:
+
+- the title or the body: edit it on the pull request, then push a commit, or close and reopen the
+  pull request, so that it is checked again;
+- the branch name: push the work under another branch name and open a new pull request;
+- a commit message: reword it and force-push the branch. A message already on main stays, so tell a
+  maintainer;
+- a text that could not be read: run the job again, and tell a maintainer if it fails again.
+
+This step finds a text that is already public: the title, the body and the pushed commits can be read
+before CI starts. To keep a text from going out, check it first:
+`python3 -I tools/lint-internal-text.py --text FILE`.
+
+After an edit, push a commit or close and reopen the pull request, so that the new text is checked. A
+push to main has its commit messages checked too.
+
+The mutation checks are `tests/mutants/lint-internal-text.json` and
+`tests/mutants/lint-internal-text-trust.json` (the trust rule in `tools/export.py`), and for the pull
+request step `tests/mutants/lint-pr-text.json` and `tests/mutants/lint-pr-text-ci.json` (ci.yml).
 
 ## RED records
 

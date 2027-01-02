@@ -332,6 +332,51 @@ class CiOkScope(unittest.TestCase):
             self.assertEqual(out.returncode, 1, name)
 
 
+class TextCheckStep(unittest.TestCase):
+    """The lint job reads the pull request texts and commit messages (tools/lint-pr-text.py) and
+    checks the tree (tools/lint-internal-text.py)."""
+
+    def test_the_tree_step_runs_in_the_lint_job(self):
+        self.assertIn("        run: python3 -I tools/lint-internal-text.py", self.lint)
+
+    def test_the_tree_step_has_no_condition_of_its_own(self):
+        at = self.lint.index("        run: python3 -I tools/lint-internal-text.py")
+        self.assertTrue(self.lint[at - 1].startswith("      - name: "), self.lint[at - 1])
+        self.assertFalse(self.lint[at + 1].startswith("        "), self.lint[at + 1])
+
+    def setUp(self):
+        self.text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+        lines = self.text.split("\n")
+        first = lines.index("  lint:")
+        end = next(i for i in range(first + 1, len(lines)) if lines[i][:2] == "  " and lines[i][2:3].strip())
+        self.lint = lines[first:end]
+
+    def test_the_step_runs_in_the_lint_job(self):
+        self.assertIn("        run: python3 -I tools/lint-pr-text.py", self.lint)
+
+    def test_the_step_has_no_condition_of_its_own(self):
+        at = self.lint.index("        run: python3 -I tools/lint-pr-text.py")
+        self.assertTrue(self.lint[at - 1].startswith("      - name: "), self.lint[at - 1])
+        self.assertFalse(self.lint[at + 1].startswith("        "), self.lint[at + 1])
+        self.assertEqual([l for l in self.lint if l.lstrip().startswith(("if:", "continue-on-error:"))], [])
+
+    def test_the_job_fetches_the_whole_history_without_keeping_credentials(self):
+        self.assertIn("          fetch-depth: 0", self.lint)
+        self.assertIn("          persist-credentials: false", self.lint)
+
+    def test_no_pull_request_text_is_written_into_the_workflow(self):
+        text = self.text
+        for field in ("draft", "base.sha", "head.sha"):   # a flag and two commit ids: nobody writes them
+            text = text.replace("${{ github.event.pull_request." + field + " }}", "")
+        for word in ("github.event.pull_request", "github.event.head_commit", "github.event.commits",
+                     "github.head_ref", "  pull_request_target:", "secrets."):
+            self.assertNotIn(word, text)
+
+    def test_the_token_stays_read_only(self):
+        self.assertIn("\npermissions:\n  contents: read\n\n", self.text)
+        self.assertEqual(self.text.count("permissions:"), 1)
+
+
 def load_lint():
     spec = importlib.util.spec_from_file_location("lint_skills", ROOT / "tools" / "lint-skills.py")
     mod = importlib.util.module_from_spec(spec)

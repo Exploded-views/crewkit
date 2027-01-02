@@ -1,0 +1,29 @@
+docs/tdd/push-gate-review-low-red.txt  home-path  1  made-up clone paths in a throwaway home
+docs/tdd/push-gate-review-med-red.txt  home-path  1  a test's own temporary home folder
+docs/tdd/skills-baseline.md  message-id  1  a tool's name with an exit code, not an id
+libexec/ck/fileroute.sh  message-id  1  made-up item ids of the fileroute tests
+tests/crewkit-crewline.bats  message-id  2  made-up ids that the parser must accept or refuse
+tests/crewkit-doctor.bats  home-path  1  made-up clone paths in a throwaway home
+tests/crewkit-fileroute.bats  message-id  18  made-up item ids of the fileroute tests
+tests/crewkit-holder.bats  private-address  1  a stub's made-up tailnet address
+tests/crewkit-node-report.bats  home-path  1  made-up home path in a fixture
+tests/crewkit-owner-send.bats  message-id  1  made-up ids that the parser must accept or refuse
+tests/crewkit-wake-socket.bats  message-id  1  made-up message id
+tests/crewkit-wake.bats  home-path  1  made-up home path in a fixture
+tests/crewkit-node-stack.bats  home-path  1  a made-up path with a space that must be refused
+tests/test_lint_node_stack.py  home-path  1  a made-up path with a space that must be refused
+tests/fixtures/lint-slips/slips.md  followup-id  1  made-up follow-up name in the sample log
+tests/push-gate.bats  home-path  15  made-up clone paths in a throwaway home
+tools/board/ob/test_ob.py  message-id  3  made-up outbox line ids
+docs/json.md  internal-id  1  the pointer form's example in the docs
+docs/tdd/crewkit-pointer-red.txt  internal-id  3  pointer ids in a test record
+libexec/crewkit-outbox  internal-id  1  the pointer form in an error text
+libexec/crewkit-owner-send  internal-id  1  the pointer form in an error text
+tests/crewkit-crewline.bats  internal-id  20  made-up pointer ids in tests
+tests/crewkit-owner-send.bats  internal-id  27  made-up pointer ids in tests
+tests/crewkit-pointer.bats  internal-id  61  made-up pointer ids in tests
+tests/crewkit-status.bats  internal-id  1  made-up pointer id in a test
+tests/fixtures/json/crewkit.status.v1.json  internal-id  1  made-up pointer id in the sample
+tests/mutants/crewkit-outbox.json  internal-id  1  the pointer form in a mutant
+tools/board/ob/README.md  internal-id  1  example id of the tool's sample config
+tools/board/ob/test_ob.py  internal-id  8  made-up outbox line ids

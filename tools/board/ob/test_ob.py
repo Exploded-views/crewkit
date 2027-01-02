@@ -67,7 +67,7 @@ class UtcStamp(unittest.TestCase):
                 ob.line(1, "info", "mc", "board", "none", t, NOW)
 
     def test_ordinary_leading_words_and_numbers_are_accepted(self):
-        for t in ("#12 merged", "3 PRs linked", "v0.9.5 released", "qa-3057 cleared", "10-15 rows moved", "45-60 min wait", "9 PRs", "12 rows",
+        for t in ("#12 merged", "3 PRs linked", "v0.9.5 released", "qa-12 cleared", "10-15 rows moved", "45-60 min wait", "9 PRs", "12 rows",
                   "Marked 3 rows stale", "Decided 2 items", "Separate 2 issues", "Mar 3rd PR", "3/5 PRs merged", "12/41 killed", "1/2 done"):
             self.assertIn("] " + t, ob.line(1, "info", "mc", "board", "none", t, NOW), t)
 

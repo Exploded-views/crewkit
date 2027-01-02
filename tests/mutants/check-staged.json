@@ -17,6 +17,11 @@
       "new": ""
     },
     {
+      "name": "the internal-text check left out",
+      "old": "(cd \"$tmp\" && GIT_DIR=\"$gd\" GIT_WORK_TREE=\"$tmp\" python3 -I \"$tmp/tools/lint-internal-text.py\")\n",
+      "new": ""
+    },
+    {
       "name": "markdownlint left out",
       "old": "\"$root/tools/lint-markdown.sh\"\n",
       "new": ""

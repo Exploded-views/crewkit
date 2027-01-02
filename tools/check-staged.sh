@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Run the scrub, the skills lint and markdownlint on the content being committed, not the working tree.
+# Run the scrub, the skills lint, the internal-text check and markdownlint on the content being
+# committed, not the working tree.
 # Called by the pre-commit and pre-merge-commit hooks that tools/install-hooks.sh writes, and by
 # .pre-commit-config.yaml.
 #
-# The staged copies of the scrub and the lint are what run, so an unstaged edit to them changes
+# The staged copies of the scrub, the lint and the check are what run, so an unstaged edit to them changes
 # nothing. The scrub runs through bash, so its staged file mode does not matter.
 # Every run copies the whole index into the temp dir, so its cost grows with the tree.
 set -euo pipefail
@@ -18,6 +19,7 @@ git -c core.symlinks=false checkout-index -a --prefix="$tmp/"
 gd=$(git rev-parse --absolute-git-dir)
 (cd "$tmp" && GIT_DIR="$gd" GIT_WORK_TREE="$tmp" bash "$tmp/tools/scrub.sh")
 (cd "$tmp" && GIT_DIR="$gd" GIT_WORK_TREE="$tmp" python3 "$tmp/tools/lint-skills.py")
+(cd "$tmp" && GIT_DIR="$gd" GIT_WORK_TREE="$tmp" python3 -I "$tmp/tools/lint-internal-text.py")
 # markdownlint runs from the working tree: lint-markdown.sh reads the index itself
 # (git diff --cached, cat-file :path).
 "$root/tools/lint-markdown.sh"

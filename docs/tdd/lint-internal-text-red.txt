@@ -1,0 +1,37 @@
+Commit 1 (tests only) of tools/lint-internal-text.py, before the tool existed.
+`python3 -m unittest tests.test_lint_internal_text`: Ran 58 tests, FAILED (failures=124, errors=3).
+The failures are counted per subtest.
+
+Why they failed:
+- every test that runs the tool: there is no tools/lint-internal-text.py, so Python exits 2 with
+  "can't open file" where 0 or 1 is wanted.
+- the three errors (the owner check, the shared trust function, the default root) load the tool as
+  a module, and there is no file to load.
+
+One test passed, and proves nothing until the tool exists: test_usage_errors_exit_2, since Python's
+own exit for a missing script is 2.
+
+Second round (tests only), ids in a tracked path: `python3 -m unittest tests.test_lint_internal_text`,
+Ran 61 tests, FAILED (failures=3): a file or folder named after a message id inside another folder
+passes, and two ids in one path are not counted.
+The followup-id samples and the near misses pass already.
+
+Third round (tests only), ids from the names list apart from names, and `--text` paths read part by
+part: `python3 -m unittest tests.test_lint_internal_text`, Ran 73 tests, FAILED (failures=19, counted per
+subtest). There is no `internal-id` rule yet: an `id:` hit counts as `internal-name`, which can't be
+allowed, and a given path is read whole.
+
+Fourth round (tests only), pull request texts and commit messages: `python3 -m unittest
+tests.test_lint_pr_text`, Ran 13 tests, FAILED (failures=36, counted per subtest): there is no
+tools/lint-pr-text.py. `python3 -m unittest tests.test_ci_ok`, Ran 37 tests: the lint job has no such step
+and no full history (the tests for what the workflow must not hold pass already).
+
+Fifth round (tests only), the fixes of the first review: `python3 -m unittest
+tests.test_lint_internal_text`, Ran 96 tests, FAILED (failures=54, counted per subtest): no sentence says
+which form was seen, a path hit can be allowed, a workflow command in a file name reaches the log, the home
+path forms and the ordinary words are missing, an empty root and an empty tree pass. The tests for a
+submodule and a failing `ls-files` pass at once: they pin what the tool already did and back mutants.
+`python3 -m unittest tests.test_lint_pr_text`, Ran 20 tests, FAILED (failures=31, counted per subtest): a
+message id fails the step, a push with a zero `before` is refused, a commit is named by a short id and read
+only up to a NUL, and no line says what to do. `python3 -m unittest tests.test_ci_ok`, Ran 62 tests, OK: the
+new presence tests for the tree step pass, since the step is there; the mutants are what they back.

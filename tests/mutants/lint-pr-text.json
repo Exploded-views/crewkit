@@ -1,0 +1,37 @@
+{
+  "target": "tools/lint-pr-text.py",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_lint_pr_text"
+  ],
+  "mutants": [
+    {"name": "the title is not read", "old": "found[\"title\"] = string(event, \"pull_request.title\")", "new": "string(event, \"pull_request.title\")"},
+    {"name": "the body is not read", "old": "found[\"body\"] = body or \"\"", "new": "found[\"body\"] = \"\""},
+    {"name": "a body that is not a string passes", "old": "if body is not None and not isinstance(body, str):", "new": "if False:"},
+    {"name": "the branch name is read whole only", "old": "\"\\n\".join([branch] + branch.split(\"/\")[1:])", "new": "branch"},
+    {"name": "only the head's message is read", "old": "for c in ids}", "new": "for c in ids[:1]}"},
+    {"name": "the range starts at the first commit, not the merge base", "old": "start = git(root, \"merge-base\", base, end).decode(\"ascii\").strip()", "new": "git(root, \"merge-base\", base, end)\n        start = git(root, \"rev-list\", \"--max-parents=0\", end).decode(\"ascii\").strip()"},
+    {"name": "an empty range passes", "old": "if not ids:", "new": "if False:"},
+    {"name": "a failed git command passes", "old": "if r.returncode != 0:\n        raise Failed(f\"git", "new": "if False:\n        raise Failed(f\"git"},
+    {"name": "a shallow clone passes", "old": "!= b\"false\":", "new": "== b\"\":"},
+    {"name": "any string is a commit id", "old": "if not COMMIT_ID.fullmatch(value) or not value.strip(\"0\"):", "new": "if not value.strip(\"0\"):"},
+    {"name": "the zero id is a commit id", "old": " or not value.strip(\"0\"):", "new": ":"},
+    {"name": "a field that is not a string passes", "old": "if not isinstance(value, str):\n        raise Failed", "new": "if False:\n        raise Failed"},
+    {"name": "another event is taken for a push", "old": "if name not in (\"pull_request\", \"push\"):", "new": "if False:"},
+    {"name": "an unreadable event passes as empty", "old": "raise Failed(\"the event file ($GITHUB_EVENT_PATH) can't be read as JSON\") from None", "new": "return {}"},
+    {"name": "the count of messages is not printed", "old": "print(f\"pr-text: commit messages read: {count}\", flush=True)", "new": "pass"},
+    {"name": "hits do not fail the step", "old": "return 0 if r.returncode == 0 else 1", "new": "return 0"},
+    {"name": "a failure exits 0", "old": "    print(f\"pr-text: what to do: {UNREAD_HOW}\", file=sys.stderr)\n    return 1", "new": "    print(f\"pr-text: what to do: {UNREAD_HOW}\", file=sys.stderr)\n    return 0"},
+    {"name": "an unread text comes with no advice", "old": "    print(f\"pr-text: what to do: {UNREAD_HOW}\", file=sys.stderr)\n", "new": ""},
+    {"name": "a message id fails the step", "old": "\"--pr-texts\", \"--text\"", "new": "\"--text\""},
+    {"name": "a zero before is refused", "old": "if not (COMMIT_ID.fullmatch(before) and not before.strip(\"0\")):", "new": "if True:"},
+    {"name": "any run of zeros is a zero before", "old": "(COMMIT_ID.fullmatch(before) and not before.strip(\"0\"))", "new": "(not before.strip(\"0\"))"},
+    {"name": "a zero before reads the last commit only", "old": "if start else end", "new": "if start else f\"{end}^!\""},
+    {"name": "a commit is named by a short id", "old": "f\"commit {c}\"", "new": "f\"commit {c[:12]}\""},
+    {"name": "a message is read up to a NUL only", "old": "git(root, \"cat-file\", \"commit\", c).partition(b\"\\n\\n\")[2]", "new": "git(root, \"log\", \"-1\", \"--format=%B\", c, \"--\")"},
+    {"name": "a NUL joins the words beside it", "old": "data.replace(b\"\\x00\", b\"\\n\")", "new": "data"},
+    {"name": "the texts are left on disk", "old": "with tempfile.TemporaryDirectory() as folder:", "new": "for folder in [tempfile.mkdtemp()]:"}
+  ]
+}

@@ -112,6 +112,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # tools/lint-pr-text.py reads every commit since the merge base.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
@@ -130,6 +132,10 @@ jobs:
         run: python3 tools/lint-slips.py tests/fixtures/lint-slips/slips.md --ratchet tests/fixtures/lint-slips/ratchet.json --today 2026-02-01
       - name: No direct os.kill or os.killpg, and no mocked Popen without a mocked kill
         run: python3 tools/lint-kill.py
+      - name: No internal text in the tree (names are checked only where the local list is)
+        run: python3 -I tools/lint-internal-text.py
+      - name: No internal text in the pull request's texts or the pushed commit messages
+        run: python3 -I tools/lint-pr-text.py
       - name: Mutation check on the workflow lint
         run: python3 tools/mutate-check-workflows.py
       # The required check's own mutants run here too, so they keep running while the repo is
@@ -168,7 +174,7 @@ jobs:
         # Every tests/mutants/*.json, listed here; tools/lint-skills.py fails on one missing.
         # The one exception is a spec tagged "local_gate_only" (too slow for this job's time limit)
         # and held in tests/mutants/local-gate.txt; the lint fails a tagged spec listed here.
-        # GitHub allows at most 256 entries in a matrix. This list has 254: count again when you add one.
+        # GitHub allows at most 256 entries in a matrix. This list has 250: count again when you add one.
         spec:
           - check-watcher-settings.json
           - checks.json
@@ -342,6 +348,12 @@ jobs:
           - signal-scope.json
           - safe-kill.json
           - lint-kill.json
+          - lint-internal-text.json@1of3
+          - lint-internal-text.json@2of3
+          - lint-internal-text.json@3of3
+          - lint-internal-text-trust.json
+          - lint-pr-text.json
+          - lint-pr-text-ci.json
           - mutant-budget.json
           - no-bypass-hook.json@1of3
           - no-bypass-hook.json@2of3
@@ -362,17 +374,10 @@ jobs:
           - push-gate-4.json
           - push-gate-5.json
           - push-gate-6.json
-          - push-gate-merge.json@1of7
-          - push-gate-merge.json@2of7
-          - push-gate-merge.json@3of7
-          - push-gate-merge.json@4of7
-          - push-gate-merge.json@5of7
-          - push-gate-merge.json@6of7
-          - push-gate-merge.json@7of7
+          - push-gate-merge.json@1of2
+          - push-gate-merge.json@2of2
           - push-gate-dispatch.json
-          - push-gate-gosum.json@1of3
-          - push-gate-gosum.json@2of3
-          - push-gate-gosum.json@3of3
+          - push-gate-gosum.json
           - push-gate-remote.json
           - push-gate-remote-config.json@1of2
           - push-gate-remote-config.json@2of2
@@ -393,11 +398,8 @@ jobs:
           - run-approved-packet.json@5of6
           - run-approved-packet.json@6of6
           - roles-lint.json
-          - rm-guard-hook.json@1of2
-          - rm-guard-hook.json@2of2
-          - dirty-guard-hook.json@1of3
-          - dirty-guard-hook.json@2of3
-          - dirty-guard-hook.json@3of3
+          - rm-guard-hook.json
+          - dirty-guard-hook.json
           - run-shard.json
           - scrub-allow.json
           - scrub-count.json

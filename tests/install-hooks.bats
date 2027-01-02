@@ -22,6 +22,7 @@ setup() {
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
   printf '#!/bin/sh\necho scrub-ran >> "%s/ran"\n' "$BATS_TEST_TMPDIR" > "$T/tools/scrub.sh"
   printf 'open("%s/ran", "a").write("lint-ran\\n")\n' "$BATS_TEST_TMPDIR" > "$T/tools/lint-skills.py"
+  printf 'open("%s/ran", "a").write("internal-ran\\n")\n' "$BATS_TEST_TMPDIR" > "$T/tools/lint-internal-text.py"
   chmod +x "$T/tools/scrub.sh"   # as in the real tree
   git -C "$T" init -q
   git -C "$T" add -A
@@ -41,6 +42,7 @@ commit_in() { # commit_in DIR: one commit there, so git runs the pre-commit hook
   commit_in "$T"
   grep -qx scrub-ran "$BATS_TEST_TMPDIR/ran"
   grep -qx lint-ran "$BATS_TEST_TMPDIR/ran"
+  grep -qx internal-ran "$BATS_TEST_TMPDIR/ran"
 }
 
 @test "from a linked worktree: installed, and a commit there runs the scrub" {
@@ -200,7 +202,7 @@ skill_md() { # skill_md NAME ok|bad [LINE]: a skill; "bad" has no description (a
 
 real_tree() { # the real checks over a minimal clean tree, committed, with the hook installed
   # the scrub checks the export's views too, so export.py goes beside it (the scrub refuses without it)
-  cp "$REPO/tools/scrub.sh" "$REPO/tools/lint-skills.py" "$REPO/tools/export.py" "$T/tools/"
+  cp "$REPO/tools/scrub.sh" "$REPO/tools/lint-skills.py" "$REPO/tools/export.py" "$REPO/tools/lint-internal-text.py" "$T/tools/"
   chmod +x "$T/tools/scrub.sh"
   printf '%s\n' "$DENY_TERM" > "$BATS_TEST_TMPDIR/deny.txt"
   export SCRUB_DENYLIST="$BATS_TEST_TMPDIR/deny.txt"
@@ -250,6 +252,24 @@ try_commit() { run git -C "$T" commit -qm t; }
   [ "$status" -ne 0 ]
   [[ $output == *"finding(s)"* ]] || { echo "$output"; false; }
   [[ $output == *notes.txt* ]] || { echo "$output"; false; }
+  [ "$(git -C "$T" rev-parse HEAD)" = "$head" ]
+}
+
+# internal text
+
+@test "internal text: staged dirty is refused; staged clean with a dirty working copy goes through" {
+  real_tree
+  hit="qz""-417"   # a kind the scrub passes; in parts, so this file passes the check
+  echo "fine 2" > "$T/notes.txt"; git -C "$T" add notes.txt
+  echo "$hit" > "$T/notes.txt"
+  try_commit
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  head=$(git -C "$T" rev-parse HEAD)
+  git -C "$T" add notes.txt
+  echo "fine" > "$T/notes.txt"
+  try_commit
+  [ "$status" -ne 0 ]
+  [[ $output == *"notes.txt: message-id: 1 hits"* ]] || { echo "$output"; false; }
   [ "$(git -C "$T" rev-parse HEAD)" = "$head" ]
 }
 

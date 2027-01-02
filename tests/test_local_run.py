@@ -22,7 +22,8 @@ sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "local-run.py"
 
-LINTS = ("lint-skills", "mutant-budget", "check-workflows", "lint-waiters", "lint-locks", "lint-slips", "lint-kill")
+LINTS = ("lint-skills", "mutant-budget", "check-workflows", "lint-waiters", "lint-locks", "lint-slips", "lint-kill",
+         "lint-internal-text")
 QUICK = ("repo-names", "export-self-test", *LINTS, "markdown-lint", "shellcheck", "scrub-self-test", "scrub-secrets")
 BATS = ("alpha.bats", "beta.bats", "gamma.bats")
 MODULES = ("test_one.py", "test_repo_names.py", "test_export.py")
