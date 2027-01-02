@@ -329,7 +329,7 @@ write are separate steps, and a writer that does not take the crewline lock can 
 | Key | Default | Used by | Meaning |
 |---|---|---|---|
 | `crewline.outboxes` | none | `crewkit crewline` | The outbox files, as `name=path` pairs separated by spaces or commas (so a path holds neither). A name is a lowercase letter, then lowercase letters, digits and `-`, 40 characters at most; a path is absolute or starts with `~/`. Each file must be a regular file and not a symlink (exit 65 otherwise). The order is the order of `share`. |
-| `crewline.id_prefix` | none | `crewkit crewline` | A prefix that marks an id relayed from another host: with `ab`, an `ob-` or `th-` id may also be written `ab:ob-12`. 1 to 8 lowercase letters (exit 78 otherwise); unset, no prefix is taken. |
+| `crewline.id_prefix` | none | `crewkit crewline` | A prefix that marks an id relayed from another host: with `ab`, an `ob-` or `th-` id may also be written `ab:ob-<number>`. 1 to 8 lowercase letters (exit 78 otherwise); unset, no prefix is taken. |
 | `crewline.share_target` | `95` | `crewkit crewline share` | The percent of a day's non-blank lines that must be strict for the day to count: a whole number, 1 to 100. |
 | `crewline.share_days` | `7` | `crewkit crewline share` | The run of qualifying days that makes an outbox ready: a whole number, 1 to 30. |
 
@@ -458,7 +458,7 @@ denylist, a different gitleaks or a different log. A leading `~/` is your home.
 | `push_gate.gitleaks` | `~/.local/share/crewkit/gitleaks/gitleaks` | push gate | The gitleaks binary. It must match the sha256 that `install.sh --only gitleaks` recorded beside it (`<path>.sha256`), and the copy of it the gate recorded at `push-gate.sh install`, or every push is refused: after a new gitleaks, run `install` again. |
 | `push_gate.log` | `~/.local/state/crewkit/push-gate.log` | push gate | One line per push: time, PASS/BLOCKED/SKIP, repository, URL. A log failure never blocks. |
 | `push_gate.root` | none | push gate `--doctor` | The directory whose repositories (up to 4 levels down) `--doctor` checks for a `core.hooksPath` (as git reads it in each checkout) that isn't the gate and lacks the shim. Unset is a FAIL. |
-| `push_gate.notify_command` | none | push gate `doctor-watch` | The command for the scheduled doctor's pointer (`push-gate: 1 FAIL: repo:~/code/x`), its last argument; sent only when the set of FAIL checks changes. A failed notify isn't recorded, so the next run sends it again. Unset: the pointer goes to the schedule's log. Use the owner's notice path (not a page). |
+| `push_gate.notify_command` | none | push gate `doctor-watch` | The command for the scheduled doctor's pointer (`push-gate: 1 FAIL: repo:~/src/x`), its last argument; sent only when the set of FAIL checks changes. A failed notify isn't recorded, so the next run sends it again. Unset: the pointer goes to the schedule's log. Use the owner's notice path (not a page). |
 
 Two files of the push gate's tools are read from `~/.config/crewkit` under the passwd home and are
 not settings (no key moves them): `gh-target-board` (the `gh` target hook) and

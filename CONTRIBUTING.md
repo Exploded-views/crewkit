@@ -4,7 +4,8 @@
 
 - Run `tools/install-hooks.sh` (or `pre-commit install`) once, from the clone or any of its
   worktrees: the hook is shared by all of them. Both routes run `tools/check-staged.sh` on the
-  content being committed, for commits and merge commits (framework users add
+  content being committed (among its checks, `tools/lint-internal-text.py` refuses internal text),
+  for commits and merge commits (framework users add
   `pre-commit install --hook-type pre-merge-commit`). It refuses when this clone sets its own
   `core.hooksPath` (`git config --local`); a global one, such as the push-gate dispatcher,
   chains to the clone's hooks.

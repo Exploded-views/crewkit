@@ -307,34 +307,43 @@ def private_repos_path():
     return os.environ.get("EXPORT_PRIVATE_REPOS") or os.path.expanduser("~/.config/crewkit/private-repos.txt")
 
 
-@functools.lru_cache(maxsize=None)
-def load_private_repos(path):
-    """The listed repo names, lower case, or None when there is no such file. Opened without
+def read_trusted(path, label, runner, error):
+    """The bytes of the private list at PATH, or None when there is no such file. Opened without
     following a symlink (and without blocking on a FIFO), and judged on the open descriptor: it must
-    be a regular file owned by the user running the export with no group or other permission bits.
-    Anything else raises PrivateReposError. Names are never put in a message."""
+    be a regular file owned by the user running RUNNER with no group or other permission bits.
+    Anything else raises ERROR, whose message names LABEL and nothing the file holds.
+    tools/lint-internal-text.py reads its names list through this too."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as e:
-        raise PrivateReposError(f"the private-repos list can't be opened ({e.strerror}; a symlink is refused)") from None
+        raise error(f"{label} can't be opened ({e.strerror}; a symlink is refused)") from None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            raise PrivateReposError("the private-repos list is not a regular file")
+            raise error(f"{label} is not a regular file")
         if st.st_uid != os.getuid():
-            raise PrivateReposError("the private-repos list is not owned by the user running the export")
+            raise error(f"{label} is not owned by the user running the {runner}")
         if st.st_mode & 0o077:
-            raise PrivateReposError("the private-repos list is open to group or other; chmod 600 it")
+            raise error(f"{label} is open to group or other; chmod 600 it")
         chunks = []
         while chunk := os.read(fd, 65536):
             chunks.append(chunk)
-        raw = b"".join(chunks)
+        return b"".join(chunks)
     except OSError as e:
-        raise PrivateReposError(f"the private-repos list can't be read ({e.strerror})") from None
+        raise error(f"{label} can't be read ({e.strerror})") from None
     finally:
         os.close(fd)
+
+
+@functools.lru_cache(maxsize=None)
+def load_private_repos(path):
+    """The listed repo names, lower case, or None when there is no such file. The file is trusted only
+    as read_trusted says; anything else raises PrivateReposError. Names are never put in a message."""
+    raw = read_trusted(path, "the private-repos list", "export", PrivateReposError)
+    if raw is None:
+        return None
     names = set()
     for n, line in enumerate(raw.decode("utf-8", errors="replace").removeprefix("\ufeff").split("\n"), 1):
         line = line.strip()

@@ -1,0 +1,18 @@
+{
+  "target": ".github/workflows/ci.yml",
+  "suite": [
+    "python3",
+    "-m",
+    "unittest",
+    "tests.test_ci_ok.TextCheckStep"
+  ],
+  "mutants": [
+    {"name": "the step left out", "old": "        run: python3 -I tools/lint-pr-text.py\n", "new": "        run: \"true\"\n"},
+    {"name": "the step never runs", "old": "        run: python3 -I tools/lint-pr-text.py\n", "new": "        run: python3 -I tools/lint-pr-text.py\n        if: false\n"},
+    {"name": "the step may fail", "old": "        run: python3 -I tools/lint-pr-text.py\n", "new": "        run: python3 -I tools/lint-pr-text.py\n        continue-on-error: true\n"},
+    {"name": "a shallow checkout for the step", "old": "          # tools/lint-pr-text.py reads every commit since the merge base.\n          fetch-depth: 0\n", "new": ""},
+    {"name": "the tree step left out", "old": "        run: python3 -I tools/lint-internal-text.py\n", "new": "        run: \"true\"\n"},
+    {"name": "the tree step never runs", "old": "        run: python3 -I tools/lint-internal-text.py\n", "new": "        run: python3 -I tools/lint-internal-text.py\n        if: false\n"},
+    {"name": "the tree step may fail", "old": "        run: python3 -I tools/lint-internal-text.py\n", "new": "        run: python3 -I tools/lint-internal-text.py\n        continue-on-error: true\n"}
+  ]
+}
